@@ -70,9 +70,11 @@ final class SignatureDatabase {
 
     private var db: OpaquePointer?
     private let lock = NSLock()
-    private let catalogAvailable = OSAllocatedUnfairLock(initialState: false)
+    // AUTH reads this small publication only. No SQLite or database lock on its path.
+    private let catalogState = OSAllocatedUnfairLock(initialState: (available: false, revision: UInt64(0)))
     private var countCache: (revision: Int64, changes: Int64, count: Int)?
-    var hasSignatures: Bool { catalogAvailable.withLock { $0 } }
+    var hasSignatures: Bool { catalogState.withLock { $0.available } }
+    var catalogRevision: UInt64 { catalogState.withLock { $0.revision } }
     private(set) var bundledCatalogEntryCount = 0
     private(set) var bundledCatalogRetrievedAt: String?
 
@@ -100,7 +102,7 @@ final class SignatureDatabase {
         createTableIfNeeded()
         createMetadataTableIfNeeded()
         if let available = try? queryInteger("SELECT EXISTS(SELECT 1 FROM effective_signatures);") {
-            catalogAvailable.withLock { $0 = available != 0 }
+            catalogState.withLock { $0.available = available != 0 }
         }
         loadBundledCatalog(from: bundledCatalogURL)
         Self.logger.info("Signature database ready at \(path)")
@@ -117,9 +119,15 @@ final class SignatureDatabase {
     /// - Returns: `ThreatMatch` if the hash is known malware; `nil` otherwise.
     /// - Complexity: O(1) — indexed by primary key.
     func lookup(hash: String) -> ThreatMatch? {
-        lock.lock()
-        defer { lock.unlock() }
+        lookupSnapshot(hash: hash).match
+    }
 
+    /// Bind the positive or negative verdict to the same committed generation.
+    func lookupSnapshot(hash: String) -> (match: ThreatMatch?, revision: UInt64) {
+        lock.withLock { (queryMatch(hash: hash), catalogRevision) }
+    }
+
+    private func queryMatch(hash: String) -> ThreatMatch? {
         guard let db else { return nil }
 
         let sql = """
@@ -293,12 +301,18 @@ final class SignatureDatabase {
 
     private func transaction(_ body: () throws -> Void) throws {
         try lock.withLock {
+            guard let db else { throw storageError() }
             try execute("BEGIN IMMEDIATE;")
             do {
+                let previousChanges = sqlite3_total_changes64(db)
                 try body()
                 let available = try queryInteger("SELECT EXISTS(SELECT 1 FROM effective_signatures);") != 0
                 try execute("COMMIT;")
-                catalogAvailable.withLock { $0 = available }
+                let changed = sqlite3_total_changes64(db) != previousChanges
+                catalogState.withLock {
+                    $0.available = available
+                    if changed { $0.revision &+= 1 }
+                }
             } catch {
                 try? execute("ROLLBACK;")
                 throw error

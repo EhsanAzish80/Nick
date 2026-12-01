@@ -89,17 +89,15 @@ final class FileScanner {
 
     /// - Parameters:
     ///   - signatureDB: SHA-256 hash database.
-    ///   - cache: Scan result cache (shared with `ESEventHandler`).
     ///   - yaraEngine: Optional pre-initialised YARA engine. Pass `nil` to
     ///     disable YARA scanning (e.g. if rules failed to compile at startup).
     init(
         signatureDB: SignatureDatabase,
-        cache: ScanCache,
         yaraEngine: YARAEngine? = nil,
         strictBlockingPolicy: StrictBlockingPolicy = StrictBlockingPolicy()
     ) {
         self.signatureDB = signatureDB
-        self.cache       = cache
+        self.cache       = ScanCache(currentCatalogRevision: { signatureDB.catalogRevision })
         self.yaraEngine  = yaraEngine
         self.strictBlockingPolicy = strictBlockingPolicy
     }
@@ -152,10 +150,7 @@ final class FileScanner {
         }
 
         if contents == nil, !file.isUnchanged(at: filePath) { return unreadableResult(path: filePath) }
-        // 3. Signature DB lookup (hash-based — catches known exact samples)
-        let hashMatch = signatureDB.lookup(hash: hash)
-
-        // 4. YARA pattern scan — always runs regardless of hash result so that
+        // 3. YARA pattern scan — always runs regardless of hash result so that
         //    repacked/modified variants are caught even when the hash is unknown.
         var yaraMatches: [YARAMatch] = []
         var patternScanCompleted = false
@@ -179,6 +174,10 @@ final class FileScanner {
 
         guard file.isUnchanged(at: filePath) else { return unreadableResult(path: filePath) }
 
+        // 4. Read the current hash snapshot after potentially slow pattern
+        // scanning. Its revision travels with both positive and negative results.
+        let snapshot = signatureDB.lookupSnapshot(hash: hash)
+        let hashMatch = snapshot.match
         // 5. Merge results with the shared verdict policy. Family signatures
         // at HIGH/CRITICAL are threats; generic behaviour rules need file
         // context this path does not have, so they are logged for review
@@ -222,6 +221,7 @@ final class FileScanner {
         if isThreat || patternScanCompleted {
             cache.store(
                 path: filePath,
+                catalogRevision: snapshot.revision,
                 identity: identity,
                 hash: hash,
                 isThreat: isThreat,
@@ -265,11 +265,13 @@ final class FileScanner {
     /// A curated hash match is cached as blockable so the same file is also
     /// denied on open, mmap, and copy. Everything else is left to the full
     /// scan that follows the AUTH response.
-    func preLaunchHashMatch(path: String, identity: FileIdentity) -> SignatureDatabase.ThreatMatch? {
-        guard let hash = computeSHA256Streaming(path: path, identity: identity),
-              let match = signatureDB.lookup(hash: hash) else { return nil }
-        cache.store(
+    func preLaunchHashMatch(path: String, identity: FileIdentity) -> ScanCache.Entry? {
+        guard let hash = computeSHA256Streaming(path: path, identity: identity) else { return nil }
+        let snapshot = signatureDB.lookupSnapshot(hash: hash)
+        guard let match = snapshot.match else { return nil }
+        return cache.store(
             path: path,
+            catalogRevision: snapshot.revision,
             identity: identity,
             hash: hash,
             isThreat: true,
@@ -279,7 +281,6 @@ final class FileScanner {
             isTestIndicator: match.isTestIndicator,
             indicatorIdentifier: match.indicatorIdentifier
         )
-        return match
     }
 
     /// Performs only the curated SHA-256 lookup, without running YARA. Used
@@ -311,9 +312,11 @@ final class FileScanner {
         }
 
         guard let hash = computeSHA256Streaming(path: path, identity: identity) else { return nil }
-        let match = signatureDB.lookup(hash: hash)
+        let snapshot = signatureDB.lookupSnapshot(hash: hash)
+        let match = snapshot.match
         cache.store(
             path: identityKey,
+            catalogRevision: snapshot.revision,
             identity: identity,
             hash: hash,
             isThreat: match != nil,
@@ -326,6 +329,7 @@ final class FileScanner {
         guard let match else { return nil }
         cache.store(
             path: path,
+            catalogRevision: snapshot.revision,
             identity: identity,
             hash: hash,
             isThreat: true,
@@ -353,7 +357,7 @@ final class FileScanner {
     var hasSignatures: Bool { signatureDB.hasSignatures }
 
     func allowsEnforcement(of entry: ScanCache.Entry?) -> Bool {
-        guard let entry, strictBlockingPolicy.allowsAnyBlocking else {
+        guard let entry, cache.isCurrent(entry), strictBlockingPolicy.allowsAnyBlocking else {
             return false
         }
         if entry.mayBlock {

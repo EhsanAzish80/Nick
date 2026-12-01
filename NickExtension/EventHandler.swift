@@ -303,7 +303,8 @@ final class ESEventHandler {
             // against the curated database before answering, within a bounded
             // share of the ES deadline, so a known sample is blocked on its
             // first run instead of only on the second. Fails open on timeout.
-            let hashBeforeLaunch = cached == nil
+            let hasCurrentScan = cached.map { fileScanner?.cache.isCurrent($0) == true } ?? false
+            let hashBeforeLaunch = !hasCurrentScan
                 && !explicitlyAllowed
                 && !trustedSigner
                 && targetIdentity.size <= Self.preLaunchHashLimit
@@ -1964,7 +1965,7 @@ final class ESEventHandler {
             self.pauseSyntheticWorker(message: retained.pointer, scope: .prelaunch)
             guard !retained.isFinished else { return }
             let match = scanner.preLaunchHashMatch(path: path, identity: identity)
-            let blocked = match != nil && scanner.allowsAnyBlocking
+            let blocked = scanner.allowsEnforcement(of: match)
             _ = retained.submit(allow: !blocked)
         }
     }

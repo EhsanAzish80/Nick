@@ -18,7 +18,6 @@ private let logger = Logger(
 let supportDir   = "/Library/Application Support/com.ehsanazish.nick"
 let healthPath   = (supportDir as NSString).appendingPathComponent("extension_health.json")
 let signatureDB  = SignatureDatabase()
-let scanCache    = ScanCache()
 
 /// Read the health record left by the previously active extension before this
 /// process replaces it. Build 5058 and earlier heartbeats did not persist the
@@ -202,7 +201,6 @@ let strictBlockingPolicy: StrictBlockingPolicy = {
 }()
 let fileScanner = FileScanner(
     signatureDB: signatureDB,
-    cache: scanCache,
     yaraEngine: yaraEngine,
     strictBlockingPolicy: strictBlockingPolicy
 )
@@ -264,7 +262,7 @@ let shellProfileWriteClient = EndpointSecurityClient(eventHandler: eventHandler,
 strictBlockingPolicy.update(settingsRecord: xpcServer.currentSecuritySettingsRecord())
 xpcServer.securitySettingsDidChange = { record in
     strictBlockingPolicy.update(settingsRecord: record)
-    scanCache.invalidateAll()
+    fileScanner.cache.invalidateAll()
 }
 let intelligenceInstallLock = NSLock()
 xpcServer.threatIntelligenceBundleInstaller = { data in
@@ -280,7 +278,6 @@ xpcServer.threatIntelligenceBundleInstaller = { data in
                   payload.version == installed.version else { return .unavailable }
             try signatureDB.applySignedHashes(payload.hashes, version: payload.version)
             strictBlockingPolicy.update(signedRules: payload.rules)
-            scanCache.invalidateAll()
             writeExtensionHealth()
             return .installed
         } catch {
