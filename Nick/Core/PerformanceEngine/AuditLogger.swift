@@ -9,8 +9,7 @@ final class AuditLogger: Sendable {
     private let logURL: URL
     private let lock = NSLock()
 
-    init() {
-        let logsDir = ScanRuleHelpers.homeURL("Library", "Logs", "Nick")
+    init(logsDir: URL = ScanRuleHelpers.homeURL("Library", "Logs", "Nick")) {
         try? FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
         logURL = logsDir.appendingPathComponent("cleanup-audit.log")
     }
