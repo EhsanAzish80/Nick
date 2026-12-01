@@ -1896,7 +1896,7 @@ struct ExtensionFinding: Sendable {
         let isDocumentedUninstall = event.threatFamily == "nick-documented-uninstall"
         let isManagementObservation = event.threatFamily == "endpoint-management"
         let isProtectionContinuity = event.threatFamily == "protection-continuity"
-        let isAppleReviewEvent = event.metadata?["ruleTier"] == "review"
+        let isReviewEvent = event.metadata?["ruleTier"] == "review"
         let isObservedEvent = event.metadata?["ruleTier"] == "observed"
             || (isProtectionContinuity && event.metadata?["unobservedWindow"] == "false")
         let isTestIndicator = event.metadata?["category"] == "test"
@@ -1912,7 +1912,7 @@ struct ExtensionFinding: Sendable {
             severity = .critical
         } else if isManagementObservation || isNickMaintenance || isDocumentedUninstall {
             severity = .info
-        } else if isAppleReviewEvent {
+        } else if isReviewEvent {
             if isCredentialAccess, event.metadata?["signalSeverity"] == "info" {
                 severity = .info
             } else {
@@ -1994,6 +1994,9 @@ struct ExtensionFinding: Sendable {
         if let rule = event.metadata?["rule"], !rule.isEmpty {
             metadata["rule"] = rule
         }
+        if event.metadata?["detectionKind"] == "email-attachment" {
+            metadata["class"] = "behavior"
+        }
         if isLOLBinBehavior {
             // The classifier's concrete reason is the behavior identity used
             // by presentation and deduplication. The generic endpoint default
@@ -2043,10 +2046,14 @@ struct ExtensionFinding: Sendable {
         )
         score = event.decision == .deny
             ? 0.98
-            : (isObservedEvent ? 0.1 : ((isAuditEvent || isAppleReviewEvent) ? 0.35 : 0.9))
+            : (isObservedEvent ? 0.1 : ((isAuditEvent || isReviewEvent) ? 0.35 : 0.9))
+        if EvidenceRulePolicy.isMailHeuristicReview(signal) {
+            recommendedAction = "Check the sender and the attachment before opening it."
+            return
+        }
         recommendedAction = isProtectionContinuity
             ? "Protection has reconnected. Review the recorded interval if you did not expect the interruption."
-            : (isObservedEvent || isAuditEvent || isAppleReviewEvent)
+            : (isObservedEvent || isAuditEvent || isReviewEvent)
             ? "No action is needed if you ran this command."
             : "Review the event and investigate it if you do not recognise the activity."
     }
@@ -2088,6 +2095,10 @@ struct ExtensionFinding: Sendable {
             default:
                 return "Nick recorded a change in Endpoint Security protection availability."
             }
+        }
+        if event.metadata?["detectionKind"] == "email-attachment" {
+            let source = event.metadata?["mailSource"] ?? "a mail app"
+            return "An attachment in \(source) matched a suspicious content pattern. Review its source before opening it."
         }
         switch event.metadata?["appleEvent"] {
         case "xprotect-malware-detected":

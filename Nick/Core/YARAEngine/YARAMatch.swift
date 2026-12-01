@@ -28,6 +28,8 @@ struct YARAMatch: Sendable, Equatable {
 
     /// Rule-level metadata key-value pairs from the `.yar` source.
     let metadata: [String: String]
+
+    var ruleNamespace: String? = nil
 }
 
 // MARK: - YARAError

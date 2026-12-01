@@ -880,25 +880,7 @@ final class DeepScanner {
     /// than app identity, so a renamed malicious attachment cannot gain trust merely
     /// by being placed inside a known application's directory.
     nonisolated static func isEmailRuleApplicable(_ ruleName: String, to path: String) -> Bool {
-        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
-
-        switch ruleName {
-        case "nick_email_office_macro_dropper":
-            return [
-                "doc", "dot", "xls", "xlt", "ppt", "pot", "pps",
-                "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppsm", "sldm",
-            ].contains(ext)
-        case "nick_email_html_smuggling":
-            return ["html", "htm", "xhtml", "svg", "mht", "mhtml"].contains(ext)
-        case "nick_email_powershell_encoded_dropper":
-            return ["ps1", "psm1", "bat", "cmd"].contains(ext)
-        case "nick_email_applescript_dropper":
-            return ["applescript", "scpt", "scptd", "sh", "command"].contains(ext)
-        case "nick_email_shell_dropper":
-            return ["sh", "bash", "zsh", "command", "tool"].contains(ext)
-        default:
-            return true
-        }
+        EmailAttachmentPolicy.isApplicable(ruleName, to: path)
     }
 
     /// Maps YARA metadata to signal severity. Missing metadata defaults to Medium;

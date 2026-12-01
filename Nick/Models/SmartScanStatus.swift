@@ -503,7 +503,10 @@ final class SmartScanChecker {
         let scannerReady = extensionActive
             && Self.isEmailScannerReady(health, now: Date().timeIntervalSince1970)
         let signatureCount = health?["signatureCount"] as? Int ?? 0
-        let yaraReady = health?["yaraRulesReady"] as? Bool == true
+        let oversized = health?["emailOversizedAttachmentCount"] as? Int ?? 0
+        let coverage = oversized > 0
+            ? " Since the extension started, \(oversized) oversized attachment write(s) exceeded the 100 MiB real-time limit."
+            : ""
 
         return ProtectionCheck(
             id: "email_guard",
@@ -515,9 +518,9 @@ final class SmartScanChecker {
                     ? "Email scanner is not ready"
                     : "Email attachment monitoring is not active",
             explanation: scannerReady
-                ? "Nick watches supported Apple Mail and Outlook attachment locations and screens supported files with \(yaraReady ? "bundled YARA rules" : "local signatures")\(signatureCount > 0 ? " and \(signatureCount) known-malware signatures" : ""). No scanner catches every malicious attachment, so keep macOS and your mail provider's protections enabled."
+                ? "Nick screens supported attachments with its bundled mail rules\(signatureCount > 0 ? " and \(signatureCount) known-malware signatures" : ""). The real-time limit is 100 MiB per file." + coverage
                 : extensionActive
-                    ? "Email Guard needs working YARA rules and Full Disk Access for the security extension. Nick will not claim attachment screening until both are verified."
+                    ? "Email Guard needs its complete set of mail rules and Full Disk Access for the security extension." + coverage
                     : "Email Guard requires Nick's Endpoint Security extension to be active.",
             icon: "envelope.badge.shield.half.filled",
             resolution: .none

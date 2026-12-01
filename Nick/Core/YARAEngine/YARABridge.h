@@ -35,6 +35,15 @@ static inline const char* nick_rule_identifier(const YR_RULE* rule) {
     return rule->identifier;
 }
 
+/// Namespace is the relative path of the file that supplied this compiled rule.
+static inline const char* nick_rule_namespace(const YR_RULE* rule) {
+    return rule->ns ? rule->ns->name : NULL;
+}
+
+static inline const YR_RULE* nick_compiled_rule(const YR_RULES* rules, uint32_t index) {
+    return index < rules->num_rules ? &rules->rules_table[index] : NULL;
+}
+
 /// Returns the pointer to the first tag in the rule's concatenated-tags block.
 /// Tags are stored as sequential null-terminated C strings, terminated by an
 /// empty string (\0). Iterate with:

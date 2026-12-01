@@ -34,6 +34,8 @@ final class ScanCache {
         /// never silently break the app that produced or opened the file.
         let mayBlock: Bool
         var actionableYARARules: [String] = []
+        var attachmentReviewRule: String?
+        var userBlocked = false
         let threatName: String?
         let threatFamily: String?
         /// Set only from an identifier carried by a verified signed bundle.
@@ -168,6 +170,9 @@ final class ScanCache {
                 hash: entry.hash,
                 isThreat: true,
                 mayBlock: true,
+                actionableYARARules: entry.actionableYARARules,
+                attachmentReviewRule: entry.attachmentReviewRule,
+                userBlocked: true,
                 threatName: entry.threatName,
                 threatFamily: entry.threatFamily,
                 isTestIndicator: entry.isTestIndicator,
@@ -192,6 +197,7 @@ final class ScanCache {
         isTestIndicator: Bool = false,
         indicatorIdentifier: String? = nil,
         actionableYARARules: [String] = [],
+        attachmentReviewRule: String? = nil,
         patternScanCompleted: Bool = false,
         ttl: TimeInterval = defaultTTL
     ) {
@@ -201,6 +207,7 @@ final class ScanCache {
             isThreat: isThreat,
             mayBlock: mayBlock,
             actionableYARARules: actionableYARARules,
+            attachmentReviewRule: attachmentReviewRule,
             threatName: threatName,
             threatFamily: threatFamily,
             isTestIndicator: isTestIndicator,

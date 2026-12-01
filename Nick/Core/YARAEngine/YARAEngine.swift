@@ -51,10 +51,20 @@ final class YARAEngine: @unchecked Sendable {
     private final class CompiledRules: @unchecked Sendable {
         let pointer: UnsafeMutablePointer<YR_RULES>
         let fileCount: Int
+        let mailRulesReady: Bool
 
         init(pointer: UnsafeMutablePointer<YR_RULES>, fileCount: Int) {
             self.pointer = pointer
             self.fileCount = fileCount
+            var mailRuleIDs = Set<String>()
+            for index in 0..<pointer.pointee.num_rules {
+                guard let rule = nick_compiled_rule(pointer, index),
+                      let namespace = nick_rule_namespace(rule),
+                      String(cString: namespace) == EmailAttachmentPolicy.ruleNamespace,
+                      let name = nick_rule_identifier(rule) else { continue }
+                mailRuleIDs.insert(String(cString: name))
+            }
+            mailRulesReady = mailRuleIDs.isSuperset(of: EmailAttachmentPolicy.ruleFormats.keys)
         }
 
         deinit { yr_rules_destroy(pointer) }
@@ -195,6 +205,10 @@ final class YARAEngine: @unchecked Sendable {
         current = try compileRulesLocked()
     }
 
+    var mailRulesReady: Bool {
+        lock.withLock { current?.mailRulesReady == true }
+    }
+
     // MARK: - Internal Helpers
 
     private func compiledRules() throws -> CompiledRules {
@@ -221,12 +235,15 @@ final class YARAEngine: @unchecked Sendable {
             throw YARAError.noRulesCompiled
         }
 
-        var yarFiles: [String] = []
+        var yarFiles: [(path: String, namespace: String)] = []
         for case let url as URL in enumerator
             where url.pathExtension == "yar" || url.pathExtension == "yara" {
-            yarFiles.append(url.path)
+            // Enumeration can expand a macOS path alias. The traversal depth
+            // still identifies the components relative to this rules directory.
+            let namespace = url.pathComponents.suffix(enumerator.level).joined(separator: "/")
+            yarFiles.append((url.path, namespace))
         }
-        yarFiles.sort()
+        yarFiles.sort { $0.namespace < $1.namespace }
 
         Self.log.info("YARA: found \(yarFiles.count) rule file(s) in \(self.rulesDirectory, privacy: .private)")
         guard !yarFiles.isEmpty else {
@@ -237,11 +254,9 @@ final class YARAEngine: @unchecked Sendable {
         defer { yr_compiler_destroy(compiler) }
 
         var compiled = 0
-        for fullPath in yarFiles {
+        for (fullPath, namespace) in yarFiles {
             // A per-file namespace keeps identically named rules from
             // different sources from colliding.
-            let namespace = String(fullPath.dropFirst(rulesDirectory.count))
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard Self.validate(ruleFile: fullPath, namespace: namespace) else {
                 Self.log.error("YARA rule file skipped (does not compile): \(fullPath, privacy: .public)")
                 continue
@@ -473,7 +488,8 @@ private let yaraMatchCallback: YR_CALLBACK_FUNC = { _, message, messageData, use
         ruleName: ruleName,
         tags: tags,
         filePath: holder.filePath,
-        metadata: metadata
+        metadata: metadata,
+        ruleNamespace: nick_rule_namespace(rulePtr).map { String(cString: $0) }
     )
     holder.matches.append(match)
 

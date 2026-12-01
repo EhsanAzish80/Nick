@@ -43,6 +43,23 @@ final class FileScanner {
         let isTestIndicator: Bool
         let indicatorIdentifier: String?
         var patternScanCompleted = false
+        var actionableYARARules: [String] = []
+        var attachmentReviewRule: String?
+        var hasBlockingHashOrUserApproval = false
+
+        func attachmentReviewEvent(source: String, actorPath: String, pid: Int32, parentPID: Int32) -> ESEvent? {
+            guard !isThreat, let rule = attachmentReviewRule else { return nil }
+            return ESEvent(
+                eventType: .notifyWrite, processPath: actorPath, pid: pid, parentPid: parentPID,
+                filePath: filePath, decision: .notApplicable,
+                threat: .init(sha256: hash, threatName: "Suspicious email attachment",
+                              threatFamily: "email-attachment", metadata: [
+                                "reason": "email_attachment_pattern", "rule": rule,
+                                "ruleTier": "review", "detectionKind": "email-attachment",
+                                "mailSource": source, "response": "alert-only"
+                              ])
+            )
+        }
     }
 
     // MARK: - Configuration
@@ -96,11 +113,12 @@ final class FileScanner {
     ///
     /// - Parameter filePath: Absolute path to the file.
     /// - Returns: `ScanResult` — never throws.
-    func scan(filePath: String) -> ScanResult {
+    func scan(filePath: String, maximumBytes: Int64? = nil) -> ScanResult {
         ScanWorkDiagnostics.shared.scanStarted()
         defer { ScanWorkDiagnostics.shared.scanEnded() }
         // 1. Cache hit for the same content — return immediately
         if let identity = FileIdentity(path: filePath),
+           maximumBytes.map({ identity.size <= $0 }) ?? true,
            let entry = cache.lookup(path: filePath, identity: identity),
            entry.identity == identity, entry.isThreat || entry.patternScanCompleted {
             return ScanResult(
@@ -113,13 +131,17 @@ final class FileScanner {
                 threatFamily: entry.threatFamily,
                 isTestIndicator: entry.isTestIndicator,
                 indicatorIdentifier: entry.indicatorIdentifier,
-                patternScanCompleted: entry.patternScanCompleted
+                patternScanCompleted: entry.patternScanCompleted,
+                actionableYARARules: entry.actionableYARARules,
+                attachmentReviewRule: entry.attachmentReviewRule,
+                hasBlockingHashOrUserApproval: entry.mayBlock
             )
         }
 
         // 2. Read small files once: the same bytes are hashed and YARA-scanned
         //    in memory. Larger files are hashed and scanned on the same descriptor.
-        guard let file = OpenedScanFile(path: filePath) else {
+        guard let file = OpenedScanFile(path: filePath),
+              maximumBytes.map({ file.identity.size <= $0 }) ?? true else {
             return unreadableResult(path: filePath)
         }
         let identity = file.identity
@@ -164,6 +186,14 @@ final class FileScanner {
         let actionableYARAMatches = yaraMatches.filter {
             YARAVerdictPolicy.isContextFreeThreat(ruleName: $0.ruleName, metadata: $0.metadata, tags: $0.tags)
         }
+        let ruleIDs = actionableYARAMatches.map(\.ruleName)
+        let attachmentReviewRule = yaraMatches.first { match in
+            match.ruleNamespace == EmailAttachmentPolicy.ruleNamespace
+                && EmailAttachmentPolicy.ruleFormats[match.ruleName] != nil
+                && EmailAttachmentPolicy.isApplicable(match.ruleName, to: filePath)
+                && YARAVerdictPolicy.ruleClass(ruleName: match.ruleName, metadata: match.metadata) == .behavior
+                && YARAVerdictPolicy.severity(metadata: match.metadata, tags: match.tags) >= .high
+        }?.ruleName
         let isThreat = hashMatch != nil || !actionableYARAMatches.isEmpty
         // Exact curated hashes retain their existing enforcement eligibility.
         // A YARA rule becomes eligible only when a signed intelligence bundle
@@ -200,7 +230,8 @@ final class FileScanner {
                 threatFamily: threatFamily,
                 isTestIndicator: isTestIndicator,
                 indicatorIdentifier: hashMatch?.indicatorIdentifier,
-                actionableYARARules: actionableYARAMatches.map(\.ruleName),
+                actionableYARARules: ruleIDs,
+                attachmentReviewRule: attachmentReviewRule,
                 patternScanCompleted: patternScanCompleted
             )
         }
@@ -215,7 +246,10 @@ final class FileScanner {
             threatFamily: threatFamily,
             isTestIndicator: isTestIndicator,
             indicatorIdentifier: hashMatch?.indicatorIdentifier,
-            patternScanCompleted: patternScanCompleted
+            patternScanCompleted: patternScanCompleted,
+            actionableYARARules: ruleIDs,
+            attachmentReviewRule: attachmentReviewRule,
+            hasBlockingHashOrUserApproval: hashMatch != nil
         )
     }
 
@@ -271,7 +305,8 @@ final class FileScanner {
                 threatName: cached.threatName,
                 threatFamily: cached.threatFamily,
                 isTestIndicator: cached.isTestIndicator,
-                indicatorIdentifier: cached.indicatorIdentifier
+                indicatorIdentifier: cached.indicatorIdentifier,
+                hasBlockingHashOrUserApproval: cached.mayBlock
             )
         }
 
@@ -309,7 +344,8 @@ final class FileScanner {
             threatName: match.name,
             threatFamily: match.family,
             isTestIndicator: match.isTestIndicator,
-            indicatorIdentifier: match.indicatorIdentifier
+            indicatorIdentifier: match.indicatorIdentifier,
+            hasBlockingHashOrUserApproval: true
         )
     }
 

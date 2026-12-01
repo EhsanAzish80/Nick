@@ -841,43 +841,6 @@ final class ESEventHandler {
 
                 // --- Phase 6: Email attachment detection ---
                 let emailEvent = self.emailAttachmentMonitor?.evaluate(filePath: filePath)
-                if let emailEvent {
-                    Self.logger.info("Email attachment: \(emailEvent.source, privacy: .public) — \(filePath, privacy: .private)")
-                    if emailEvent.isDangerousExtension {
-                        // A risky attachment type is a reason to scan, not a
-                        // verdict. Colleagues mail installers and scripts, and
-                        // Mail rewrites attachments on every mailbox resync,
-                        // so the type alone is recorded as an observation and
-                        // only scan evidence produces a threat.
-                        self.pushEvent(ESEvent(
-                            eventType:   .notifyWrite,
-                            processPath: processPath,
-                            pid:         pid,
-                            parentPid:   parentPid,
-                            filePath:    filePath,
-                            decision:    .notApplicable
-                        ))
-                        if !self.shouldDeepScanModifiedFile(at: filePath),
-                           let result = self.fileScanner?.scan(filePath: filePath),
-                           result.isThreat {
-                            let threat = ESEvent(
-                                eventType:   .notifyWrite,
-                                processPath: processPath,
-                                pid:         pid,
-                                parentPid:   parentPid,
-                                filePath:    filePath,
-                                decision:    .notApplicable,
-                                threat:      ESEvent.ThreatContext(
-                                    sha256:       result.hash,
-                                    threatName:   result.threatName ?? "Malicious Email Attachment",
-                                    threatFamily: result.threatFamily ?? "EmailThreat"
-                                )
-                            )
-                            self.reportThreat(threat, actorInstance: processIdentity)
-                        }
-                    }
-                }
-
                 // --- File Integrity Monitoring ---
                 if self.fileIntegrityMonitor?.shouldCheck(filePath) == true {
                     self.reportIntegrityViolation(
@@ -923,8 +886,15 @@ final class ESEventHandler {
                 }
 
                 // --- Threat Detection + Remediation ---
-                let shouldDeepScan = self.shouldDeepScanModifiedFile(at: filePath)
                 let completedIdentity = FileIdentity(path: filePath)
+                let ordinaryDeepScan = self.shouldDeepScanModifiedFile(at: filePath, size: completedIdentity?.size)
+                let size = completedIdentity?.size ?? 0
+                let mailCandidate = emailEvent?.isScanCandidate == true
+                if mailCandidate, size > EmailAttachmentPolicy.liveSizeLimit {
+                    self.emailAttachmentMonitor?.recordOversizedAttachment()
+                }
+                let shouldDeepScan = ordinaryDeepScan
+                    || (mailCandidate && size > 0 && size <= EmailAttachmentPolicy.liveSizeLimit)
                 let exactSignatureDecision = completedIdentity.map {
                     ScanCandidatePolicy.completedWriteExactSignatureDecision(
                         path: filePath,
@@ -957,7 +927,7 @@ final class ESEventHandler {
                         filePath: filePath,
                         decision: .notApplicable
                     ))
-                    result = scanner.scan(filePath: filePath)
+                    result = scanner.scan(filePath: filePath, maximumBytes: EmailAttachmentPolicy.liveSizeLimit)
                 } else {
                     guard let completedIdentity,
                           let signatureResult = scanner.exactSignatureMatch(
@@ -965,6 +935,12 @@ final class ESEventHandler {
                             identity: completedIdentity
                           ) else { return }
                     result = signatureResult
+                }
+                if let source = emailEvent?.source,
+                   let review = result.attachmentReviewEvent(source: source, actorPath: processPath,
+                                                           pid: pid, parentPID: parentPid) {
+                    self.reportThreat(review, actorInstance: processIdentity)
+                    return
                 }
                 guard result.isThreat else { return }
                 self.reportDetectedThreat(
@@ -975,7 +951,8 @@ final class ESEventHandler {
                     filePath: filePath,
                     processIdentity: processIdentity,
                     actorAuditToken: actorAuditToken,
-                    terminateProcess: emailEvent == nil
+                    terminateProcess: emailEvent == nil,
+                    allowAutomaticResponse: ordinaryDeepScan || shouldCheckExactSignature
                 )
             }
 
@@ -2794,7 +2771,8 @@ final class ESEventHandler {
         filePath: String,
         processIdentity: ProcessInstanceIdentity?,
         actorAuditToken: audit_token_t,
-        terminateProcess: Bool
+        terminateProcess: Bool,
+        allowAutomaticResponse: Bool = true
     ) {
         let metadata: [String: String]? = result.isTestIndicator
             ? [
@@ -2820,7 +2798,8 @@ final class ESEventHandler {
             )
         )
         reportThreat(threat, actorInstance: processIdentity)
-        processTree?.markAsThreat(pid: pid)
+        guard allowAutomaticResponse else { return }
+        if terminateProcess { processTree?.markAsThreat(pid: pid) }
 
         // Exact curated hashes and signed high-confidence rules enabled by Strict Mode
         // are eligible for file remediation. Other pattern findings remain reviewable.
@@ -3009,7 +2988,7 @@ final class ESEventHandler {
     /// Limits real-time deep scanning to files that can reasonably carry
     /// executable or document-borne payloads. Databases, journals, logs,
     /// caches, media and other high-churn data are left to manual/deep scans.
-    private func shouldDeepScanModifiedFile(at path: String) -> Bool {
+    private func shouldDeepScanModifiedFile(at path: String, size: Int64?) -> Bool {
         let ext = (ESCallbackPath.basename(path) as NSString).pathExtension.lowercased()
         let candidateExtensions: Set<String> = [
             "app", "applescript", "bin", "bundle", "command", "dylib", "exe", "framework",
@@ -3037,11 +3016,8 @@ final class ESEventHandler {
             return false
         }
 
-        guard let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size])
-                as? NSNumber else {
-            return false
-        }
-        return size.int64Value > 0 && size.int64Value <= 100 * 1_024 * 1_024
+        guard let size else { return false }
+        return size > 0 && size <= EmailAttachmentPolicy.liveSizeLimit
     }
 
     private func boundedFileSample(at path: String, maximumBytes: Int) -> Data? {

@@ -66,7 +66,8 @@ func writeExtensionHealth() {
         // Bundled, compiled YARA rules provide the offline day-one scanner.
         // Hash signatures are an additional layer, not a prerequisite that
         // would leave a fresh installation permanently degraded.
-        "emailScannerReady": yaraRulesReady,
+        "emailScannerReady": yaraEngine?.mailRulesReady == true,
+        "emailOversizedAttachmentCount": emailAttachmentMonitor.oversizedAttachmentCount,
         "yaraRulesReady": yaraRulesReady,
         "signatureCount": signatureDB.count,
         "signatureCatalogEntries": signatureDB.bundledCatalogEntryCount,
