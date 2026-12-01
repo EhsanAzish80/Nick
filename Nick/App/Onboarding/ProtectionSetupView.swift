@@ -306,13 +306,7 @@ private struct ProtectionSetupView: View {
 
     private func setupExplanation(for check: ProtectionCheck) -> String {
         if check.id == "scam_guardian" {
-            let privacyExplanation = """
-            Nick's Network Filter checks connection destinations against known phishing and lookalike domains. It does not inspect page contents or save browsing history. Behavioral anomalies are allowed and reported—they never cut off normal browsing.
-            """
-            if check.headline != "Active website blocking is not enabled" {
-                return "\(check.explanation)\n\n\(privacyExplanation)"
-            }
-            return privacyExplanation
+            return "\(check.explanation)\n\nYour page contents and browsing history stay private."
         }
         return check.explanation
     }
