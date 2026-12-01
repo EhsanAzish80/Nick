@@ -14,6 +14,51 @@ private actor NetworkSubmissionCounter {
 }
 
 final class NetworkProtectionPolicyTests: XCTestCase {
+    func testListedAddressBehindCleanHostnameRetainsItsOwnEvidence() throws {
+        let now = Date(timeIntervalSince1970: 100)
+        let snapshot = try XCTUnwrap(NetworkIndicatorSnapshot(domains: [], indicators: [
+            .init(domain: "canary.invalid", identifier: "NICK_CANARY_WEB")
+        ], ips: ["192.0.2.20", "2001:0db8:0000:0000:0000:0000:0000:0002"],
+            provenance: .init(version: 7, issuedAt: now, expiresAt: now.addingTimeInterval(60)),
+            permitsExpiredFallback: false))
+        let policy = NetworkProtectionPolicy(configuration: .init())
+        for address in ["192.0.2.20", "2001:db8::2"] {
+            let endpoints = policy.inspectedDestinations(hostname: "clean.invalid", endpoint: address,
+                                                         appIdentifier: nil, now: now)
+            XCTAssertEqual(endpoints, ["clean.invalid", address])
+            XCTAssertNil(snapshot.match(normalizedHost: endpoints[0], at: now))
+            let matched = try XCTUnwrap(snapshot.match(normalizedHost: endpoints[1], at: now))
+            XCTAssertEqual(matched.provenance.version, 7)
+            XCTAssertFalse(matched.isTestIndicator)
+            XCTAssertEqual(policy.evaluateInspectedDestination(endpoints[1],
+                isBlocklisted: { snapshot.match(normalizedHost: $0, at: now) != nil }, isScam: { _ in false }),
+                .observe(.knownThreat))
+        }
+        XCTAssertEqual(policy.inspectedDestinations(hostname: "Canary.Invalid.", endpoint: "canary.invalid",
+                                                    appIdentifier: nil), ["canary.invalid"])
+        XCTAssertEqual(policy.inspectedDestinations(hostname: nil, endpoint: "2001:db8::2%en0",
+                                                    appIdentifier: nil), ["2001:db8::2%en0"])
+        XCTAssertNotNil(snapshot.match(normalizedHost: "2001:db8::2%en0", at: now))
+        XCTAssertTrue(try XCTUnwrap(snapshot.match(normalizedHost: "canary.invalid", at: now)).isTestIndicator)
+    }
+
+    func testFlowExceptionsAreScopedToTheirEndpointAndApp() {
+        let now = Date(timeIntervalSince1970: 100)
+        let policy = NetworkProtectionPolicy(configuration: .init(
+            allowedDomains: ["allowed.invalid", "192.0.2.21"],
+            temporaryAllowedDomains: ["temporary.invalid": 101],
+            temporaryAllowedAppIdentifiers: ["com.example.test": 101]))
+        func endpoints(_ name: String, _ address: String, app: String? = nil, at time: Date? = nil) -> [String] {
+            policy.inspectedDestinations(hostname: name, endpoint: address, appIdentifier: app, now: time ?? now)
+        }
+        XCTAssertEqual(endpoints("www.allowed.invalid", "192.0.2.20"), ["192.0.2.20"])
+        XCTAssertEqual(endpoints("other.invalid", "192.0.2.21"), ["other.invalid"])
+        XCTAssertEqual(endpoints("temporary.invalid", "192.0.2.21"), [])
+        XCTAssertEqual(endpoints("temporary.invalid", "192.0.2.21", at: Date(timeIntervalSince1970: 101)),
+                       ["temporary.invalid"])
+        XCTAssertEqual(endpoints("other.invalid", "192.0.2.20", app: "com.example.test"), [])
+    }
+
     func testTemporaryExceptionsWithEquivalentKeysKeepEarlierExpiry() {
         let configuration = NetworkProtectionConfiguration(
             temporaryAllowedDomains: ["service.invalid": 10, "SERVICE.invalid.": 20],

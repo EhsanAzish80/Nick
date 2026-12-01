@@ -42,21 +42,10 @@ final class NetworkBlocklist: @unchecked Sendable {
 
     // MARK: - Public API
 
-    /// Returns `true` if `host` is (or is a subdomain of) a blocked entry.
-    func isBlocked(host: String) -> Bool {
-        match(host: host) != nil
-    }
-
-    /// Returns signed indicator metadata without trusting the requested host
-    /// or any event metadata to classify an entry as a canary.
-    func match(host: String) -> Match? {
+    /// Use one immutable feed revision for every endpoint on a single flow.
+    func currentSnapshot() -> NetworkIndicatorSnapshot? {
         reloadIfBundleChanged()
-        guard let normalized = NetworkDomain.normalized(host) else { return nil }
-        return lock.withLock { snapshot?.match(normalizedHost: normalized, at: Date()) }
-    }
-
-    var provenance: Provenance? {
-        lock.withLock { snapshot?.provenance }
+        return lock.withLock { snapshot }
     }
 
     private func reload() {

@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 enum NetworkDomain {
@@ -13,7 +14,13 @@ enum NetworkDomain {
             candidate = String(candidate.dropFirst().dropLast())
         }
         if candidate.contains(":") {
-            return candidate.split(separator: ":").isEmpty ? nil : candidate
+            // Preserve interface scope in destination identities and user exceptions.
+            let literal = String(candidate.prefix { $0 != "%" })
+            var address = in6_addr()
+            guard inet_pton(AF_INET6, literal, &address) == 1 else { return nil }
+            var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            guard inet_ntop(AF_INET6, &address, &buffer, socklen_t(buffer.count)) != nil else { return nil }
+            return String(cString: buffer) + candidate.dropFirst(literal.count)
         }
         if candidate.split(separator: ".").count == 4,
            candidate.split(separator: ".").allSatisfy({

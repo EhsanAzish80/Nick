@@ -106,10 +106,11 @@ struct NetworkProtectionConfiguration: Equatable, Sendable {
 struct NetworkIndicatorSnapshot: Sendable {
     struct Match: Equatable, Sendable {
         let identifier: String?
+        let provenance: Provenance
         var isTestIndicator: Bool { ThreatIntelligenceCanary.isTestIdentifier(identifier) }
     }
 
-    struct Provenance: Sendable {
+    struct Provenance: Equatable, Sendable {
         let version: Int
         let issuedAt: Date
         let expiresAt: Date
@@ -132,7 +133,7 @@ struct NetworkIndicatorSnapshot: Sendable {
         }
         self.domains = entries
         self.identifiers = ids
-        self.ips = Set(ips.map { $0.lowercased() })
+        self.ips = Set(ips.compactMap(NetworkDomain.normalized))
         self.provenance = provenance
         self.permitsExpiredFallback = permitsExpiredFallback
     }
@@ -151,11 +152,13 @@ struct NetworkIndicatorSnapshot: Sendable {
 
     func match(normalizedHost host: String, at now: Date) -> Match? {
         guard isUsable(at: now) else { return nil }
-        if ips.contains(host) { return Match(identifier: nil) }
+        if ips.contains(host) || (host.contains("%") && ips.contains(String(host.prefix { $0 != "%" }))) {
+            return Match(identifier: nil, provenance: provenance)
+        }
         var suffix = host[...]
         while let dot = suffix.firstIndex(of: ".") {
             let domain = String(suffix)
-            if domains.contains(domain) { return Match(identifier: identifiers[domain]) }
+            if domains.contains(domain) { return Match(identifier: identifiers[domain], provenance: provenance) }
             suffix = suffix[suffix.index(after: dot)...]
         }
         return nil
@@ -165,42 +168,48 @@ struct NetworkIndicatorSnapshot: Sendable {
 struct NetworkProtectionPolicy: Sendable {
     let configuration: NetworkProtectionConfiguration
 
+    /// App exceptions cover the flow. Domain and address exceptions cover only
+    /// the endpoint they name. Keep independent evidence from the other endpoint.
+    func inspectedDestinations(hostname: String?, endpoint: String?, appIdentifier: String?,
+                               now: Date = Date()) -> [String] {
+        guard configuration.protectionEnabled else { return [] }
+        if let app = appIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           configuration.allowedAppIdentifiers.contains(app)
+            || (configuration.temporaryAllowedAppIdentifiers[app] ?? 0) > now.timeIntervalSince1970 {
+            return []
+        }
+        var destinations: [String] = []
+        for rawValue in [hostname, endpoint] {
+            guard let rawValue, let host = NetworkDomain.normalized(rawValue),
+                  !destinations.contains(host) else { continue }
+            func matches(_ allowed: String) -> Bool {
+                host == allowed || host.hasSuffix(".\(allowed)")
+            }
+            if configuration.allowedDomains.contains(where: matches)
+                || configuration.temporaryAllowedDomains.contains(where: {
+                    $0.value > now.timeIntervalSince1970 && matches($0.key)
+                }) { continue }
+            destinations.append(host)
+        }
+        return destinations
+    }
+
     func evaluate(
         host rawHost: String?,
-        appIdentifier rawAppIdentifier: String?,
+        appIdentifier: String?,
         now: Date = Date(),
         isBlocklisted: (String) -> Bool,
         isScam: (String) -> Bool
     ) -> NetworkPolicyVerdict {
-        guard configuration.protectionEnabled,
-              let rawHost,
-              let host = NetworkProtectionConfiguration.normalizedDomain(rawHost)
-        else {
-            return .allow
-        }
+        guard let host = inspectedDestinations(hostname: rawHost, endpoint: nil,
+                                               appIdentifier: appIdentifier, now: now).first else { return .allow }
+        return evaluateInspectedDestination(host, isBlocklisted: isBlocklisted, isScam: isScam)
+    }
 
-        let appIdentifier = rawAppIdentifier?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-
-        if let appIdentifier,
-           configuration.allowedAppIdentifiers.contains(appIdentifier)
-            || (configuration.temporaryAllowedAppIdentifiers[appIdentifier] ?? 0)
-                > now.timeIntervalSince1970 {
-            return .allow
-        }
-        if configuration.allowedDomains.contains(where: { allowed in
-            host == allowed || host.hasSuffix(".\(allowed)")
-        }) || configuration.temporaryAllowedDomains.contains(where: { allowed, expiry in
-            expiry > now.timeIntervalSince1970
-                && (host == allowed || host.hasSuffix(".\(allowed)"))
-        }) {
-            return .allow
-        }
+    func evaluateInspectedDestination(_ host: String,
+                                      isBlocklisted: (String) -> Bool,
+                                      isScam: (String) -> Bool) -> NetworkPolicyVerdict {
         if isBlocklisted(host) { return .observe(.knownThreat) }
-        // Local heuristics are valuable context, but they are not sufficient
-        // evidence to interrupt basic connectivity. Only signed blocklist
-        // matches are enforced; heuristic matches remain visible for review.
         if isScam(host) { return .observe(.scamGuardian) }
         return .allow
     }
