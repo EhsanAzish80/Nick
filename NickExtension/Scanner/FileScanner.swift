@@ -95,12 +95,9 @@ final class FileScanner {
     func scan(filePath: String) -> ScanResult {
         ScanWorkDiagnostics.shared.scanStarted()
         defer { ScanWorkDiagnostics.shared.scanEnded() }
-        // Identity is captured before reading so a concurrent rewrite produces
-        // an identity mismatch (and a rescan) rather than a stale clean verdict.
-        let identity = FileIdentity(path: filePath)
-
         // 1. Cache hit for the same content — return immediately
-        if let entry = cache.lookup(path: filePath, identity: identity) {
+        if let identity = FileIdentity(path: filePath),
+           let entry = cache.lookup(path: filePath, identity: identity) {
             return ScanResult(
                 filePath: filePath,
                 identity: identity,
@@ -115,19 +112,18 @@ final class FileScanner {
         }
 
         // 2. Read small files once: the same bytes are hashed and YARA-scanned
-        //    in memory. Larger files are hashed by streaming and scanned by path.
-        let size = identity.map { Int($0.size) } ?? Int.max
-        let contents: Data? = size <= Self.streamingThreshold
-            ? FileManager.default.contents(atPath: filePath)
-            : nil
+        //    in memory. Larger files are hashed and scanned on the same descriptor.
+        guard let file = OpenedScanFile(path: filePath) else {
+            return unreadableResult(path: filePath)
+        }
+        let identity = file.identity
+        let contents = try? file.smallContents(limit: Self.streamingThreshold)
         guard let hash = contents.map({ SHA256.hash(data: $0).hexString })
-                ?? computeSHA256Streaming(path: filePath) else {
-            Self.logger.debug("Cannot hash \(filePath, privacy: .private) — skipping scan")
-            return ScanResult(filePath: filePath, identity: identity, hash: "", isThreat: false,
-                              mayBlock: false, threatName: nil, threatFamily: nil,
-                              isTestIndicator: false, indicatorIdentifier: nil)
+                ?? StreamingFileHasher.sha256(file: file, onChunk: { ScanWorkDiagnostics.shared.hashed(bytes: $0) }) else {
+            return unreadableResult(path: filePath)
         }
 
+        if contents == nil, !file.isUnchanged(at: filePath) { return unreadableResult(path: filePath) }
         // 3. Signature DB lookup (hash-based — catches known exact samples)
         let hashMatch = signatureDB.lookup(hash: hash)
 
@@ -139,7 +135,8 @@ final class FileScanner {
                 if let contents {
                     yaraMatches = try yaraEngine.scanDataBlocking(contents, reportingPath: filePath)
                 } else {
-                    yaraMatches = try yaraEngine.scanFileBlocking(at: filePath)
+                    try file.handle.seek(toOffset: 0)
+                    yaraMatches = try yaraEngine.scanOpenedFile(file.handle, reportingPath: filePath)
                 }
             } catch YARAError.scanTimeout(let p) {
                 Self.logger.warning("YARA scan timeout — \(p, privacy: .private)")
@@ -149,6 +146,8 @@ final class FileScanner {
                 Self.logger.error("YARA scan error for \(filePath, privacy: .private): \(error.localizedDescription)")
             }
         }
+
+        guard file.isUnchanged(at: filePath) else { return unreadableResult(path: filePath) }
 
         // 5. Merge results with the shared verdict policy. Family signatures
         // at HIGH/CRITICAL are threats; generic behaviour rules need file
@@ -220,7 +219,7 @@ final class FileScanner {
     /// denied on open, mmap, and copy. Everything else is left to the full
     /// scan that follows the AUTH response.
     func preLaunchHashMatch(path: String, identity: FileIdentity) -> SignatureDatabase.ThreatMatch? {
-        guard let hash = computeSHA256Streaming(path: path),
+        guard let hash = computeSHA256Streaming(path: path, identity: identity),
               let match = signatureDB.lookup(hash: hash) else { return nil }
         cache.store(
             path: path,
@@ -263,7 +262,7 @@ final class FileScanner {
             )
         }
 
-        guard let hash = computeSHA256Streaming(path: path) else { return nil }
+        guard let hash = computeSHA256Streaming(path: path, identity: identity) else { return nil }
         let match = signatureDB.lookup(hash: hash)
         cache.store(
             path: identityKey,
@@ -358,8 +357,15 @@ final class FileScanner {
 
     // MARK: - Hashing
 
-    private func computeSHA256Streaming(path: String) -> String? {
-        StreamingFileHasher.sha256(path: path) { bytes in
+    private func unreadableResult(path: String) -> ScanResult {
+        Self.logger.debug("File unreadable or changed during scan: \(path, privacy: .private)")
+        return ScanResult(filePath: path, identity: nil, hash: "", isThreat: false,
+                          mayBlock: false, threatName: nil, threatFamily: nil,
+                          isTestIndicator: false, indicatorIdentifier: nil)
+    }
+
+    private func computeSHA256Streaming(path: String, identity: FileIdentity? = nil) -> String? {
+        StreamingFileHasher.sha256(path: path, expectedIdentity: identity) { bytes in
             ScanWorkDiagnostics.shared.hashed(bytes: bytes)
         }
     }

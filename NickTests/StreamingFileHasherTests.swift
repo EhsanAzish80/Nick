@@ -33,6 +33,48 @@ final class StreamingFileHasherTests: XCTestCase {
         XCTAssertEqual(bytes, 0)
     }
 
+    func testGrowingSmallFileReadsOnlyOriginalSizePlusOneByte() throws {
+        let url = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(repeating: 1, count: 32).write(to: url)
+        let opened = try XCTUnwrap(OpenedScanFile(path: url.path))
+        let writer = try FileHandle(forWritingTo: url)
+        try writer.seekToEnd()
+        try writer.write(contentsOf: Data(repeating: 2, count: 4_096))
+        try writer.close()
+        XCTAssertNil(try opened.smallContents(limit: 64))
+        XCTAssertEqual(try opened.handle.offset(), 33)
+        XCTAssertFalse(opened.isUnchanged(at: url.path))
+        XCTAssertNil(StreamingFileHasher.sha256(path: url.path, expectedIdentity: opened.identity))
+        let reopened = try XCTUnwrap(OpenedScanFile(path: url.path))
+        XCTAssertNil(try reopened.smallContents(limit: 64))
+        XCTAssertEqual(try reopened.handle.offset(), 0)
+    }
+
+    func testReplacementCannotRedirectAnOpenScanToDifferentContents() throws {
+        let url = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let original = Data("old".utf8)
+        try original.write(to: url)
+        let opened = try XCTUnwrap(OpenedScanFile(path: url.path))
+        try Data("new".utf8).write(to: url, options: .atomic)
+        XCTAssertEqual(try opened.smallContents(limit: original.count), original)
+        XCTAssertFalse(opened.isUnchanged(at: url.path))
+        XCTAssertNil(StreamingFileHasher.sha256(path: url.path, expectedIdentity: opened.identity))
+    }
+
+    func testNonregularAndShortenedFilesCannotProducePartialHash() throws {
+        XCTAssertNil(OpenedScanFile(path: FileManager.default.temporaryDirectory.path))
+        let url = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(repeating: 3, count: 16).write(to: url)
+        let opened = try XCTUnwrap(OpenedScanFile(path: url.path))
+        let writer = try FileHandle(forWritingTo: url)
+        try writer.truncate(atOffset: 4)
+        try writer.close()
+        XCTAssertNil(StreamingFileHasher.sha256(file: opened, onChunk: { _ in }))
+    }
+
     func testRepeatedLargeHashesDoNotRetainReadBuffersUntilOuterPoolEnds() throws {
         let directory = temporaryDirectory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
