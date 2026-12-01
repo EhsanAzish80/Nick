@@ -1143,7 +1143,7 @@ final class IncidentStore {
                 return scoped
             }
         } else if alert.hasProtectedEvidence,
-                  incidents.contains(where: { $0.key.hasPrefix(base + "|protected-notifications-v1:") }),
+                  incidents.contains(where: { $0.notificationPreferenceContext != nil && $0.key.hasPrefix(base + "|protected-notifications-v1:") }),
                   let context = SuppressionRule.protectedNotificationFingerprint(for: alert) {
             let scoped = base + "|" + context
             if incidents.contains(where: { $0.key == scoped }) { return scoped }
