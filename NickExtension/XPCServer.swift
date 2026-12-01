@@ -419,7 +419,9 @@ extension ESXPCServer: NickExtensionXPCProtocol {
 
     func getExtensionHealth(reply: @escaping (Data) -> Void) {
         let path = "/Library/Application Support/com.ehsanazish.nick/extension_health.json"
-        reply(FileManager.default.contents(atPath: path) ?? Data())
+        guard let stored = RegularFilePrefixReader.read(path: path, maximumBytes: ExtensionHealthPublication.maximumStoredBytes),
+              let expanded = try? ExtensionHealthPublication.expandedJSON(stored) else { reply(Data()); return }
+        reply(expanded)
     }
 
     func registerStorageOperation(_ payload: Data, reply: @escaping (Bool) -> Void) {

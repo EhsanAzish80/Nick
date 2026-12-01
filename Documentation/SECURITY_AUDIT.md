@@ -5,7 +5,7 @@
 The signed/notarized candidate passed 995 Swift tests, 52 Python tests and six
 installed synthetic prevention cases. This is a patch-release review, not an
 independent malware-effectiveness certification; see
-[the final checklist](../5.1.1-CHECKLIST.md) for evidence boundaries.
+[the final checklist](Releases/5.1.1-CHECKLIST.md) for evidence boundaries.
 
 - Credential AUTH_OPEN protection is opt-in and requires a high-confidence rule
   authorized by valid signed intelligence. Validated own-store readers and
@@ -772,3 +772,12 @@ The shared app/ES YARA engine rechecks only the `macos_stealer_credential_harves
 Inputs over 16 MiB, more than 64 candidate markers/eight verified copies, unknown/modified source, changed file attributes, read failures and unavailable/failed second scans retain the original finding. No archive extraction, decompression, execution, new dependency, entitlement, network access, settings write, persistent exclusion or quarantine restoration is added. CPU/memory work is bounded and uses existing scan admission; libyara recheck time is limited to the original scan's remaining budget.
 
 Local Xcode integration coverage: 16 passed, zero failed/skipped/runtime warnings, including the exact historical source archive, standalone and mixed inert payloads, modified source, unrelated signatures and bounds. CI and installed signed-candidate validation remain pending. This is an issue-scoped review note, not release sign-off or a claim that arbitrary rule/source archives are exempt.
+
+
+## 2026-12-01 — #169 bounded health-publication representation (pending integration)
+
+Health storage may use a versioned, lossless compressed JSON envelope. Existing 0600 atomic publication, 30-second cadence and all diagnostic content remain; XPC and restart readers expand it to the original dictionary and retain legacy JSON support. Headline liveness, identity and fault/write counters remain inspectable without expansion. Stored/expanded limits are 64/128 KiB; malformed, unsupported, over-limit or inconsistent envelopes are rejected. No ES callback decompression, incident-store change, acknowledgement weakening, permission, entitlement, trust-policy or network change. Raw-file tools require the provided bounded decoder.
+
+Six focused Xcode codec/writer/reader tests plus 12 existing diagnostic/ownership tests passed, with no failures/skips/runtime warnings. Synthetic serialized-size reductions are not proof of an installed whole-day or total-write-budget result. Installed validation in a later combined private candidate remains pending; no release sign-off.
+
+The #169 companion CLI reader is restricted to the fixed installed health file or reconstructed UUID-named OS-temp fixtures; it refuses arbitrary paths and symlinks and checks fixture ownership. Six focused Xcode tests passed after hardening, including negative disclosure checks.
