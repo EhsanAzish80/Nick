@@ -241,6 +241,26 @@ final class ExtensionHealthPublicationTests: XCTestCase {
         XCTAssertEqual(task.terminationStatus, 0)
         let result = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertTrue(NSDictionary(dictionary: health).isEqual(to: result))
+
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("NickHealthOutside169-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        let outsideFile = outside.appendingPathComponent(file.lastPathComponent)
+        try ExtensionHealthPublication.encode(health).write(to: outsideFile)
+        let link = FileManager.default.temporaryDirectory.appendingPathComponent("NickHealthReader169-\(UUID().uuidString).json")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outsideFile)
+        defer { try? FileManager.default.removeItem(at: link) }
+        for refused in [outsideFile.path, link.path, "/etc/passwd", "../extension_health.json"] {
+            let denied = Process(), stdout = Pipe(), stderr = Pipe()
+            denied.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            denied.arguments = ["-B", root.appendingPathComponent("Scripts/diagnostics/read-extension-health.py").path, refused]
+            denied.standardOutput = stdout; denied.standardError = stderr
+            try denied.run()
+            let outputBytes = stdout.fileHandleForReading.readDataToEndOfFile()
+            denied.waitUntilExit()
+            XCTAssertNotEqual(denied.terminationStatus, 0)
+            XCTAssertTrue(outputBytes.isEmpty, "Refused paths must not disclose file contents")
+        }
     }
 
 }

@@ -7,6 +7,12 @@ health files may require the user to run this from an administrator Terminal.
 import argparse
 import ctypes
 import json
+import os
+import re
+import stat
+import tempfile
+import uuid
+from pathlib import Path
 import sys
 
 MAX_STORED = 64 * 1024
@@ -49,14 +55,44 @@ def decode(data):
     return health
 
 
+def read_record(fixture=None):
+    # Never open an arbitrary agent-supplied path with administrator access.
+    # The normal target is fixed. Optional input is only a canonical UUID-named
+    # disposable test file in the process's OS temporary directory.
+    if fixture is None:
+        directory = Path('/Library/Application Support/com.ehsanazish.nick')
+        filename = 'extension_health.json'
+    else:
+        supplied = Path(fixture)
+        directory = Path(tempfile.gettempdir()).resolve()
+        if supplied.parent.resolve() != directory:
+            raise ValueError('fixture must be in the OS temporary directory')
+        match = re.fullmatch(r'NickHealthReader169-([0-9A-Fa-f-]{36})\.json', supplied.name)
+        if match is None:
+            raise ValueError('not a named disposable health fixture')
+        filename = 'NickHealthReader169-' + str(uuid.UUID(match.group(1))).upper() + '.json'
+        if filename != supplied.name:
+            raise ValueError('fixture name must use a canonical UUID')
+    parent = os.open(str(directory), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
+    finally:
+        os.close(parent)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_STORED:
+            raise ValueError('health input is not a bounded regular file')
+        if fixture is not None and info.st_uid != os.getuid():
+            raise ValueError('fixture is not owned by this user')
+        return stream.read(MAX_STORED + 1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('path', nargs='?', default='/Library/Application Support/com.ehsanazish.nick/extension_health.json')
+    parser.add_argument('fixture', nargs='?', help='reserved for UUID-named disposable tests in the OS temporary directory')
     args = parser.parse_args()
     try:
-        with open(args.path, 'rb') as stream:
-            data = stream.read(MAX_STORED + 1)
-        print(json.dumps(decode(data), sort_keys=True))
+        print(json.dumps(decode(read_record(args.fixture)), sort_keys=True))
     except (OSError, ValueError, KeyError, TypeError) as error:
         print('Could not read health: ' + str(error), file=sys.stderr)
         return 1

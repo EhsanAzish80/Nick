@@ -12,7 +12,7 @@ Health publication keeps the 30-second atomic write, 0600 permissions and existi
 
 The codec bounds stored input to 64 KiB (the existing regular-file reader cap) and expansion to 128 KiB. Unknown, corrupt, oversized or inconsistent envelopes fail reading; XPC returns unavailable health rather than falsely healthy data. Small or non-beneficial records remain plain JSON when they fit the read bound. No arbitrary growth allocation or decompression on ES callbacks is introduced.
 
-Raw-file diagnostic consumers must expand the new representation before inspecting full histories. Use `Scripts/diagnostics/read-extension-health.py [path]`; it is read-only, supports both representations and enforces the same expansion bound. Existing scripts that parse only raw JSON need this adapter for future candidates. No installed 5122 behavior changes until a later candidate includes the commit.
+Raw-file diagnostic consumers must expand the new representation before inspecting full histories. Use `Scripts/diagnostics/read-extension-health.py`; it targets the fixed installed health path (optional CLI paths are restricted to canonical UUID-named disposable OS-temp fixtures), rejects symlinks, is read-only, supports both representations and enforces the same expansion bound. Existing scripts that parse only raw JSON need this adapter for future candidates. No installed 5122 behavior changes until a later candidate includes the commit.
 
 ## Xcode validation
 
@@ -28,3 +28,10 @@ The committed shape fixture replaces numeric observations and UUIDs deterministi
 Whole-store recurrence persistence remains batched separately; unchanged payloads retain their revision. This change does not shorten the batch interval, introduce per-event snapshots or acknowledge an uncommitted generation. A large snapshot/new-finding workload can still exceed the total 50 MiB/day target. The short 5121 observation included a snapshot incorporating accumulated events, so it is not a daily steady-state store rate.
 
 Do not claim that reducing health alone proves the total target. Keep #169 open for one bounded installed before/after counter comparison in the eventual combined private candidate, checking decoded health, actual publication bytes/cadence, settings/restart identity and the separate store/journal counters. No soak, full scorecard, reporter request, merge or public release.
+
+
+## Diagnostic reader input hardening
+
+CI flagged the initial generic CLI file argument. The reader now opens only the fixed installed health filename or canonical UUID-named disposable fixtures in the OS temporary directory. It reconstructs fixture filenames from a parsed UUID, uses a trusted directory descriptor with `O_NOFOLLOW`/`O_NONBLOCK`, and requires bounded regular files plus same-user fixture ownership. Arbitrary paths, relative traversal and final-component symlinks are refused without stdout contents.
+
+`Test-Nick-2026.12.01_15-51-52-+0300.xcresult` passed all six codec/reader tests after this hardening, zero failures/skips/runtime warnings, including successful fixture decoding and four refused path/symlink cases. Production Swift health/codec code is unchanged by this follow-up. The combined 1,162-test pass preceded this Python/test hardening; the focused rerun covers the final reader. The first private 5123 archive attempt was stopped before any installer/notarization; its logs are preserved, not treated as a deliverable.
