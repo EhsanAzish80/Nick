@@ -69,6 +69,28 @@ final class BundledHashFileScannerTests: XCTestCase {
         }
     }
 
+    func testManualFolderKeepsHashFindingWhenPatternScanTimesOut() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["clean", ".hidden", "unreadable"] {
+            try Data([0]).write(to: root.appendingPathComponent(name))
+        }
+        let matches = try ManualScanOutcome.scanFolder(root, yara: { url in
+            if url.lastPathComponent == ".hidden" { throw YARAError.scanTimeout(path: url.path) }
+            return []
+        }, hash: { url in
+            if url.lastPathComponent == "unreadable" {
+                throw BundledHashFileScanner.ScannerError.fileUnreadable(url.path)
+            }
+            guard url.lastPathComponent == ".hidden" else { return nil }
+            return YARAMatch(ruleName: "fixture", tags: [], filePath: url.path, metadata: [:])
+        })
+        XCTAssertEqual(matches.checkedFiles, 1)
+        XCTAssertEqual(matches.skippedEntries, 2)
+        XCTAssertEqual(matches.matches.map(\.ruleName), ["fixture"])
+    }
+
     private func temporaryFile(contents: Data) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("nick-hash-scanner-\(UUID().uuidString)")

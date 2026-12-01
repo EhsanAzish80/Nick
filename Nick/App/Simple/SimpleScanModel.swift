@@ -43,6 +43,7 @@ struct SimpleScanResult: Equatable {
         target: URL,
         matches: [YARAMatch],
         reviewedHashes: [String: String] = [:],
+        coverage: ManualScanOutcome? = nil,
         classify: (YARAMatch) -> ThreatVerdict = { DeepScanner.classify(match: $0) }
     ) -> SimpleScanResult {
         let name = target.lastPathComponent
@@ -67,13 +68,14 @@ struct SimpleScanResult: Equatable {
             threatNames[match.filePath] = match.metadata["description"] ?? match.ruleName
         }
 
+        let coverageNote = isFolder ? coverage.map { " " + $0.coverage + "." } ?? "" : ""
         if !harmfulPaths.isEmpty {
             return SimpleScanResult(
                 verdict: .harmful,
                 headline: isFolder
                     ? "Found \(count(harmfulPaths.count, "harmful file")) in “\(name)”"
                     : "“\(name)” looks harmful",
-                detail: "Don’t open it. Move it to the Trash unless you’re sure where it came from.",
+                detail: "Don’t open it. Move it to the Trash unless you’re sure where it came from." + coverageNote,
                 flaggedNames: names, flaggedPaths: flagged,
                 reviewedHashes: hashes, threatNames: threatNames
             )
@@ -84,15 +86,19 @@ struct SimpleScanResult: Equatable {
                 headline: isFolder
                     ? "\(count(reviewPaths.count, "file")) in “\(name)” need\(reviewPaths.count == 1 ? "s" : "") a look"
                     : "“\(name)” needs a look",
-                detail: "It can do things harmful apps also do. That’s often fine — keep it only if you trust where it came from.",
+                detail: "It can do things harmful apps also do. That’s often fine — keep it only if you trust where it came from." + coverageNote,
                 flaggedNames: names, flaggedPaths: flagged,
                 reviewedHashes: hashes, threatNames: threatNames
             )
         }
+        if let coverage, coverage.skippedEntries > 0 {
+            return SimpleScanResult(verdict: .review, headline: "Folder check incomplete",
+                detail: coverage.coverage + ".", flaggedNames: [], flaggedPaths: [])
+        }
         return SimpleScanResult(
             verdict: .clear,
             headline: isFolder ? "Nothing harmful in “\(name)”" : "“\(name)” looks safe",
-            detail: "Nick checked it against known threats and didn’t find anything.",
+            detail: "Nick checked it against known threats and didn’t find anything." + coverageNote,
             flaggedNames: [], flaggedPaths: []
         )
     }

@@ -364,7 +364,8 @@ struct SimpleScanView: View {
                 scopedPaths: [url.path]
             )
             do {
-                let matches = try await engine.scanFile(at: url)
+                let outcome = try await engine.scanWithCoverage(at: url)
+                let matches = outcome.matches
                 let result = await Task.detached(priority: .utility) {
                     let paths = Set(matches.map(\.filePath))
                     let hashes = Dictionary(uniqueKeysWithValues: paths.compactMap { path in
@@ -373,7 +374,7 @@ struct SimpleScanView: View {
                     return SimpleScanResult.fileCheck(
                         target: url,
                         matches: matches,
-                        reviewedHashes: hashes
+                        reviewedHashes: hashes, coverage: outcome
                     )
                 }.value
                 if fileTarget == url { fileResult = result }

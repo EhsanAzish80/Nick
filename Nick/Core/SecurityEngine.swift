@@ -1338,6 +1338,10 @@ final class SecurityEngine {
     /// - Returns: All YARA matches found in the target.
     /// - Throws: `YARAError` if the engine cannot initialise or the scan fails.
     func scanFile(at url: URL) async throws -> [YARAMatch] {
+        try await scanWithCoverage(at: url).matches
+    }
+
+    func scanWithCoverage(at url: URL) async throws -> ManualScanOutcome {
         if yaraEngine == nil {
             let rulesDir = Bundle.main.resourceURL?
                 .appendingPathComponent("Rules").path ?? ""
@@ -1351,11 +1355,10 @@ final class SecurityEngine {
             throw BundledHashFileScanner.ScannerError.catalogMissing
         }
         if url.hasDirectoryPath {
-            async let yaraMatches = engine.scanDirectory(at: url.path, recursive: true)
-            async let hashMatches = Task.detached {
-                try hashScanner.scanDirectory(at: url)
+            return try await Task.detached(priority: .utility) {
+                try ManualScanOutcome.scanFolder(url, yara: { try engine.scanFileBlocking(at: $0.path) },
+                                                 hash: { try hashScanner.scanFile(at: $0) })
             }.value
-            return try await yaraMatches + hashMatches
         }
         async let yaraMatches = engine.scanFile(at: url.path)
         async let hashMatch = Task.detached {
@@ -1365,6 +1368,6 @@ final class SecurityEngine {
         if let hashMatch = try await hashMatch {
             results.append(hashMatch)
         }
-        return results
+        return ManualScanOutcome(matches: results, checkedFiles: 1)
     }
 }

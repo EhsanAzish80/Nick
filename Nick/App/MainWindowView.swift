@@ -1454,6 +1454,7 @@ struct ScannerDetailView: View {
     @State private var fileScanResults:   [YARAMatch]   = []
     @State private var isFileScanRunning: Bool          = false
     @State private var fileScanError:     String?       = nil
+    @State private var fileScanCoverage: ManualScanOutcome?
     @State private var fileScanSummary:   FileScanSummary? = nil
     @State private var fileScanDuration:  TimeInterval  = 0
     @State private var showFileScanSheet: Bool          = false
@@ -1524,7 +1525,8 @@ struct ScannerDetailView: View {
                     isScanning: isFileScanRunning,
                     error:      fileScanError,
                     summary:    fileScanSummary,
-                    duration:   fileScanDuration
+                    duration:   fileScanDuration,
+                    coverage: fileScanCoverage
                 )
             }
         }
@@ -1831,6 +1833,7 @@ struct ScannerDetailView: View {
         fileScanResults   = []
         fileScanError     = nil
         fileScanSummary   = nil
+        fileScanCoverage  = nil
         fileScanDuration  = 0
         isFileScanRunning = true
         showFileScanSheet = true
@@ -1841,10 +1844,11 @@ struct ScannerDetailView: View {
                 scopedPaths: [url.path]
             )
             do {
-                async let resultsTask = engine.scanFile(at: url)
+                async let resultsTask = engine.scanWithCoverage(at: url)
                 async let summaryTask = FileScanSummary.analyze(url: url)
                 let (results, summary) = try await (resultsTask, summaryTask)
-                fileScanResults = results
+                fileScanResults = results.matches
+                fileScanCoverage = url.hasDirectoryPath ? results : nil
                 fileScanSummary = summary
             } catch {
                 fileScanError = error.localizedDescription
