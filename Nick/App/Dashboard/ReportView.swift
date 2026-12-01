@@ -25,7 +25,7 @@ struct ReportView: View {
 
     private var healthScore: SystemHealthScore {
         return SystemHealthScore.calculate(
-            extensionActive: engine.activePipelineStatus == .running,
+            extensionActive: xpcClient.endpointAvailability == .active,
             threatsBlocked24h: blockedLast24h,
             quarantineCount: xpcClient.quarantineRecords.count,
             fimViolations: xpcClient.integrityViolations.count,

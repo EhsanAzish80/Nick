@@ -62,7 +62,7 @@ struct SystemAuditView: View {
 
     private var healthScore: SystemHealthScore {
         SystemHealthScore.calculate(
-            extensionActive:    engine.activePipelineStatus == .running,
+            extensionActive:    xpcClient.endpointAvailability == .active,
             threatsBlocked24h:  blockedLast24h,
             quarantineCount:    xpcClient.quarantineRecords.count,
             fimViolations:      xpcClient.integrityViolations.count,

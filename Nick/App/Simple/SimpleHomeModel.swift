@@ -11,6 +11,18 @@ import Foundation
 
 @MainActor
 enum EndpointHealth {
+    enum Availability {
+        case checking, active, unavailable
+
+        var sensorRunning: Bool? {
+            switch self {
+            case .checking: nil
+            case .active: true
+            case .unavailable: false
+            }
+        }
+    }
+
     static func isProtectionActive(_ health: [String: Any]?, now: Date = Date()) -> Bool {
         SmartScanChecker.isEndpointSecurityActive(
             health,
@@ -257,9 +269,15 @@ struct HomeHero: Equatable {
         let state: State = switch presentation.state {
         case .protected: .protected
         case .threatBlocked: .blocked
-        case .attentionNeeded, .remediationNeeded, .sensorProblem: .attention
+        case .checking, .attentionNeeded, .remediationNeeded, .sensorProblem: .attention
         }
 
+        if presentation.state == .checking {
+            return HomeHero(state: state, eyebrow: "PROTECTION", title: presentation.displayText,
+                            body: "Nick is waiting for its security extension to report in.",
+                            primaryTitle: "View Protection", secondaryTitle: "Why This Matters",
+                            meta: lastCheckText(lastCheck, now: now))
+        }
         if let incident {
             return HomeHero(
                 state: state,
@@ -335,6 +353,7 @@ struct ProtectionCard: Identifiable, Equatable {
     }
 
     enum Status: String, Equatable, Sendable {
+        case checking = "Checking"
         case on = "On"
         case paused = "Paused"
         case off = "Off"
@@ -365,7 +384,7 @@ struct ProtectionCard: Identifiable, Equatable {
     }
 
     static func cards(
-        endpointActive: Bool,
+        endpointActive: Bool?,
         networkState: NetworkProtectionManager.State,
         ransomwareShieldActive: Bool
     ) -> [ProtectionCard] {
@@ -376,7 +395,7 @@ struct ProtectionCard: Identifiable, Equatable {
         case .enabled:
             websites = ProtectionCard(
                 group: .websitesAndEmail, status: .on,
-                detail: endpointActive
+                detail: endpointActive == nil ? "Destination checks are on. Checking attachment protection." : endpointActive == true
                     ? "Observes destinations and checks accessible attachments."
                     : "Destination checks are on. Attachment checks are paused."
             )
@@ -399,6 +418,13 @@ struct ProtectionCard: Identifiable, Equatable {
             )
         }
 
+        guard let endpointActive else {
+            let checking = "Waiting for the security extension to report in."
+            return [ProtectionCard(group: .appsAndDownloads, status: .checking, detail: checking),
+                    websites,
+                    ProtectionCard(group: .filesAndRansomware, status: .checking, detail: checking),
+                    ProtectionCard(group: .cameraAndMicrophone, status: .checking, detail: checking)]
+        }
         return [
             ProtectionCard(
                 group: .appsAndDownloads,

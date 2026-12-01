@@ -21,13 +21,11 @@ struct SimpleHomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
 
-    @State private var endpointHealth: [String: Any]?
     @State private var windowVisible = false
     @State private var entranceVisible = HomeEntrance.hasRun
     @State private var checkStartedAt: Date?
     @State private var userStartedCheck = false
     @State private var completionBounce = 0
-    @State private var healthLoaded = false
     @State private var presentedAlert: ThreatAlert?
     @State private var presentedQuarantine: QuarantineRecord?
     @State private var showsWhy = false
@@ -39,18 +37,13 @@ struct SimpleHomeView: View {
 
     // MARK: Derived state
 
-    private var endpointActive: Bool {
-        // Before the first heartbeat read, don't flash "Protection is paused".
-        !healthLoaded || EndpointHealth.isProtectionActive(endpointHealth)
-    }
-
     private var ransomwareShieldActive: Bool {
-        EndpointHealth.isRansomwareShieldActive(endpointHealth)
+        EndpointHealth.isRansomwareShieldActive(xpcClient.extensionHealth)
     }
 
     private var issues: [AttentionIssue] {
         AttentionIssue.issues(
-            endpointProtectionActive: endpointActive,
+            endpointProtectionActive: xpcClient.endpointAvailability != .unavailable,
             auditIssues: engine.auditResults.filter { $0.status != .pass }.count,
             persistenceIssues: engine.persistenceItems.filter { $0.signingStatus?.isSuspicious == true }.count,
             processIssues: engine.processes.filter { $0.signingStatus == .unsigned || $0.signingStatus == .invalid }.count,
@@ -91,7 +84,7 @@ struct SimpleHomeView: View {
 
     private var cards: [ProtectionCard] {
         ProtectionCard.cards(
-            endpointActive: endpointActive,
+            endpointActive: xpcClient.endpointAvailability.sensorRunning,
             networkState: networkProtection.state,
             ransomwareShieldActive: ransomwareShieldActive
         )
@@ -179,7 +172,6 @@ struct SimpleHomeView: View {
         .navigationTitle("Home")
         .navigationSubtitle(subtitle)
         .background(WindowVisibilityReader { windowVisible = $0 })
-        .task { await refreshHealth() }
         .onAppear(perform: runEntranceOnce)
         .onAppear {
             if engine.isScanning, checkStartedAt == nil { checkStartedAt = Date() }
@@ -333,7 +325,7 @@ struct SimpleHomeView: View {
             userStartedCheck = true
             engine.runFullScan()
         case .attention:
-            if engine.protectionStatus.state == .sensorProblem, issues.isEmpty {
+            if engine.protectionStatus.state == .checking || (engine.protectionStatus.state == .sensorProblem && issues.isEmpty) {
                 selection = .protection
                 return
             }
@@ -420,14 +412,6 @@ struct SimpleHomeView: View {
         seenIncidentsRaw = ids.suffix(100).joined(separator: "\n")
     }
 
-    private func refreshHealth() async {
-        while !Task.isCancelled {
-            await xpcClient.refreshExtensionHealth()
-            endpointHealth = xpcClient.extensionHealth
-            healthLoaded = true
-            try? await Task.sleep(for: .seconds(5))
-        }
-    }
 }
 
 // MARK: - GuardHeroView
@@ -634,7 +618,7 @@ struct ProtectionCardView: View {
         switch card.status {
         case .on:     .nickAccent
         case .paused: .nickWarningText
-        case .off:    .nickSecondaryText
+        case .off, .checking: .nickSecondaryText
         }
     }
 
@@ -642,7 +626,7 @@ struct ProtectionCardView: View {
         switch card.status {
         case .on:     .nickAccentTint
         case .paused: .nickWarningBackground
-        case .off:    .nickNeutralTile
+        case .off, .checking: .nickNeutralTile
         }
     }
 

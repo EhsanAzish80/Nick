@@ -18,20 +18,14 @@ struct SimpleProtectionView: View {
     @Environment(NetworkProtectionManager.self) private var networkProtection
     @Environment(\.openURL) private var openURL
 
-    @State private var endpointHealth: [String: Any]?
-    @State private var healthLoaded = false
     @State private var settingUpRansomwareWatch = false
     @State private var setupFailed = false
 
-    private var endpointActive: Bool {
-        !healthLoaded || EndpointHealth.isProtectionActive(endpointHealth)
-    }
-
     private var cards: [ProtectionCard] {
         ProtectionCard.cards(
-            endpointActive: endpointActive,
+            endpointActive: xpcClient.endpointAvailability.sensorRunning,
             networkState: networkProtection.state,
-            ransomwareShieldActive: EndpointHealth.isRansomwareShieldActive(endpointHealth)
+            ransomwareShieldActive: EndpointHealth.isRansomwareShieldActive(xpcClient.extensionHealth)
         )
     }
 
@@ -87,7 +81,6 @@ struct SimpleProtectionView: View {
         .navigationTitle("Protection")
         .navigationSubtitle(SimpleProtectionCopy.subtitle(for: cards))
         .task { await networkProtection.refresh() }
-        .task { await refreshHealth() }
         .alert("Nick couldn’t set up ransomware watch", isPresented: $setupFailed) {
             Button("OK", role: .cancel) {
                 // SwiftUI dismisses this informational alert for its cancel role.
@@ -111,7 +104,7 @@ struct SimpleProtectionView: View {
         switch status {
         case .on:     (.nickAccent, .nickAccentTint)
         case .paused: (.nickWarningText, .nickWarningBackground)
-        case .off:    (.nickSecondaryText, .nickNeutralTile)
+        case .off, .checking: (.nickSecondaryText, .nickNeutralTile)
         }
     }
 
@@ -236,7 +229,6 @@ struct SimpleProtectionView: View {
                     settingUpRansomwareWatch = false
                     if success {
                         await xpcClient.refreshExtensionHealth()
-                        endpointHealth = xpcClient.extensionHealth
                     } else {
                         setupFailed = true
                     }
@@ -245,14 +237,6 @@ struct SimpleProtectionView: View {
         }
     }
 
-    private func refreshHealth() async {
-        while !Task.isCancelled {
-            await xpcClient.refreshExtensionHealth()
-            endpointHealth = xpcClient.extensionHealth
-            healthLoaded = true
-            try? await Task.sleep(for: .seconds(5))
-        }
-    }
 }
 
 // MARK: - NotificationPermissionRow

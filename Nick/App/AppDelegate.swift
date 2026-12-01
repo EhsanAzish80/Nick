@@ -27,7 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Single SecurityEngine instance shared across all scenes. This must stay
     /// lazy: uninstall maintenance mode starts the app delegate but must never
     /// construct scanners, monitors, or persistence stores.
-    lazy var engine = SecurityEngine()
+    lazy var engine = SecurityEngine(endpointAvailability: { [weak self] in
+        self?.xpcClient.endpointAvailability ?? .unavailable
+    })
 
     /// XPC client that bridges the container app to NickExtension.
     lazy var xpcClient = ExtensionXPCClient()

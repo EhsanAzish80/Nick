@@ -471,7 +471,7 @@ final class SecurityEngine {
             actionableAlerts: activeActionableAlerts.filter { !$0.isTestIndicator },
             incidents: incidentStore.incidents.filter { !$0.alert.isTestIndicator },
             auditIssueCount: auditResults.filter { $0.status != .pass && $0.status != .unknown }.count,
-            sensorRunning: activePipelineStatus == .running
+            sensorRunning: endpointAvailability().sensorRunning.map { $0 && activePipelineStatus == .running }
         )
     }
 
@@ -527,7 +527,11 @@ final class SecurityEngine {
 
     // MARK: - Init
 
-    init(incidentSeenDefaults: UserDefaults = .standard) {
+    let endpointAvailability: @MainActor () -> EndpointHealth.Availability
+
+    init(incidentSeenDefaults: UserDefaults = .standard,
+         endpointAvailability: @escaping @MainActor () -> EndpointHealth.Availability = { .unavailable }) {
+        self.endpointAvailability = endpointAvailability
         incidentSeenStore = IncidentSeenStore(defaults: incidentSeenDefaults)
         incidentStore.configure(
             trustedProcessList: trustedProcessList,

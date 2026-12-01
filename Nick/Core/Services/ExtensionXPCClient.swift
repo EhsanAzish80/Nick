@@ -201,6 +201,11 @@ public final class ExtensionXPCClient: NSObject {
 
     /// Authenticated health snapshot returned by the system extension.
     public private(set) var extensionHealth: [String: Any]?
+    private var hasCheckedEndpointHealth = false
+    var endpointAvailability: EndpointHealth.Availability {
+        guard hasCheckedEndpointHealth else { return .checking }
+        return isConnected && EndpointHealth.isProtectionActive(extensionHealth) ? .active : .unavailable
+    }
 
     public private(set) var suppressedByDismissalCount = 0
     public private(set) var ackWithoutPersistenceCount = 0
@@ -568,6 +573,8 @@ public final class ExtensionXPCClient: NSObject {
                 reply.resolve(Data())
             }
         }
+        guard self.connection === connection else { return }
+        hasCheckedEndpointHealth = true
         extensionHealth = data.isEmpty
             ? nil
             : (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -810,6 +817,8 @@ public final class ExtensionXPCClient: NSObject {
     }
 
     private func scheduleReconnect() {
+        hasCheckedEndpointHealth = true
+        extensionHealth = nil
         guard reconnectTask == nil else { return }
         guard incidentBootstrapCompleted || reconnectAttempt < 12 else {
             Self.logger.error("Incident-store bootstrap failed after repeated XPC reconnects")
@@ -1297,6 +1306,8 @@ public final class ExtensionXPCClient: NSObject {
 
     /// Closes the XPC connection.
     public func disconnect() {
+        hasCheckedEndpointHealth = true
+        extensionHealth = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         connection?.invalidate()
