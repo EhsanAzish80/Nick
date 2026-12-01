@@ -98,7 +98,7 @@ struct SimpleAlertCopy: Equatable {
             todo = user.recommendedAction
         } else {
             todo = user.severity == .critical
-                ? "If you didn’t install this, move it to the Trash."
+                ? "Review the detected file before taking action."
                 : "Nothing, unless this surprises you."
         }
 

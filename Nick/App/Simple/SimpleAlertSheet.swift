@@ -21,7 +21,8 @@ struct SimpleAlertSheet: View {
 
     @State private var showsTechnicalDetails = false
     @State private var confirmsTrust = false
-    @State private var confirmsTrash = false
+    @State private var confirmsQuarantine = false
+    @State private var quarantining = false
     @State private var actionError: String?
 
     private var user: UserFacingAlert { UserFacingAlertBuilder.shared.build(from: alert) }
@@ -29,8 +30,8 @@ struct SimpleAlertSheet: View {
     private var filePath: String? { alert.remediableFilePath }
 
     private var quarantineRecord: QuarantineRecord? {
-        guard let path = filePath else { return nil }
-        return xpcClient.quarantineRecords.first { $0.originalPath == path }
+        guard let target = alert.reviewedQuarantineTarget else { return nil }
+        return xpcClient.quarantineRecords.first { $0.originalPath == target.path && $0.hash.lowercased() == target.sha256 }
     }
 
     private var fileStillPresent: Bool {
@@ -128,16 +129,16 @@ struct SimpleAlertSheet: View {
             }
         }
         .confirmationDialog(
-            "Move this app to the Trash?",
-            isPresented: $confirmsTrash,
+            "Move this file to Quarantine?",
+            isPresented: $confirmsQuarantine,
             titleVisibility: .visible
         ) {
-            Button("Move to Trash", role: .destructive) { moveToTrash() }
+            Button("Quarantine File", role: .destructive) { quarantineReviewedFile() }
             Button("Cancel", role: .cancel) {
                 // SwiftUI dismisses a confirmation dialog for its cancel role.
             }
         } message: {
-            Text("You can get it back from the Trash if you change your mind.")
+            Text("Nick will verify the file against this finding. You can restore it later from Quarantine.")
         }
         .alert(
             "Nick couldn’t do that",
@@ -268,7 +269,9 @@ struct SimpleAlertSheet: View {
                 .keyboardShortcut(.defaultAction)
             } else if copy.tone == .danger, fileStillPresent, user.actions.contains(.quarantine) {
                 Button("Close") { dismiss() }
-                Button("Move to Trash") { confirmsTrash = true }
+                Button("Quarantine File") { confirmsQuarantine = true }
+                    .disabled(quarantining || alert.reviewedQuarantineTarget == nil)
+                    .help(alert.reviewedQuarantineTarget == nil ? "Scan the file again to verify its contents." : "Verify and quarantine this file.")
                     .keyboardShortcut(.defaultAction)
                     .tint(Color.nickDangerText)
                     .buttonStyle(.borderedProminent)
@@ -288,15 +291,20 @@ struct SimpleAlertSheet: View {
         dismiss()
     }
 
-    /// Moves the file to the Trash — never a permanent delete.
-    private func moveToTrash() {
-        guard let path = filePath else { return }
-        do {
-            try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
-            engine.resolveAlert(alert.id)
-            dismiss()
-        } catch {
-            actionError = "It may be in use or protected. Quit the app and try again, or drag it to the Trash in Finder."
+    private func quarantineReviewedFile() {
+        guard !quarantining, let target = alert.reviewedQuarantineTarget else { return }
+        quarantining = true
+        xpcClient.requestQuarantineFile(path: target.path, expectedThreatName: alert.title,
+                                        expectedSHA256: target.sha256) { result in
+            quarantining = false
+            switch result {
+            case .success:
+                engine.recordManualQuarantineSuccess(alertID: alert.id)
+                dismiss()
+            case .failure(let failure):
+                engine.recordManualQuarantineFailure(failure, alertID: alert.id)
+                actionError = failure.statusLine + ". " + failure.guidance
+            }
         }
     }
 }

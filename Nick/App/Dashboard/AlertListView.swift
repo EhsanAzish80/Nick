@@ -390,7 +390,7 @@ private struct AlertRow: View {
                     }
                 }
 
-                if isMalwareDetection, fileIsAvailable, detectedFilePath != nil {
+                if isMalwareDetection, fileIsAvailable, detectedFilePath == alert.remediableFilePath, detectedFilePath != nil {
                     Button {
                         showQuarantineConfirmation = true
                     } label: {
@@ -401,7 +401,8 @@ private struct AlertRow: View {
                         .font(.nickButton)
                     }
                     .buttonStyle(.nickDestructive)
-                    .disabled(quarantining)
+                    .disabled(quarantining || alert.reviewedQuarantineTarget == nil)
+                    .help(alert.reviewedQuarantineTarget == nil ? "Scan the file again to verify its contents." : "Verify and quarantine this file.")
                 }
 
                 if let target = alert.manualProcessTarget {
@@ -470,7 +471,7 @@ private struct AlertRow: View {
                 // SwiftUI dismisses a confirmation dialog for its cancel role.
             }
         } message: {
-            if let path = detectedFilePath {
+            if let path = alert.reviewedQuarantineTarget?.path {
                 Text("Nick will re-scan \(URL(fileURLWithPath: path).lastPathComponent), then isolate it so it cannot run. You can restore it later from Quarantine.")
             }
         }
@@ -584,12 +585,13 @@ private struct AlertRow: View {
     }
 
     private func quarantineDetectedFile() {
-        guard let path = detectedFilePath else { return }
+        guard !quarantining, let target = alert.reviewedQuarantineTarget else { return }
         quarantining = true
         quarantineError = nil
         xpcClient.requestQuarantineFile(
-            path: path,
-            expectedThreatName: detectionRule ?? "Detected threat"
+            path: target.path,
+            expectedThreatName: detectionRule ?? "Detected threat",
+            expectedSHA256: target.sha256
         ) { result in
             quarantining = false
             switch result {

@@ -297,6 +297,26 @@ final class UserFacingAlertBuilderTests: XCTestCase {
         XCTAssertEqual(result.severity, .critical)
     }
 
+    func testAlertQuarantineRequiresDigestFromTheReviewedFile() {
+        let digest = String(repeating: "AB", count: 32)
+        func signal(_ file: String, _ hash: String?) -> ThreatSignal {
+            ThreatSignal(source: .endpointSecurity, severity: .high, title: "Fixture", description: "Scanned file",
+                         context: .init(fileInfo: .init(path: file, sha256Hash: hash, entropy: nil,
+                                                        signingStatus: nil, sizeBytes: nil)))
+        }
+        func alert(_ signals: [ThreatSignal]) -> ThreatAlert {
+            ThreatAlert(score: 0.9, content: .init(title: "Fixture", description: "Scanned file",
+                                                  severity: .high, recommendedAction: "Review"), contributingSignals: signals)
+        }
+        let original = "/Users/test/reviewed.txt"
+        let verified = alert([signal(original, digest)]).reviewedQuarantineTarget
+        XCTAssertEqual(verified?.path, original)
+        XCTAssertEqual(verified?.sha256, digest.lowercased())
+        XCTAssertNil(alert([signal(original, nil), signal("/Users/test/other.txt", digest)]).reviewedQuarantineTarget)
+        XCTAssertNil(alert([signal(original, "invalid")]).reviewedQuarantineTarget)
+        XCTAssertNil(alert([signal("/bin/sh", digest)]).reviewedQuarantineTarget)
+    }
+
     func test_behaviorIncidentOnPlatformShellHasNoFileRemediationAction() {
         let process = NickProcessInfo(
             pid: 1_842,
