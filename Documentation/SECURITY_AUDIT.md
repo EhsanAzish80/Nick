@@ -1,5 +1,25 @@
 # Nick Security Audit Record
 
+## Shipped review follow-up — Nick 5.1.7 build 5125
+
+Released December 1, 2026 through PR #155. The final combined candidate passed
+1,237 Xcode tests and 50 scorecard-reader fixture tests. Current-head CI,
+including the benign corpus, shipping builds and built-product scan, passed.
+
+This release corrects Email Guard finding delivery and rule readiness, stale
+policy decisions before remediation, interrupted quarantine records and
+unverified restore content, obsolete catalog-cache writes, signed update
+transaction failures, incomplete scan reporting, integrity baselines,
+persistence coverage and cleanup accounting. Exact notification preferences,
+verified maintenance rename handling and the rule-source archive correction
+are also included.
+
+These are source and regression-test results. Signing, notarization,
+Gatekeeper, hosted download hashes and the production appcast were verified
+separately. Live-mail testing on the final installed package, historical
+intermittent stalls, kernel terminations and the full Backblaze/Time Machine
+workload remain pending. See the [release record](Releases/5.1.7-CHECKLIST.md).
+
 ## Candidate review: Nick 5.1.1 build 5101 (November 7, 2026)
 
 The signed/notarized candidate passed 995 Swift tests, 52 Python tests and six

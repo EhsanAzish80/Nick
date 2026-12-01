@@ -35,8 +35,9 @@ An alert separates evidence from recommendation:
 - What to do gives the safest next action.
 
 Use Show in Finder to inspect the location. Quarantine File is available only
-for an actionable file finding. Nick re-scans the file immediately before
-quarantine and refuses the operation if the file changed or no longer matches.
+when Nick has the reviewed path and file digest. It checks that the selected
+content still matches before moving it. A finding without a usable digest
+requires a fresh scan before the file action becomes available.
 Hide Alert removes the item from the active list without deleting a file.
 
 Real-Time Protection can deny a known exact-hash finding within a bounded
@@ -110,10 +111,16 @@ incident unchanged.
 
 ## Email Guard
 
-Email Guard requires NickExtension to be running and to have Full Disk Access.
-It observes supported Apple Mail and Outlook attachment locations. A green
-state means the extension is active and monitoring; it does not claim that
-every mail provider or remote-only message has been scanned.
+Email Guard requires an active NickExtension, Full Disk Access and all five
+bundled mail rules. It watches supported local directories for Apple Mail,
+Outlook, Thunderbird, Spark, Mimestream and Airmail. Supported formats include
+Office documents, HTML and selected scripts, with a 100 MiB real-time limit
+per file. Protection status explains when oversized attachment writes exceeded
+that limit.
+
+A matching mail heuristic produces a review finding. Check the sender and
+attachment before opening it. Green status describes the health of supported
+screening; remote-only messages and unsupported files can remain unchecked.
 
 ## Quarantine
 
@@ -127,6 +134,11 @@ file already exists at that location or if a folder on the original path has
 been replaced by a link. Move the existing item or recreate the folder, then
 try again.
 
+Nick verifies the stored digest before restore. An incomplete recovery record
+or altered vault content remains held for review. A quarantine request across
+volumes is refused while preserving the original file. Interrupted index
+writes can be recovered from matching, verified vault metadata.
+
 ## Storage
 
 The Storage view reports storage opportunities and reviewed cleanup actions in
@@ -134,7 +146,8 @@ both Simple and Advanced modes. Its cleanup engine is powered by JunkYard; the
 view links to [JunkYard Cleaner on the App Store](https://apps.apple.com/app/junkyard-cleaner/id6759726421)
 for deeper storage work. Read the item description before deleting data. Nick
 avoids deleting documents and does not treat cache size alone as a security
-problem.
+problem. Cleanup reports successful moves to Trash, skipped items and failures
+separately. Review unresolved items before trying again.
 
 ## Runtime Compare
 

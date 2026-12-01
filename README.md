@@ -124,8 +124,8 @@ turning every unusual developer or system action into a malware claim.
 | Real-Time Protection | Observes process and file activity through Apple's Endpoint Security framework. |
 | Malware Scanner | Uses YARA rules for on-demand, real-time, email, and external-volume scanning. |
 | Behavioral Detection | Correlates process, persistence, filesystem, privacy, and network signals. |
-| Scam Guardian | In 5.0, suspected and known dangerous destinations appear in Network Activity; they don't create alerts or notifications and traffic isn't blocked. |
-| Email Guard | Scans supported Apple Mail and Outlook attachment locations. |
+| Scam Guardian | Observes connection destinations and reports matching evidence through Network Activity and the incident pipeline. |
+| Email Guard | Screens supported local mail attachment formats and reports matching mail heuristics for review. |
 | Ransomware Shield | Watches sentinel files and suspicious high-volume file changes. |
 | System Audit | Checks SIP, FileVault, Gatekeeper, firewall, updates, XProtect, and persistence. |
 | Threat Timeline | Keeps a bounded, searchable record of relevant security activity. |
@@ -153,7 +153,10 @@ review rather than silently blocked.
 - On-demand, real-time, email attachment, and external-volume scanning.
 - Confidence-aware results: heuristic matches are shown for review; only
   actionable matches can be blocked or quarantined.
-- Quarantine re-scans the selected file before moving it.
+- File actions bind the reviewed path to its SHA-256 digest. Quarantine checks
+  the selected content, persists recovery metadata and verifies content before restore.
+- Manual and Deep Scan retain positive findings when another detector fails
+  and display incomplete or interrupted coverage.
 - Alerts show the file name, path, matching rule, source, recommended action,
   and relevant controls.
 
@@ -169,20 +172,25 @@ camera or microphone activity.
 
 The optional `NickNetFilter` system extension uses Apple's Network Extension
 content-filter APIs to evaluate connection destinations with bundled
-lookalike-domain checks. Signed-rule envelope validation is implemented, but a
-production signing key and downloaded rule feed are not published. It does not
-inspect page contents or store full
-URLs, query strings, or payloads. In 5.0, suspected and known dangerous
-destinations appear in Network Activity; they don't create alerts or
-notifications and traffic isn't blocked. Missing, stale, or invalid
-configuration also fails open.
+lookalike-domain checks and verified signed intelligence. Matching observations
+can enter Nick's incident pipeline. Built-in reserved test observations receive
+a test label. Traffic is allowed by the shipping network filter. It examines
+connection metadata and keeps page contents, URL paths, query strings and
+payloads outside its inspection scope.
 
 ### Email Guard
 
-Email Guard monitors supported Apple Mail and Outlook attachment locations
-through the Endpoint Security extension. New attachments are scanned before
-Nick reports them as safe. Full Disk Access is required for protected mail
-data.
+Email Guard monitors supported local directories for Apple Mail, Outlook,
+Thunderbird, Spark, Mimestream and Airmail through the Endpoint Security
+extension. It screens supported Office, HTML and script attachment formats,
+with a 100 MiB real-time limit per file. Matching bundled mail heuristics
+produce review findings. Independent actionable signatures retain their
+existing response policy.
+
+Active coverage requires current extension health, Full Disk Access and all
+five bundled mail rules. Oversized attachment writes are counted and explained
+in protection status. Coverage depends on supported local files and formats;
+remote-only messages and attachments outside those limits can remain unchecked.
 
 ### System and privacy monitoring
 
@@ -196,6 +204,8 @@ data.
 ### Storage and maintenance
 
 - Disk-usage analysis and reviewed cleanup recommendations.
+- Separate counts for items moved to Trash, skipped and failed; unresolved
+  items remain available for review.
 - Background work uses reduced cadence when Nick is not active.
 - Bounded caches, event stores, and scan concurrency.
 - A bundled native uninstaller removes Nick, its protection components,
@@ -272,6 +282,27 @@ For implementation details and trust boundaries, see
 - A Mac capable of running macOS 26.
 - Apple-approved Endpoint Security and Network Extension entitlements for
   signed system-extension builds.
+
+## What changed in 5.1.7
+
+Nick 5.1.7 (build 5125) was released on December 1, 2026.
+
+- Improve menu-bar opening and Activity responsiveness.
+- Recognize verified simulator, cloud, updater and Gradle rename workflows, and match deployed canaries by their original path.
+- Add exact, seven-day notification preferences for eligible protected observations.
+- Restore Email Guard attachment review and verify its five bundled mail rules before showing active coverage.
+- Recover quarantine records after interrupted writes and verify reviewed content before quarantine or restore.
+- Apply signed hash generations atomically, reject obsolete cached decisions and recheck current policy before automatic action.
+- Preserve positive scan findings when another detector fails. Report incomplete coverage, unavailable integrity and persistence data, and actual cleanup outcomes.
+
+The final candidate passed 1,237 Xcode tests and 50 scorecard-reader tests. Its
+installer and disk image passed signing, Apple notarization and Gatekeeper
+checks. The public downloads and signed appcast were verified. Final-package
+live-mail testing and the historical Backblaze/Time Machine and intermittent
+stall investigations remain open.
+
+See the [release notes](Packaging/Release/v5.1.7/RELEASE_NOTES.md) and
+[verification record](Documentation/Releases/5.1.7-CHECKLIST.md).
 
 ## Installation
 
@@ -391,9 +422,11 @@ state and does not mean the extension remains installed.
 
 ## Project status
 
-Nick 5.1.7 (build 5125) is the current production release. Every future release
-remains gated on clean-Mac validation of Endpoint Security, Email Guard, Scam
-Guardian, updates, Storage, quarantine, and uninstall behavior.
+Nick 5.1.7 (build 5125) is the current production release. Its
+[verification record](Documentation/Releases/5.1.7-CHECKLIST.md) lists completed
+checks and remaining installed validation. Future work includes the historical
+intermittent UI and kernel-termination investigations and full backup-workload
+confirmation.
 
 ## License
 

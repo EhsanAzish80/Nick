@@ -26,18 +26,21 @@ Expected results:
 - `codesign` exits successfully and reports that the application satisfies its
   designated requirement.
 
-Nick 5.1.0 ships as build 5085. Any subsequent build must use a build number
-greater than 5085. After uploading the package and appcast, run:
+Nick 5.1.7 ships as build 5125. A later installable build must exceed every
+previously distributed build, including private candidates. The
+[5.1.7 release record](Releases/5.1.7-CHECKLIST.md) contains the published
+artifact checksums and validation scope. After uploading the package and
+appcast, run:
 
 ```sh
-Packaging/validate-live-appcast.sh https://3nsofts.com/nick/appcast.xml 5085
+Packaging/validate-live-appcast.sh https://3nsofts.com/nick/appcast.xml 5125
 ```
 
 Expected output reports the live build, its lower predecessor, and the exact
 hosted package length. The validator also requires valid XML, an EdDSA
-signature, and a matching package download. Before publishing a new appcast,
-also confirm every package enclosure declares
-`sparkle:installationType="package"`.
+signature, and a matching package download. Also compare the downloaded
+package's SHA-256 digest with the published checksum file and verify its
+Sparkle signature against the installed application's update key.
 
 ## Update reminder test
 
