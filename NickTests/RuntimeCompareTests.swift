@@ -242,7 +242,11 @@ final class RuntimeSnapshotComparatorTests: XCTestCase {
         let partial = await watcher.inventory(locations: locations, crontab: crontab,
                                               loginItemOutput: { throw CocoaError(.fileReadNoPermission) })
         XCTAssertEqual(partial.health.state, .partial)
-        XCTAssertEqual(partial.items.map(\.path), [ordinaryFile.resolvingSymlinksInPath().path])
+        XCTAssertEqual(partial.items.map(\.path), complete.items.map(\.path))
+        XCTAssertEqual(partial.items.count, 1)
+        let retained = try XCTUnwrap(partial.items.first)
+        XCTAssertEqual(try XCTUnwrap(FileIdentity(path: retained.path)),
+                       try XCTUnwrap(FileIdentity(path: ordinaryFile.path)))
         XCTAssertEqual(partial.unavailableSources, ["Login Items"])
         let login = RuntimePersistenceRecord(id: "login", type: "Login Item", scope: "user", name: "Fixture",
                                             path: "Login Items", executablePath: nil, isEnabled: true,
