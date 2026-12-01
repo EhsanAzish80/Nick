@@ -97,31 +97,68 @@ struct NetworkProtectionConfiguration: Equatable, Sendable {
     }
 
     static func normalizedDomain(_ value: String) -> String? {
-        var candidate = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        while candidate.hasSuffix(".") { candidate.removeLast() }
-        if candidate.hasPrefix("*.") { candidate.removeFirst(2) }
-        if candidate.contains("://"), let host = URL(string: candidate)?.host {
-            candidate = host.lowercased()
+        NetworkDomain.normalized(value)
+    }
+
+}
+
+/// Immutable lookup and provenance travel together when the filter reloads.
+struct NetworkIndicatorSnapshot: Sendable {
+    struct Match: Equatable, Sendable {
+        let identifier: String?
+        var isTestIndicator: Bool { ThreatIntelligenceCanary.isTestIdentifier(identifier) }
+    }
+
+    struct Provenance: Sendable {
+        let version: Int
+        let issuedAt: Date
+        let expiresAt: Date
+    }
+
+    let provenance: Provenance
+    private let domains: Set<String>
+    private let identifiers: [String: String]
+    private let ips: Set<String>
+    private let permitsExpiredFallback: Bool
+
+    init?(domains: [String], indicators: [ThreatIntelligenceBundlePayload.DomainIndicator],
+          ips: [String], provenance: Provenance, permitsExpiredFallback: Bool) {
+        var entries = Set(domains.compactMap(NetworkDomain.normalized))
+        var ids = [String: String]()
+        for indicator in indicators {
+            guard let key = NetworkDomain.normalized(indicator.domain),
+                  entries.insert(key).inserted else { return nil }
+            ids[key] = indicator.identifier
         }
-        if candidate.hasPrefix("[") && candidate.hasSuffix("]") {
-            candidate = String(candidate.dropFirst().dropLast())
+        self.domains = entries
+        self.identifiers = ids
+        self.ips = Set(ips.map { $0.lowercased() })
+        self.provenance = provenance
+        self.permitsExpiredFallback = permitsExpiredFallback
+    }
+
+    func isUsable(at now: Date) -> Bool {
+        permitsExpiredFallback || now < provenance.expiresAt
+    }
+
+    static func select(candidate: Self?, previous: Self?, at now: Date) -> Self? {
+        if let candidate, candidate.isUsable(at: now) { return candidate }
+        // The on-disk store explicitly designates its signed fallback. A
+        // transient read failure must not grant that exception to stale RAM.
+        guard let previous, previous.provenance.expiresAt > now else { return nil }
+        return previous
+    }
+
+    func match(normalizedHost host: String, at now: Date) -> Match? {
+        guard isUsable(at: now) else { return nil }
+        if ips.contains(host) { return Match(identifier: nil) }
+        var suffix = host[...]
+        while let dot = suffix.firstIndex(of: ".") {
+            let domain = String(suffix)
+            if domains.contains(domain) { return Match(identifier: identifiers[domain]) }
+            suffix = suffix[suffix.index(after: dot)...]
         }
-        if candidate.contains(":") {
-            return candidate.split(separator: ":").isEmpty ? nil : candidate
-        }
-        if candidate.split(separator: ".").count == 4,
-           candidate.split(separator: ".").allSatisfy({
-               guard let value = Int($0) else { return false }
-               return (0...255).contains(value)
-           }) {
-            return candidate
-        }
-        guard !candidate.isEmpty,
-              candidate.count <= 253,
-              !candidate.contains("/"),
-              candidate.split(separator: ".").allSatisfy({ !$0.isEmpty && $0.count <= 63 })
-        else { return nil }
-        return URL(string: "https://\(candidate)")?.host?.lowercased() ?? candidate
+        return nil
     }
 }
 

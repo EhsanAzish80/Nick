@@ -131,6 +131,27 @@ final class SignedThreatIntelligenceBundleTests: XCTestCase {
         ))
     }
 
+    func testCanonicalDomainCollisionRejectsUpdateAndPreservesInstalledBundle() throws {
+        let fixture = try Fixture()
+        let store = fixture.store(enabled: true)
+        _ = try store.stageAndPromote(try fixture.data(version: 1)) { _ in true }
+
+        let candidates: [([String], [String])] = [
+            ([], ["host.invalid", "HOST.invalid."]),
+            (["host.invalid"], ["*.host.invalid"])
+        ]
+        for (domains, indicators) in candidates {
+            let entries = indicators.enumerated().map {
+                ThreatIntelligenceBundlePayload.DomainIndicator(domain: $0.element, identifier: "test-\($0.offset)")
+            }
+            let bytes = try fixture.data(version: 2, domains: domains, indicators: entries)
+            XCTAssertThrowsError(try store.stageAndPromote(bytes) { _ in true }) {
+                XCTAssertEqual($0 as? ThreatIntelligenceBundleValidationError, .invalidEntry)
+            }
+            XCTAssertEqual(store.loadBestAvailable()?.0.version, 1)
+        }
+    }
+
     func test_legacyPayloadDecodesWithoutDomainIndicators() throws {
         let payloadData = Data(#"{"schemaVersion":1,"version":1,"issuedAt":1793232000000,"expiresAt":1801008000000,"source":"fixture","hashes":[],"domains":[],"ipAddresses":[],"rules":[]}"#.utf8)
         let payload = try SignedThreatIntelligenceBundle.canonicalDecoder.decode(
@@ -284,7 +305,9 @@ private extension SignedThreatIntelligenceBundleTests {
             version: Int,
             expired: Bool = false,
             tamper: Bool = false,
-            invalidBlockableRule: Bool = false
+            invalidBlockableRule: Bool = false,
+            domains: [String] = ["example.test"],
+            indicators: [ThreatIntelligenceBundlePayload.DomainIndicator] = []
         ) throws -> Data {
             var payload = ThreatIntelligenceBundlePayload(
                 schemaVersion: 1,
@@ -298,7 +321,8 @@ private extension SignedThreatIntelligenceBundleTests {
                     family: "Test",
                     severity: "high"
                 )],
-                domains: ["example.test"],
+                domains: domains,
+                domainIndicators: indicators,
                 ipAddresses: [],
                 rules: [.init(
                     identifier: "test_rule",

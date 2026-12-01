@@ -14,6 +14,23 @@ private actor NetworkSubmissionCounter {
 }
 
 final class NetworkProtectionPolicyTests: XCTestCase {
+    func testFailedReloadKeepsOnlyUnexpiredSnapshot() throws {
+        let expiry = Date(timeIntervalSince1970: 2_000)
+        let beforeExpiry = expiry.addingTimeInterval(-1)
+        let provenance = NetworkIndicatorSnapshot.Provenance(version: 1, issuedAt: .distantPast, expiresAt: expiry)
+        let previous = try XCTUnwrap(NetworkIndicatorSnapshot(domains: [], indicators: [
+            .init(domain: "Bad.Invalid.", identifier: "indicator-1")
+        ], ips: [], provenance: provenance, permitsExpiredFallback: false))
+        let fresh = NetworkIndicatorSnapshot.select(candidate: nil, previous: previous, at: beforeExpiry)
+        XCTAssertEqual(fresh?.match(normalizedHost: "sub.bad.invalid", at: beforeExpiry)?.identifier, "indicator-1")
+        XCTAssertNil(previous.match(normalizedHost: "sub.bad.invalid", at: expiry))
+        XCTAssertNil(NetworkIndicatorSnapshot.select(candidate: nil, previous: previous, at: expiry))
+        XCTAssertNil(NetworkIndicatorSnapshot(domains: ["bad.invalid."], indicators: [
+            .init(domain: "BAD.invalid", identifier: "other")
+        ], ips: [], provenance: provenance, permitsExpiredFallback: false))
+    }
+
+
 
     func test_eventHandlerLabelsEveryProtectedAuthorizationOperation() throws {
         let root = URL(fileURLWithPath: #filePath)

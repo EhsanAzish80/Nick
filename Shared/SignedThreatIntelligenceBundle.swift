@@ -1,6 +1,36 @@
 import CryptoKit
 import Foundation
 
+enum NetworkDomain {
+    static func normalized(_ value: String) -> String? {
+        var candidate = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while candidate.hasSuffix(".") { candidate.removeLast() }
+        if candidate.hasPrefix("*.") { candidate.removeFirst(2) }
+        if candidate.contains("://"), let host = URL(string: candidate)?.host {
+            candidate = host.lowercased()
+        }
+        if candidate.hasPrefix("[") && candidate.hasSuffix("]") {
+            candidate = String(candidate.dropFirst().dropLast())
+        }
+        if candidate.contains(":") {
+            return candidate.split(separator: ":").isEmpty ? nil : candidate
+        }
+        if candidate.split(separator: ".").count == 4,
+           candidate.split(separator: ".").allSatisfy({
+               guard let value = Int($0) else { return false }
+               return (0...255).contains(value)
+           }) {
+            return candidate
+        }
+        guard !candidate.isEmpty,
+              candidate.count <= 253,
+              !candidate.contains("/"),
+              candidate.split(separator: ".").allSatisfy({ !$0.isEmpty && $0.count <= 63 })
+        else { return nil }
+        return URL(string: "https://\(candidate)")?.host?.lowercased() ?? candidate
+    }
+}
+
 enum ThreatIntelligenceBundleTrustAnchor {
     /// Inactive production anchor. Online bundle updates remain disabled until
     /// the separately held signing key and hosting are approved and enabled.
@@ -327,10 +357,11 @@ struct ThreatIntelligenceBundleValidator: Sendable {
               hashes.allSatisfy({ $0.count == 64 && $0.unicodeScalars.allSatisfy(hex.contains) })
         else { return false }
 
-        let domains = payload.domains.map { $0.lowercased() }
-            + payload.domainIndicators.map { $0.domain.lowercased() }
-        guard Set(domains).count == domains.count,
-              domains.allSatisfy({ !$0.isEmpty && !$0.contains("/") && !$0.contains(" ") })
+        let domainEntries = payload.domains + payload.domainIndicators.map(\.domain)
+        let domains = domainEntries.compactMap(NetworkDomain.normalized)
+        guard domains.count == domainEntries.count,
+              Set(domains).count == domains.count,
+              domainEntries.allSatisfy({ !$0.isEmpty && !$0.contains("/") && !$0.contains(" ") })
         else { return false }
 
         let indicatorIDs = payload.hashes.compactMap(\.identifier)
