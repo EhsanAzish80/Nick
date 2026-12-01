@@ -286,6 +286,21 @@ final class YARAEngineIntegrationTests: XCTestCase {
         XCTAssertEqual(match.metadata["description"], "Integration test — NICKTEST signature")
     }
 
+    func testFastScanPreservesCountedStringThresholds() async throws {
+        let engine = try makeEngine(rule: """
+            rule RepeatedFixtureMarker {
+                strings: $marker = "NICK-COUNT-FIXTURE"
+                condition: #marker > 20
+            }
+            """)
+        for count in [1, 20, 21, 25] {
+            let url = tmpDir.appendingPathComponent("count-\(count).txt")
+            try Data(String(repeating: "NICK-COUNT-FIXTURE\n", count: count).utf8).write(to: url)
+            let matches = try await engine.scanFile(at: url.path)
+            XCTAssertEqual(matches.map(\.ruleName), count > 20 ? ["RepeatedFixtureMarker"] : [])
+        }
+    }
+
     func test_launchConstraintsRuleTriggersOnBypassTokenButNotPrivateEntitlementAlone() async throws {
         let bypassToken = String(
             data: Data(base64Encoded: "YW1maV9nZXRfb3V0X29mX215X3dheQ==")!,
