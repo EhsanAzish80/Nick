@@ -84,3 +84,16 @@ Matched Xcode UI tests against the unchanged release-branch activation code: sev
 The fix asks SwiftUI to create a scene only when no main window exists. Deferred focus repair only raises an existing visible, non-minimized window, respecting a user close/hide/minimize after the original click. View disappearance no longer switches application activation policy: SwiftUI view replacement is not a window close; the existing window-close delegate owns close-to-menu-bar behavior. No sensor, finding, notification delivery or persistence policy changed.
 
 The identical focused Xcode UI class passed **7/7**, zero failures/skips/runtime warnings, after the change. Hidden menu/Dock activation and minimized notification activation with preserved alert ID remain covered. These exercise the common activation methods using inert XCTest-host windows, not a physical status-item click or a fully released production SwiftUI scene. Installed combined-candidate validation and current-head CI remain pending; keep #139 open.
+
+
+## Private activation tracing follow-up (2026-12-01)
+
+Installed 5121 initially opened normally, then the user reported flicker/hide during UI inspection and briefly afterward. A command-only comparison did not reproduce it; normal behavior returned after the agent turn ended. This is correlation, not proof of a sole tool or application cause. The installed acceptance gate remains open.
+
+The follow-up adds observation only, gated by `NICK_PRIVATE_DIAGNOSTICS`. It records scalar application/window state around existing open, close, focus-repair and lifecycle events, plus relevant AppKit notifications. It changes no activation calls, protection decisions or settings. Capture is armed for five seconds per request and bounded to 256 entries for the process lifetime, with an explicit final capacity marker. There is no polling, timer, health-file expansion or custom file writer. Window titles, file paths, alert identifiers and other-app identities are not recorded.
+
+Read traces from the unified log without inspecting Nick's UI, filtering subsystem `com.ehsanazish.nick` and category `WindowActivation`. Keep the log interval short and preserve the installed build and process identity alongside it. A normal public build leaves the recorder disabled.
+
+The Xcode UI run `Test-Nick-2026.12.01_13-57-01-+0300.xcresult` passed all 13 focused tests with zero failures, skips or runtime warnings. Six new tests cover disabled behavior, expiry/rearming and capacity, the absolute lifetime cap, unrelated-window filtering and observer removal, scalar payload privacy/size, and real inert-host Dock/open/close behavior with deferred focus repair. The private-condition app compile also passed. Evidence is preserved under ignored `build/IssueValidation/139-private-activation-diagnostics/`.
+
+This validates the recorder and common AppKit methods, not the cause or resolution of installed flicker. A combined private candidate and a user-operated reproduction captured without UI inspection are still required. No merge or public release.

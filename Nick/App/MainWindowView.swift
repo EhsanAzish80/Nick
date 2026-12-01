@@ -85,10 +85,12 @@ struct MainWindowView: View {
                 }
             }
             .task {
+                WindowActivationDiagnostics.shared.record(.viewTaskBeforeActivation)
                 // Switch to .regular before calling requestAuthorization — macOS
                 // silently drops the dialog for .accessory-policy apps.
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate()
+                WindowActivationDiagnostics.shared.record(.viewTaskAfterActivation)
                 let settings = await UNUserNotificationCenter.current().notificationSettings()
                 if settings.authorizationStatus == .denied {
                     notificationsDenied = true
@@ -142,6 +144,7 @@ struct MainWindowView: View {
         .tint(Color.nickAccent)
         .preferredColorScheme(resolvedColorScheme)
         .onAppear {
+            WindowActivationDiagnostics.shared.record(.viewAppeared)
             NSApp.setActivationPolicy(.regular)
             (NSApp.delegate as? AppDelegate)?.openSettingsAction = {
                 selectedSection = .settings
