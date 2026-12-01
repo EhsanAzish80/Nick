@@ -763,3 +763,10 @@ extension. The logging pipeline emits only alert metadata — no sensitive data,
 no file contents, no credentials.
 
 — Ehsan Azish, May 25, 2026
+
+
+## 2026-12-01 — #169 bounded health-publication representation (pending integration)
+
+Health storage may use a versioned, lossless compressed JSON envelope. Existing 0600 atomic publication, 30-second cadence and all diagnostic content remain; XPC and restart readers expand it to the original dictionary and retain legacy JSON support. Headline liveness, identity and fault/write counters remain inspectable without expansion. Stored/expanded limits are 64/128 KiB; malformed, unsupported, over-limit or inconsistent envelopes are rejected. No ES callback decompression, incident-store change, acknowledgement weakening, permission, entitlement, trust-policy or network change. Raw-file tools require the provided bounded decoder.
+
+Six focused Xcode codec/writer/reader tests plus 12 existing diagnostic/ownership tests passed, with no failures/skips/runtime warnings. Synthetic serialized-size reductions are not proof of an installed whole-day or total-write-budget result. Installed validation in a later combined private candidate remains pending; no release sign-off.
