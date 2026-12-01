@@ -403,7 +403,7 @@ final class IncidentStore {
     private(set) var networkIngestCursor: NetworkIngestCursor?
     private var verdictLearningEnabled = false
     private let now: () -> Date
-    private let identityValidator: (String, String, String) -> Bool
+    private let identityValidator: @Sendable (String, String, String) -> Bool
     private var privilegedPersistence: ((Data, UInt64) -> Void)?
     private var lastPrivilegedPayload: Data?
     private(set) var lastQueuedGeneration: UInt64 = 0
@@ -425,7 +425,7 @@ final class IncidentStore {
         suppressionRules: [SuppressionRule] = [],
         persistOnInit: Bool = true,
         now: @escaping () -> Date = Date.init,
-        identityValidator: @escaping (String, String, String) -> Bool = {
+        identityValidator: @escaping @Sendable (String, String, String) -> Bool = {
             SignatureValidator.shared.validatesDeveloperIdentity(
                 binaryPath: $0,
                 teamID: $1,
@@ -565,7 +565,29 @@ final class IncidentStore {
         self.verdictLearningEnabled = verdictLearningEnabled
     }
 
+    private static let preferenceValidatorQueue = DispatchQueue(label: "nick.notification-preference.identity", qos: .utility)
+
+    /// Resolve signing evidence before the synchronous incident mutation. A rule may
+    /// expire or be removed during validation, so its eligibility is checked again at use.
+    func ingestValidatingPreferences(_ candidates: [ThreatAlert]) async -> IncidentIngestResult {
+        var verified: [Int: String] = [:]
+        if suppressionRules.contains(where: { $0.protectedNotificationContext != nil }) {
+            for (index, candidate) in candidates.enumerated() {
+                guard let context = SuppressionRule.protectedNotificationFingerprint(for: candidate),
+                      hasActivePreference(for: candidate, context: context),
+                      await validatesNotificationActors(candidate) else { continue }
+                verified[index] = context
+            }
+        }
+        return ingest(candidates, verifiedContexts: verified)
+    }
+
+    // Synchronous fixture ingestion has no authority to quiet a protected observation.
     func ingest(_ candidates: [ThreatAlert]) -> IncidentIngestResult {
+        ingest(candidates, verifiedContexts: [:])
+    }
+
+    private func ingest(_ candidates: [ThreatAlert], verifiedContexts: [Int: String]) -> IncidentIngestResult {
         pruneExpiredCooldowns()
         pruneExpiredLearnedEntries()
         var newlyActionable: [ThreatAlert] = []
@@ -577,7 +599,7 @@ final class IncidentStore {
         var notificationSignalIDs: Set<UUID> = []
         var notificationIncidentIDs: Set<UUID> = []
 
-        for rawCandidate in candidates {
+        for (index, rawCandidate) in candidates.enumerated() {
             let networkEventIDs = Set(rawCandidate.contributingSignals.compactMap { signal in
                 signal.source == .network ? signal.id : nil
             })
@@ -600,7 +622,10 @@ final class IncidentStore {
                 outcomes.append(.suppressedByPolicy("expected-activity cooldown"))
                 continue
             }
-            let quietProtectedRepeat = matchesProtectedNotificationPreference(candidate)
+            let quietContext = verifiedContexts[index].flatMap {
+                hasActivePreference(for: candidate, context: $0) ? $0 : nil
+            }
+            let quietProtectedRepeat = quietContext != nil
             let key = Self.incidentKey(for: candidate)
             let isCaptureInactive = candidate.contributingSignals.allSatisfy {
                 $0.source == .avCapture
@@ -627,7 +652,7 @@ final class IncidentStore {
                         lastNotifiedAt: nil
                     )
                     incident.isVisible = true
-                    if quietProtectedRepeat { incident.notificationPreferenceContext = SuppressionRule.protectedNotificationFingerprint(for: candidate) }
+                    if quietProtectedRepeat { incident.notificationPreferenceContext = quietContext }
                     incidents.append(incident)
                     dismissalTombstones.removeAll { $0.incidentKey == tombstone.incidentKey }
                     urgentIncidentIDs.insert(reopened.id)
@@ -706,7 +731,7 @@ final class IncidentStore {
                     // Retain original protected evidence, severity and count in
                     // Activity. Only the repeat decision/notification is quiet.
                     incidents[index].state = .reviewed
-                    incidents[index].notificationPreferenceContext = SuppressionRule.protectedNotificationFingerprint(for: candidate)
+                    incidents[index].notificationPreferenceContext = quietContext
                     incidents[index].isVisible = true
                 } else if isProtected(candidate) {
                     let wasHidden = !prior.isVisible
@@ -786,7 +811,7 @@ final class IncidentStore {
                 }
                 if quietProtectedRepeat {
                     incident.state = .reviewed
-                    incident.notificationPreferenceContext = SuppressionRule.protectedNotificationFingerprint(for: candidate)
+                    incident.notificationPreferenceContext = quietContext
                 }
                 if isProtected(candidate), !quietProtectedRepeat {
                     notificationSignalIDs.formUnion(candidate.contributingSignals.map(\.id))
@@ -1194,9 +1219,9 @@ final class IncidentStore {
 
     /// Called only after explicit authenticated review. No actor-wide trust or
     /// legacy path/rule suppression can create this notification-only preference.
-    func protectedNotificationPreference(for alert: ThreatAlert) -> SuppressionRule? {
+    func protectedNotificationPreference(for alert: ThreatAlert) async -> SuppressionRule? {
         guard let context = SuppressionRule.protectedNotificationFingerprint(for: alert),
-              validatesNotificationActors(alert), let process = alert.contributingSignals.first?.processInfo,
+              await validatesNotificationActors(alert), let process = alert.contributingSignals.first?.processInfo,
               case .signed(let team, let signing?) = process.signingStatus else { return nil }
         let createdAt = now()
         var preference = SuppressionRule(type: .signedProcess, value: team + "|" + signing,
@@ -1206,26 +1231,30 @@ final class IncidentStore {
         return preference
     }
 
-    private func validatesNotificationActors(_ alert: ThreatAlert) -> Bool {
-        alert.contributingSignals.allSatisfy { signal in
-            guard let process = signal.processInfo,
-                  case .signed(let team, let signing?) = process.signingStatus else { return false }
-            return identityValidator(process.path, team, signing)
+    private func validatesNotificationActors(_ alert: ThreatAlert) async -> Bool {
+        let validate = identityValidator
+        return await withCheckedContinuation { reply in
+            Self.preferenceValidatorQueue.async {
+                let valid = alert.contributingSignals.allSatisfy { signal in
+                    guard let process = signal.processInfo,
+                          case .signed(let team, let signing?) = process.signingStatus else { return false }
+                    return validate(process.path, team, signing)
+                }
+                reply.resume(returning: valid)
+            }
         }
     }
 
-    private func matchesProtectedNotificationPreference(_ alert: ThreatAlert) -> Bool {
-        guard let context = SuppressionRule.protectedNotificationFingerprint(for: alert),
-              let process = alert.contributingSignals.first?.processInfo,
+    private func hasActivePreference(for alert: ThreatAlert, context: String) -> Bool {
+        guard let process = alert.contributingSignals.first?.processInfo,
               case .signed(let team, let signing?) = process.signingStatus else { return false }
         let identity = team + "|" + signing
-        // Do not perform signature work for unmatched events. At a matching
-        // context, revalidate the actual actor rather than its responsible app.
+        let timestamp = now()
         return suppressionRules.contains { rule in
-            rule.type == .signedProcess && rule.value == identity && rule.createdAt <= now()
+            rule.type == .signedProcess && rule.value == identity && rule.createdAt <= timestamp
                 && rule.protectedNotificationContext == context
-                && rule.expiresAt.map { $0 > now() && $0 <= rule.createdAt.addingTimeInterval(7 * 86_400) } == true
-        } && validatesNotificationActors(alert)
+                && rule.expiresAt.map { $0 > timestamp && $0 <= rule.createdAt.addingTimeInterval(7 * 86_400) } == true
+        }
     }
 
     private func applyTrustedDowngrade(to alert: ThreatAlert) -> ThreatAlert {

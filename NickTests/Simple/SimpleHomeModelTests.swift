@@ -299,7 +299,7 @@ final class SimpleHomeModelTests: XCTestCase {
                                   severity: .critical, recommendedAction: "Review"),
             contributingSignals: [signal], timestamp: now
         )
-        engine.mergeAlerts([alert])
+        await engine.mergeAlerts([alert])
         XCTAssertFalse(engine.userFacingAlerts.isEmpty)
         XCTAssertEqual(engine.userFacingAlerts.map(\.id), engine.alerts.map(\.id))
         await engine.reset()
