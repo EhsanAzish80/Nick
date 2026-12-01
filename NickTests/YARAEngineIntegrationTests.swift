@@ -187,6 +187,20 @@ final class YARAEngineIntegrationTests: XCTestCase {
         XCTAssertFalse(file.contains { $0.ruleName == "macos_stealer_credential_harvest" })
     }
 
+    func testOpenedFileUsesCapturedObjectAfterNameIsReplaced() throws {
+        let engine = try makeEngine(rule: """
+            rule test_content { strings: $s = "FIRST_OBJECT" condition: $s }
+            """)
+        let target = tmpDir.appendingPathComponent("capture")
+        let original = Data(String(repeating: "FIRST_OBJECT ", count: 450).utf8)
+        try original.write(to: target)
+        let opened = try FileHandle(forReadingFrom: target)
+        defer { try? opened.close() }
+        try Data(repeating: 65, count: original.count).write(to: target, options: .atomic)
+        XCTAssertEqual(try engine.scanOpenedFile(opened, reportingPath: target.path).map(\.ruleName), ["test_content"])
+        XCTAssertTrue(try engine.scanFileBlocking(at: target.path).isEmpty)
+    }
+
     // MARK: - Test 1: /bin/ls produces zero matches
 
     /// Verifies that a rule targeting a distinctive test pattern does NOT fire on

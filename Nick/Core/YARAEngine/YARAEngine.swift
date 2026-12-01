@@ -4,6 +4,7 @@
 
 import Foundation
 import CryptoKit
+import Darwin
 import os
 
 // MARK: - YARAEngine
@@ -311,59 +312,43 @@ final class YARAEngine: @unchecked Sendable {
 
     /// Synchronous scan — runs on a detached task thread or a dispatch queue.
     private func scanFileSync(at path: String) throws -> [YARAMatch] {
-        let rules = try compiledRules()
+        let fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { throw YARAError.fileNotReadable(path: path) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        return try scanOpenedFile(handle, reportingPath: path)
+    }
 
-        // SECURITY: Validate that the file exists and is readable before
-        // handing the path to libyara. This prevents misleading errors from
-        // the C layer and catches permissions failures early.
-        guard FileManager.default.isReadableFile(atPath: path) else {
+    /// Retain the opened file even if its directory entry changes. A bounded
+    /// snapshot supplies both verdicts; larger files receive only the raw scan.
+    func scanOpenedFile(_ handle: FileHandle, reportingPath path: String) throws -> [YARAMatch] {
+        var status = stat()
+        let fd = handle.fileDescriptor
+        guard fstat(fd, &status) == 0, (status.st_mode & S_IFMT) == S_IFREG else {
             throw YARAError.fileNotReadable(path: path)
         }
-
-        // Allocate the results holder on the heap so a stable pointer can be
-        // passed through the C callback's user_data parameter.
+        let rules = try compiledRules()
         let holder = ScanResultsHolder(filePath: path)
         let rawPtr = Unmanaged.passRetained(holder).toOpaque()
         defer { Unmanaged<ScanResultsHolder>.fromOpaque(rawPtr).release() }
-
         scanSlots.wait()
         defer { scanSlots.signal() }
-        let started = ProcessInfo.processInfo.systemUptime
-        let scanCode = path.withCString { cPath in
-            yr_rules_scan_file(
-                rules.pointer,
-                cPath,
-                Self.scanFlags,
-                yaraMatchCallback,              // non-capturing C callback
-                rawPtr,                         // user_data → holder
-                Self.perFileScanTimeoutSeconds  // 10-second timeout
-            )
-        }
-        let matches = try Self.result(for: scanCode, path: path, holder: holder)
-        guard matches.contains(where: KnownYARASourceEvidence.isAffected),
-              ProcessInfo.processInfo.systemUptime - started < Double(Self.perFileScanTimeoutSeconds - 1),
-              let data = Self.boundedSourceRecheckData(at: path) else { return matches }
-        return recheckKnownRuleSource(matches, data: data, rules: rules.pointer, path: path, started: started)
-    }
 
-    /// Cap the read itself, not merely a stale size observation. A growing or
-    /// replaced file must not turn this rare recheck into an unbounded read.
-    private static func boundedSourceRecheckData(at path: String) -> Data? {
-        guard let before = try? FileManager.default.attributesOfItem(atPath: path),
-              before[.type] as? FileAttributeType == .typeRegular,
-              let size = before[.size] as? NSNumber,
-              size.intValue <= KnownYARASourceEvidence.maximumBytes,
-              let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else { return nil }
-        defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: KnownYARASourceEvidence.maximumBytes + 1),
-              data.count == size.intValue,
-              data.count <= KnownYARASourceEvidence.maximumBytes,
-              let after = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
-        for key in [FileAttributeKey.systemNumber, .systemFileNumber, .size, .modificationDate] {
-            guard let old = before[key] as? NSObject, let new = after[key] as? NSObject,
-                  old.isEqual(new) else { return nil }
+        let started = ProcessInfo.processInfo.systemUptime
+        if status.st_size >= KnownYARASourceEvidence.sourceLength,
+           status.st_size <= KnownYARASourceEvidence.maximumBytes,
+           let bytes = try handle.read(upToCount: Int(status.st_size) + 1),
+           bytes.count == status.st_size {
+            let matches = try scanMemory(bytes, rules: rules.pointer, path: path,
+                                         timeout: Self.perFileScanTimeoutSeconds, holder: holder, rawPtr: rawPtr)
+            return recheckKnownRuleSource(matches, data: bytes, rules: rules.pointer, path: path, started: started)
         }
-        return data
+
+        // A short read or growth invalidates the size estimate. libyara maps
+        // the same descriptor from offset zero and retains its original verdict.
+        let code = yr_rules_scan_fd(rules.pointer, fd, Self.scanFlags, yaraMatchCallback,
+                                    rawPtr, Self.perFileScanTimeoutSeconds)
+        return try Self.result(for: code, path: path, holder: holder)
     }
 
     private func scanMemory(_ data: Data, rules: UnsafeMutablePointer<YR_RULES>, path: String,
@@ -501,7 +486,7 @@ enum KnownYARASourceEvidence {
     static let maximumBytes = 16 * 1_024 * 1_024
     static let maximumCandidates = 64
     static let maximumCopies = 8
-    private static let sourceLength = 4_390
+    fileprivate static let sourceLength = 4_390
     private static let sourceDigest = "b9580fa55be3fc7c6054bf0f49466a5b24fd22f65730ac605e4b6e29568cfeb5"
     private static let marker = Data("// Nick YARA Rules — macOS credential-access behaviour".utf8)
 
