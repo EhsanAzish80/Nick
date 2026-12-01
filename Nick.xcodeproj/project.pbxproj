@@ -58,6 +58,7 @@
 		E40000000000000000000A02 /* TCCAffectedClientTrustPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40000000000000000000A00 /* TCCAffectedClientTrustPolicy.swift */; };
 		F50000000000000000000002 /* PrivilegedIncidentFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50000000000000000000001 /* PrivilegedIncidentFileStore.swift */; };
 		F60000000000000000000001 /* QuarantineManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000003 /* QuarantineManager.swift */; };
+		F51700000000000000000001 /* FileIntegrityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F51700000000000000000002 /* FileIntegrityMonitor.swift */; };
 		F60000000000000000000002 /* QuarantineDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000004 /* QuarantineDatabase.swift */; };
 		F70000000000000000000001 /* ProcessTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000002 /* ProcessTree.swift */; };
 		F70000000000000000000003 /* BehaviorTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000004 /* BehaviorTracker.swift */; };
@@ -183,6 +184,7 @@
 		E40000000000000000000A00 /* TCCAffectedClientTrustPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TCCAffectedClientTrustPolicy.swift; path = Shared/TCCAffectedClientTrustPolicy.swift; sourceTree = SOURCE_ROOT; };
 		F50000000000000000000001 /* PrivilegedIncidentFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PrivilegedIncidentFileStore.swift; path = Nick/Core/ThreatCorrelator/PrivilegedIncidentFileStore.swift; sourceTree = SOURCE_ROOT; };
 		F60000000000000000000003 /* QuarantineManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QuarantineManager.swift; path = NickExtension/Quarantine/QuarantineManager.swift; sourceTree = SOURCE_ROOT; };
+		F51700000000000000000002 /* FileIntegrityMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FileIntegrityMonitor.swift; path = NickExtension/FIM/FileIntegrityMonitor.swift; sourceTree = SOURCE_ROOT; };
 		F60000000000000000000004 /* QuarantineDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QuarantineDatabase.swift; path = NickExtension/Quarantine/QuarantineDatabase.swift; sourceTree = SOURCE_ROOT; };
 		F70000000000000000000002 /* ProcessTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProcessTree.swift; path = NickExtension/Forensics/ProcessTree.swift; sourceTree = SOURCE_ROOT; };
 		F70000000000000000000004 /* BehaviorTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BehaviorTracker.swift; path = NickExtension/Behavioral/BehaviorTracker.swift; sourceTree = SOURCE_ROOT; };
@@ -356,6 +358,7 @@
 				E40000000000000000000500 /* TamperProtectionPolicy.swift */,
 				F50000000000000000000001 /* PrivilegedIncidentFileStore.swift */,
 				F60000000000000000000003 /* QuarantineManager.swift */,
+				F51700000000000000000002 /* FileIntegrityMonitor.swift */,
 				F60000000000000000000004 /* QuarantineDatabase.swift */,
 				F70000000000000000000002 /* ProcessTree.swift */,
 				F70000000000000000000004 /* BehaviorTracker.swift */,
@@ -828,6 +831,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F60000000000000000000001 /* QuarantineManager.swift in Sources */,
+				F51700000000000000000001 /* FileIntegrityMonitor.swift in Sources */,
 				F60000000000000000000002 /* QuarantineDatabase.swift in Sources */,
 				F70000000000000000000001 /* ProcessTree.swift in Sources */,
 				F70000000000000000000003 /* BehaviorTracker.swift in Sources */,
