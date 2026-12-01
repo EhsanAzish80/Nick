@@ -74,3 +74,13 @@ Notification clicks previously used a second window-opening implementation: set 
 The final Xcode UI full run `Test-Nick-2026.11.27_12-21-36-+0300.xcresult` passed all 1,097 tests, zero failures/skips. It includes AppKit tests using an isolated XCTest-host window for hidden menu-bar entry, hidden Dock reopen, and minimized notification activation with preserved alert ID and scene-open callback. The installed app/extensions were not replaced or profiled. The run still records 13 existing main-thread warnings; #51 is not resolved here.
 
 These are real-window tests of the common app activation methods, not simulated Notification Center clicks, proof of fully recreated SwiftUI first-render behavior, or proof that every historical minutes-long stall is eliminated. Keep #139 open for installed candidate validation. CI must be checked on the final implementation commit before integrating this scoped fix.
+
+## Private 5120 follow-up: existing-window focus and close race (2026-12-01)
+
+Installed 5120 testing reported that the main window flashed on menu-bar activation while Dock activation worked. This follow-up establishes two concrete AppKit defects; it does not claim installed verification or attribute every historical stall.
+
+Matched Xcode UI tests against the unchanged release-branch activation code: seven tests ran, three passed and four failed. Existing hidden/minimized windows unnecessarily invoked the scene-open callback; three repeated activations requested three scene opens; and the 100 ms focus callback made a window visible again after its close delegate hid it. The result is preserved under ignored `build/IssueValidation/139-activation-followup/`.
+
+The fix asks SwiftUI to create a scene only when no main window exists. Deferred focus repair only raises an existing visible, non-minimized window, respecting a user close/hide/minimize after the original click. View disappearance no longer switches application activation policy: SwiftUI view replacement is not a window close; the existing window-close delegate owns close-to-menu-bar behavior. No sensor, finding, notification delivery or persistence policy changed.
+
+The identical focused Xcode UI class passed **7/7**, zero failures/skips/runtime warnings, after the change. Hidden menu/Dock activation and minimized notification activation with preserved alert ID remain covered. These exercise the common activation methods using inert XCTest-host windows, not a physical status-item click or a fully released production SwiftUI scene. Installed combined-candidate validation and current-head CI remain pending; keep #139 open.

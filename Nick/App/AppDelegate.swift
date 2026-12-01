@@ -769,18 +769,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.delegate = mainWindowDelegate
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
+        } else {
+            // Only recreate a genuinely missing scene. Opening an existing
+            // SwiftUI scene again can restart view lifecycle/activation work.
+            openMainWindowAction?()
         }
-
-        // Step 2 — if SwiftUI gave us an openWindow action use it; this handles the
-        // rare case where SwiftUI fully released the NSWindow (e.g. after a scene reset).
-        openMainWindowAction?()
 
         // Step 3 — defer window ordering.  canBecomeMain returns false while the app
         // is still resolving the .accessory → .regular transition, so filter by class
         // instead of canBecomeMain to reliably locate the window.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self else { return }
-            if let window = NSApp.nickMainWindow {
+            if let window = NSApp.nickMainWindow, window.isVisible, !window.isMiniaturized {
+                // This is focus repair, not another show request. Respect a
+                // close/hide/minimize that happened after the original click.
                 window.delegate = self.mainWindowDelegate
                 window.makeKeyAndOrderFront(nil) // raise + key focus
                 window.orderFrontRegardless()    // force above any other app's windows
