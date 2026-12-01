@@ -549,9 +549,12 @@ final class UnifiedSourceFindingTests: XCTestCase {
             encoding: .utf8
         )
 
-        XCTAssertTrue(source.contains("private func reportThreat(_ event: ESEvent)"))
-        XCTAssertFalse(source.contains("self.pushEvent(threat)"))
-        XCTAssertFalse(source.contains("pushEvent(ransomwareEvent)"))
+        let start = try XCTUnwrap(source.range(of: "private func reportThreat(")).upperBound
+        let end = try XCTUnwrap(source[start...].range(of: "\n    }")).lowerBound
+        let reporter = source[start..<end]
+        XCTAssertTrue(reporter.contains("sendThreatToApp("))
+        XCTAssertFalse(reporter.contains("sendEventToApp("))
+        XCTAssertNil(source.range(of: #"pushEvent\(\s*(threat|ransomwareEvent)\b"#, options: .regularExpression))
     }
 
     @MainActor

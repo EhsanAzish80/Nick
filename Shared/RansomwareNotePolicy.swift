@@ -21,7 +21,7 @@ enum ESCallbackPath {
 }
 
 
-struct ProcessInstanceIdentity: Equatable, Hashable, Sendable {
+struct ProcessInstanceIdentity: Codable, Equatable, Hashable, Sendable {
     let pid: Int32
     let startSeconds: UInt64
     let startMicroseconds: UInt64

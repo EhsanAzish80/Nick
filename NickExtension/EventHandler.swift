@@ -234,9 +234,7 @@ final class ESEventHandler {
                             ]
                         )
                     )
-                    if let data = try? self?.encoder.encode(event) {
-                        self?.xpcServer?.sendThreatToApp(data)
-                    }
+                    self?.reportThreat(event, actorInstance: processIdentity)
                 }
             }
 
@@ -313,6 +311,12 @@ final class ESEventHandler {
 
             // Observation work runs after the AUTH response with value types only.
             let targetIsPlatformBinary = target.is_platform_binary
+            let executableInstance = ProcessInstanceIdentity(
+                pid: audit_token_to_pid(target.audit_token),
+                startSeconds: msg.version >= 3 ? UInt64(target.start_time.tv_sec) : 0,
+                startMicroseconds: msg.version >= 3 ? UInt64(target.start_time.tv_usec) : 0,
+                pidVersion: Int32(audit_token_to_pidversion(target.audit_token))
+            )
             let targetCodeIdentity = ProcessTree.ProcessCodeIdentity(teamID: targetTeamID, signingID: targetSigningID,
                 codesigningFlags: target.codesigning_flags, isPlatformBinary: target.is_platform_binary)
             var targetHash = target.cdhash
@@ -334,7 +338,8 @@ final class ESEventHandler {
                         signingID: targetSigningID,
                         arguments: execArguments,
                         responsiblePID: responsiblePID > 0 ? responsiblePID : nil,
-                        processIdentity: processIdentity
+                        processIdentity: processIdentity,
+                        executableInstance: executableInstance
                     )
                 }
             }
@@ -554,9 +559,9 @@ final class ESEventHandler {
                     )
                 )
                 if blockCredential {
-                    dispatchQueue.async { [weak self] in self?.reportThreat(event) }
+                    dispatchQueue.async { [weak self] in self?.reportThreat(event, actorInstance: processIdentity) }
                 } else {
-                    pushEvent(event)
+                    pushEvent(event, actorInstance: processIdentity)
                 }
             }
 
@@ -752,7 +757,7 @@ final class ESEventHandler {
                                   metadata: ["rule": "keychain_store_transfer", "ruleTier": "protected",
                                              "detectionKind": "credential-access", "credentialStore": "keychain"])
                 )
-                dispatchQueue.async { [weak self] in self?.reportThreat(event) }
+                dispatchQueue.async { [weak self] in self?.reportThreat(event, actorInstance: processIdentity) }
             } else if !shouldBlock, CredentialAccessPolicy.sensitiveStore(at: srcPath) == .keychain {
                 dispatchQueue.async { [weak self] in
                     self?.reportKeychainTransfer(
@@ -868,7 +873,7 @@ final class ESEventHandler {
                                     threatFamily: result.threatFamily ?? "EmailThreat"
                                 )
                             )
-                            self.reportThreat(threat)
+                            self.reportThreat(threat, actorInstance: processIdentity)
                         }
                     }
                 }
@@ -1055,7 +1060,7 @@ final class ESEventHandler {
                                   metadata: ["rule": "mass_file_rename", "ruleTier": "protected",
                                              "detectionKind": "ransomware-behavior"])
                 )
-                dispatchQueue.async { [weak self] in self?.reportThreat(event) }
+                dispatchQueue.async { [weak self] in self?.reportThreat(event, actorInstance: processIdentity) }
             }
             if !renameBlocked, !blocksRansomwareRename,
                CredentialAccessPolicy.sensitiveStore(at: srcPath) == .keychain {
@@ -2025,7 +2030,8 @@ final class ESEventHandler {
         signingID: String?,
         arguments: [String],
         responsiblePID: Int32?,
-        processIdentity: ProcessInstanceIdentity
+        processIdentity: ProcessInstanceIdentity,
+        executableInstance: ProcessInstanceIdentity
     ) {
         var verdict = verdict
         // Skip the content scan only for identity-signed code outside
@@ -2234,7 +2240,7 @@ final class ESEventHandler {
                     return metadata
                 }() : nil)
             )
-        ))
+        ), actorInstance: blocked ? nil : executableInstance)
         if interactivePipelineFinding == nil,
            interactivePipelinePolicy.shouldRetry(pipelineObservation) {
             scheduleInteractivePipelineRetries(
@@ -2505,7 +2511,7 @@ final class ESEventHandler {
                 signingID: actorIdentity.signingID,
                 metadata: metadata
             )
-        ))
+        ), actorInstance: processIdentity)
     }
 
     private func verifyPotentialKeychainTransferOnClose(
@@ -2613,7 +2619,7 @@ final class ESEventHandler {
                 threatFamily: "credential-access",
                 metadata: metadata
             )
-        ))
+        ), actorInstance: processIdentity)
     }
 
     private func credentialChainKey(
@@ -2804,7 +2810,7 @@ final class ESEventHandler {
                 metadata: metadata
             )
         )
-        reportThreat(threat)
+        reportThreat(threat, actorInstance: processIdentity)
         processTree?.markAsThreat(pid: pid)
 
         // Heuristic/YARA matches are user-review findings. Automated
@@ -2974,8 +2980,10 @@ final class ESEventHandler {
 
     /// Encodes and pushes an `ESEvent` to the container app via XPC.
     /// Called from the ES callback queue; encoding is fast (small struct).
-    private func pushEvent(_ event: ESEvent) {
+    private func pushEvent(_ observedEvent: ESEvent, actorInstance: ProcessInstanceIdentity? = nil) {
         dispatchQueue.async { [weak self] in
+            var event = observedEvent
+            event.actorInstance = actorInstance
             guard let self, let data = try? self.encoder.encode(event) else { return }
             self.xpcServer?.sendEventToApp(data)
         }
@@ -2985,7 +2993,9 @@ final class ESEventHandler {
     /// channel. Sending the same event through `reportEvent` first allowed a
     /// notification to race ahead of durable incident persistence and also
     /// made one detection appear twice in the app.
-    private func reportThreat(_ event: ESEvent) {
+    private func reportThreat(_ observedEvent: ESEvent, actorInstance: ProcessInstanceIdentity? = nil) {
+        var event = observedEvent
+        event.actorInstance = actorInstance
         guard let data = try? encoder.encode(event) else { return }
         xpcServer?.sendThreatToApp(data)
     }

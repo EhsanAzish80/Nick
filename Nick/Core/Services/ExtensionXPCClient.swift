@@ -1958,7 +1958,8 @@ struct ExtensionFinding: Sendable {
             parentName: usesExecTarget
                 ? URL(fileURLWithPath: event.processPath).lastPathComponent
                 : nil,
-            signingStatus: signingStatus
+            signingStatus: signingStatus,
+            metadata: ProcessMetadata(instance: usesExecTarget ? nil : event.actorInstance)
         )
         let isAuditEvent = isManagementObservation || isNickMaintenance || isDocumentedUninstall
         let ruleClass = (isTamper || isProtectionContinuity) ? "integrity" : (isAuditEvent ? "audit" : ((isRansomwareBehavior || isLOLBinBehavior) ? "behavior" : "signature"))

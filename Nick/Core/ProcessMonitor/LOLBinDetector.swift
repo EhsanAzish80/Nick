@@ -283,6 +283,7 @@ enum LOLBinDetector {
             metadata: ProcessMetadata(
                 user: process.user,
                 startTime: process.startTime,
+                instance: process.instance,
                 arguments: process.arguments
             )
         )

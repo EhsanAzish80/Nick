@@ -108,10 +108,6 @@ private struct AlertRow: View {
     @Environment(ExtensionXPCClient.self) private var xpcClient
     @AppStorage(InterfaceMode.storageKey) private var interfaceMode: InterfaceMode = .simple
     private var simpleAlertMode: Bool { interfaceMode == .simple }
-    @State private var killingProcess = false
-    @State private var killFailed     = false
-    @State private var processKilled  = false   // confirmed dead this session
-    @State private var deleteFailed   = false
     @State private var showQuarantineConfirmation = false
     @State private var quarantining = false
     @State private var quarantineError: String?
@@ -139,10 +135,6 @@ private struct AlertRow: View {
 
     private var isCaptureAlert: Bool {
         alert.contributingSignals.contains { $0.source == .avCapture }
-    }
-
-    private var shouldOfferProcessTermination: Bool {
-        userAlert.severity == .critical && !isCaptureAlert
     }
 
     private var detectedFilePath: String? { alert.detectedFilePath }
@@ -412,80 +404,9 @@ private struct AlertRow: View {
                     .disabled(quarantining)
                 }
 
-                // Kill Process — visible while the process is alive (or mid-kill).
-                // Hidden once processKilled is set, making room for Delete File.
-                if shouldOfferProcessTermination,
-                   !processKilled,
-                   let pid = alert.contributingSignals.first?.processInfo?.pid,
-                   killingProcess || ProcessScanner.isRunning(pid: pid) {
-                    Button {
-                        killingProcess = true
-                        killFailed = false
-                        Task { @MainActor in
-                            // SIGTERM first — polite termination.
-                            kill(pid, SIGTERM)
-                            try? await Task.sleep(for: .milliseconds(800))
-                            if ProcessScanner.isRunning(pid: pid) {
-                                // Escalate to SIGKILL if still alive.
-                                kill(pid, SIGKILL)
-                                try? await Task.sleep(for: .milliseconds(500))
-                            }
-                            if !ProcessScanner.isRunning(pid: pid) {
-                                // Confirmed dead.
-                                let fp = alert.contributingSignals.first?.metadata["script_path"]
-                                    ?? alert.contributingSignals.first?.processInfo?.path
-                                if let p = fp, !p.isEmpty {
-                                    // File path known — offer delete before dismissing.
-                                    killingProcess = false
-                                    processKilled  = true
-                                } else {
-                                    // No known path — resolve (not suppress) and rescan.
-                                    engine.resolveAlert(alert.id)
-                                    engine.runFullScan()
-                                }
-                            } else {
-                                killingProcess = false
-                                killFailed = true
-                            }
-                        }
-                    } label: {
-                        if killingProcess {
-                            Label("Terminating…", systemImage: "xmark.circle")
-                                .font(.nickButton)
-                        } else if killFailed {
-                            Label("Kill failed", systemImage: "xmark.octagon")
-                                .font(.nickButton)
-                        } else {
-                            Label("Kill Process", systemImage: "xmark.circle")
-                                .font(.nickButton)
-                        }
-                    }
-                    .buttonStyle(.nickDestructive)
-                    .disabled(killingProcess)
-                }
-
-                // Delete File — replaces Kill button after process is confirmed dead.
-                if processKilled {
-                    let fp = alert.contributingSignals.first?.metadata["script_path"]
-                        ?? alert.contributingSignals.first?.processInfo?.path
-                    if let path = fp, !path.isEmpty {
-                        Button {
-                            do {
-                                try FileManager.default.removeItem(atPath: path)
-                                engine.resolveAlert(alert.id)
-                                engine.runFullScan()
-                            } catch {
-                                deleteFailed = true
-                            }
-                        } label: {
-                            Label(
-                                deleteFailed ? "Delete failed" : "Delete File",
-                                systemImage: deleteFailed ? "trash.slash" : "trash"
-                            )
-                            .font(.nickButton)
-                        }
-                        .buttonStyle(.nickDestructive)
-                    }
+                if let target = alert.manualProcessTarget {
+                    ProcessTerminationButton(target: target, escalate: true)
+                        .id(target.instance)
                 }
 
                 // Show in Finder

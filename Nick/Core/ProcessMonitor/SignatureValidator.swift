@@ -286,6 +286,7 @@ final class SignatureValidator: @unchecked Sendable {
                 metadata: ProcessMetadata(
                     user: proc.user,
                     startTime: proc.startTime,
+                    instance: proc.instance,
                     arguments: proc.arguments
                 )
             )

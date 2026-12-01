@@ -161,6 +161,15 @@ struct ThreatAlert: Identifiable, Sendable, Codable, Equatable {
             || UserFacingAlertBuilder.shared.build(from: self).severity != .safe
     }
 
+    /// Manual containment requires a critical finding and the original actor's
+    /// exact identity. Older incidents without this evidence remain reviewable.
+    var manualProcessTarget: ManualProcessTarget? {
+        guard let target = ManualProcessTarget(contributingSignals.first?.processInfo),
+              !contributingSignals.contains(where: { $0.source == .avCapture }),
+              UserFacingAlertBuilder.shared.build(from: self).severity == .critical else { return nil }
+        return target
+    }
+
     /// Revalidates the evidence captured by this incident. The closures make
     /// lifecycle behavior deterministic in tests and avoid treating a snapshot
     /// from an earlier scan as proof that a process or file still exists.

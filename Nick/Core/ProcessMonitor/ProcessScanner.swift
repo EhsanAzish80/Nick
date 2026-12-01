@@ -127,6 +127,7 @@ struct ProcessScanner {
                 metadata: ProcessMetadata(
                     user: process.user,
                     startTime: process.startTime,
+                    instance: process.instance,
                     arguments: process.arguments
                 )
             )
@@ -170,6 +171,13 @@ struct ProcessScanner {
         throw ProcessScannerError.sysctlFailed(errno: lastError == 0 ? ENOMEM : lastError)
     }
 
+    private static func processInstance(from info: kinfo_proc) -> ProcessInstanceIdentity? {
+        let start = info.kp_proc.p_starttime
+        guard info.kp_proc.p_pid > 1, start.tv_sec > 0, start.tv_usec >= 0, start.tv_usec < 1_000_000 else { return nil }
+        return ProcessInstanceIdentity(pid: info.kp_proc.p_pid, startSeconds: UInt64(start.tv_sec),
+                                       startMicroseconds: UInt64(start.tv_usec))
+    }
+
     private func buildProcessInfo(from kinfo: kinfo_proc, skipSigning: Bool = false) -> NickProcessInfo? {
         let pid = kinfo.kp_proc.p_pid
         guard pid > 0 else { return nil }
@@ -209,7 +217,7 @@ struct ProcessScanner {
             parentPID: parentPID,
             parentName: nil, // resolved in second pass if needed
             signingStatus: signingStatus,
-            metadata: ProcessMetadata(user: user, startTime: startTime)
+            metadata: ProcessMetadata(user: user, startTime: startTime, instance: Self.processInstance(from: kinfo))
         )
     }
 
@@ -521,7 +529,7 @@ struct ProcessScanner {
             pid: process.pid, path: process.path, name: process.name,
             parentPID: process.parentPID, parentName: process.parentName,
             signingStatus: SignatureValidator.shared.evaluate(binaryPath: process.path),
-            metadata: ProcessMetadata(user: process.user, startTime: process.startTime, arguments: process.arguments)
+            metadata: ProcessMetadata(user: process.user, startTime: process.startTime, instance: process.instance, arguments: process.arguments)
         )
     }
 
@@ -711,7 +719,7 @@ struct ProcessScanner {
             parentPID: parentPID,
             parentName: nil,
             signingStatus: .pending,
-            metadata: ProcessMetadata(user: user, startTime: startTime, arguments: arguments)
+            metadata: ProcessMetadata(user: user, startTime: startTime, instance: Self.processInstance(from: kinfo), arguments: arguments)
         )
     }
 
@@ -749,12 +757,5 @@ struct ProcessScanner {
             if offset >= size { break }
         }
         return args
-    }
-
-    /// Returns `true` if the process with the given PID is still alive.
-    ///
-    /// Uses `kill(pid, 0)` — sends no signal, just checks for process existence.
-    static func isRunning(pid: Int32) -> Bool {
-        kill(pid, 0) == 0
     }
 }
