@@ -14,6 +14,14 @@ private actor NetworkSubmissionCounter {
 }
 
 final class NetworkProtectionPolicyTests: XCTestCase {
+    func testTemporaryExceptionsWithEquivalentKeysKeepEarlierExpiry() {
+        let configuration = NetworkProtectionConfiguration(
+            temporaryAllowedDomains: ["service.invalid": 10, "SERVICE.invalid.": 20],
+            temporaryAllowedAppIdentifiers: ["net.example.App": 40, " net.example.app ": 30])
+        XCTAssertEqual(configuration.temporaryAllowedDomains, ["service.invalid": 10])
+        XCTAssertEqual(configuration.temporaryAllowedAppIdentifiers, ["net.example.app": 30])
+    }
+
     func testFailedReloadKeepsOnlyUnexpiredSnapshot() throws {
         let expiry = Date(timeIntervalSince1970: 2_000)
         let beforeExpiry = expiry.addingTimeInterval(-1)

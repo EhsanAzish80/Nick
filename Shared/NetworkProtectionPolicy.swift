@@ -57,15 +57,15 @@ struct NetworkProtectionConfiguration: Equatable, Sendable {
                 .filter { !$0.isEmpty }
         )
         self.temporaryAllowedDomains = Dictionary(
-            uniqueKeysWithValues: temporaryAllowedDomains.compactMap { domain, expiry in
+            temporaryAllowedDomains.compactMap { domain, expiry in
                 Self.normalizedDomain(domain).map { ($0, expiry) }
-            }
+            }, uniquingKeysWith: min
         )
         self.temporaryAllowedAppIdentifiers = Dictionary(
-            uniqueKeysWithValues: temporaryAllowedAppIdentifiers.compactMap { identifier, expiry in
+            temporaryAllowedAppIdentifiers.compactMap { identifier, expiry in
                 let normalized = identifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 return normalized.isEmpty ? nil : (normalized, expiry)
-            }
+            }, uniquingKeysWith: min
         )
     }
 
