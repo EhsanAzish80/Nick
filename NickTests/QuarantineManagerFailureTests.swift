@@ -8,6 +8,65 @@ import XCTest
 @testable import Nick
 
 final class QuarantineManagerFailureTests: XCTestCase {
+    func testUnavailableIndexLeavesOriginalFileAndPermissionsIntact() throws {
+        let fixture = try Fixture(contents: Data("plain note".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        try FileManager.default.createDirectory(at: fixture.support.appendingPathComponent("quarantine.db"),
+                                                withIntermediateDirectories: false)
+        XCTAssertEqual(chmod(fixture.file.path, 0o640), 0)
+        let manager = QuarantineManager(supportDir: fixture.support.path)
+        let failure = try XCTUnwrap(manager.quarantineFailure(for: fixture.file, hash: fixture.hash))
+        XCTAssertEqual(failure.errorDomain, "SQLite")
+        XCTAssertEqual(try String(contentsOf: fixture.file, encoding: .utf8), "plain note")
+        let attributes = try FileManager.default.attributesOfItem(atPath: fixture.file.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.uint16Value, 0o640)
+        XCTAssertTrue(try fixture.vaultContents().isEmpty)
+    }
+
+    func testCrossDeviceRenameRefusalPreservesOriginal() throws {
+        let fixture = try Fixture(contents: Data("external note".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        let manager = fixture.manager(throwing: POSIXError(.EXDEV))
+        let failure = try XCTUnwrap(manager.quarantineFailure(for: fixture.file, hash: fixture.hash))
+        XCTAssertEqual(failure.errorCode, Int(EXDEV))
+        XCTAssertTrue(failure.statusLine.contains("original volume"))
+        XCTAssertEqual(try String(contentsOf: fixture.file, encoding: .utf8), "external note")
+        XCTAssertTrue(manager.listQuarantined().isEmpty)
+    }
+
+    func testRestoreRefusesVaultBytesThatNoLongerMatchReceipt() throws {
+        let fixture = try Fixture(contents: Data("reviewed note".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        let manager = QuarantineManager(supportDir: fixture.support.path)
+        let record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash,
+                                            threatName: "fixture", severity: "low", processPath: "", pid: 0).get()
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        try Data("different note".utf8).write(to: URL(fileURLWithPath: record.quarantinedPath))
+        XCTAssertFalse(manager.restore(id: record.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.file.path))
+        XCTAssertEqual(manager.listQuarantined().map(\.id), [record.id])
+    }
+
+    func testLostIndexRecoversOwnedSidecarAndHoldsUnverifiedItem() throws {
+        let fixture = try Fixture(contents: Data("plain fixture".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        let record: QuarantineRecord
+        do {
+            let manager = QuarantineManager(supportDir: fixture.support.path)
+            record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash, threatName: "fixture",
+                                            severity: "low", processPath: "", pid: 0).get()
+        }
+        try FileManager.default.removeItem(at: fixture.support.appendingPathComponent("quarantine.db"))
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        try Data("changed".utf8).write(to: URL(fileURLWithPath: record.quarantinedPath))
+        let reopened = QuarantineManager(supportDir: fixture.support.path)
+        let held = try XCTUnwrap(reopened.listQuarantined().first)
+        XCTAssertEqual(held.id, record.id)
+        XCTAssertTrue(held.isIncomplete)
+        XCTAssertFalse(reopened.restore(id: record.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.file.path))
+    }
+
     func test_restoreCollisionKeepsConcurrentFileAndLockedVaultEntryThenRetries() throws {
         let original = Data("harmless restore fixture".utf8)
         let fixture = try Fixture(contents: original, filename: "restore-fixture.txt")

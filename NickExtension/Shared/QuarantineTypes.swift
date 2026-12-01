@@ -225,6 +225,13 @@ public struct QuarantineRecord: Codable, Sendable, Identifiable {
         self.isIncomplete = isIncomplete
     }
 
+    func markingIncomplete() -> Self {
+        Self(id: id, originalPath: originalPath, quarantinedPath: quarantinedPath, hash: hash,
+             threatName: threatName, severity: severity, quarantinedAt: quarantinedAt,
+             processPath: processPath, pid: pid, originalOwnerID: originalOwnerID,
+             originalGroupID: originalGroupID, originalPermissions: originalPermissions, isIncomplete: true)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, originalPath, quarantinedPath, hash, threatName, severity
         case quarantinedAt, processPath, pid, originalOwnerID, originalGroupID
