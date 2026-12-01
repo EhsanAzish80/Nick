@@ -26,13 +26,6 @@ enum MuteManager {
 
     // MARK: - Muted Path Prefixes
 
-    /// Read/map targets on the sealed system volume. These mutes never apply to
-    /// EXEC or writer events. `/usr/local` is deliberately not covered.
-    static let sealedReadTargetPrefixes: [String] = [
-        "/System/", "/usr/bin/", "/usr/lib/", "/usr/libexec/", "/usr/sbin/",
-        "/usr/share/", "/bin/", "/sbin/", "/Library/Apple/",
-    ]
-
     struct MeasuredProcessMute {
         let executableName: String
         let reason: String
@@ -57,14 +50,15 @@ enum MuteManager {
     static func applyMutes(to esClient: EndpointSecurityClient) {
         let readEvents = [ES_EVENT_TYPE_AUTH_OPEN, ES_EVENT_TYPE_AUTH_MMAP]
         var mutedCount = 0
-        for prefix in sealedReadTargetPrefixes {
+        let prefixes = ExecutionTrustPolicy.mountedSealedReadPrefixes()
+        for prefix in prefixes {
             if esClient.muteTargetPrefix(prefix, events: readEvents) {
                 mutedCount += 1
             } else {
                 logger.warning("Failed to mute prefix: \(prefix)")
             }
         }
-        logger.info("Applied \(mutedCount)/\(sealedReadTargetPrefixes.count) sealed target-prefix read mutes")
+        logger.info("Applied \(mutedCount)/\(prefixes.count) sealed target-prefix read mutes")
     }
 
     static func muteMeasuredProcessIfNeeded(

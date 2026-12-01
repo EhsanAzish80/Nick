@@ -176,8 +176,9 @@ final class DetectionPolicyTests: XCTestCase {
         // Developer ID app in /Applications: skipped.
         XCTAssertFalse(ExecutionTrustPolicy.shouldScanOnExec(
             path: "/Applications/Real.app/Contents/MacOS/Real", hasTrustedSigner: true))
-        // Sealed system volume: skipped.
-        XCTAssertFalse(ExecutionTrustPolicy.shouldScanOnExec(path: "/usr/bin/true", hasTrustedSigner: false))
+        // The kernel signature evidence controls execution scanning.
+        XCTAssertTrue(ExecutionTrustPolicy.shouldScanOnExec(path: "/usr/bin/true", hasTrustedSigner: false))
+        XCTAssertFalse(ExecutionTrustPolicy.shouldScanOnExec(path: "/usr/bin/true", hasTrustedSigner: true))
     }
 
     // MARK: - ScanCandidatePolicy

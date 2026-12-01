@@ -84,13 +84,15 @@ final class SignatureValidator: @unchecked Sendable {
         }
         lock.unlock()
 
-        // Executables on the sealed system volume cannot be replaced by an
-        // unprivileged process. Avoid Security.framework certificate-chain
-        // validation for every Apple daemon during each process snapshot.
-        // Writable and third-party locations still receive the full check.
-        let result: SigningStatus = Self.isSealedSystemBinaryPath(binaryPath)
-            ? sealedSystemSigningStatus(path: binaryPath)
-            : performStaticCheck(path: binaryPath)
+        // Apple's platform requirement is cheaper to check first for system
+        // executables. A location alone never authenticates an identity.
+        let result: SigningStatus
+        if Self.isSealedSystemBinaryPath(binaryPath),
+           let platform = verifiedPlatformStatus(path: binaryPath) {
+            result = platform
+        } else {
+            result = performStaticCheck(path: binaryPath)
+        }
 
         lock.lock()
         cache[binaryPath] = CacheEntry(
@@ -104,15 +106,7 @@ final class SignatureValidator: @unchecked Sendable {
     }
 
     static func isSealedSystemBinaryPath(_ path: String) -> Bool {
-        let prefixes = [
-            "/System/",
-            "/usr/bin/",
-            "/usr/lib/",
-            "/usr/libexec/",
-            "/bin/",
-            "/sbin/"
-        ]
-        return prefixes.contains { path.hasPrefix($0) }
+        ExecutionTrustPolicy.isSealedSystemPath(path)
     }
 
     /// Removes all cached signing results.
@@ -171,11 +165,6 @@ final class SignatureValidator: @unchecked Sendable {
         }
         lock.unlock()
 
-        // Apple platform binaries on the sealed system volume intentionally do
-        // not carry a Developer ID TeamIdentifier/OU. Requiring the synthetic
-        // APPLE_PLATFORM marker as a certificate OU makes every genuine Apple
-        // app fail exact-identity validation. Bind those identities to both the
-        // sealed path and Apple's designated requirement instead.
         let requirementText = "identifier \"\(signingIdentifier)\" and anchor apple generic "
             + "and certificate leaf[subject.OU] = \"\(teamID)\""
         var requirement: SecRequirement?
@@ -296,24 +285,17 @@ final class SignatureValidator: @unchecked Sendable {
 
     // MARK: - Private Helpers
 
-    /// The sealed system volume already supplies the integrity boundary, but
-    /// trust decisions still need the stable signing identifier. Reading the
-    /// identifier does not perform the expensive certificate/resource check.
-    private func sealedSystemSigningStatus(path: String) -> SigningStatus {
-        let url = URL(fileURLWithPath: path) as CFURL
-        var staticCode: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(url, [], &staticCode) == errSecSuccess,
-              let staticCode else { return .unknown }
-
+    private func verifiedPlatformStatus(path: String) -> SigningStatus? {
+        var code: SecStaticCode?
+        let flags = SecCSFlags(rawValue: UInt32(kSecCSDoNotValidateResources))
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess,
+              let code, satisfies("anchor apple", code: code, validationFlags: flags) else { return nil }
         var info: CFDictionary?
-        let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
-        guard SecCodeCopySigningInformation(staticCode, flags, &info) == errSecSuccess,
+        guard SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
               let dictionary = info as? [String: Any],
-              let signingID = dictionary[kSecCodeInfoIdentifier as String] as? String,
-              !signingID.isEmpty else {
-            return .signed(teamID: "APPLE_PLATFORM")
-        }
-        return .signed(teamID: "APPLE_PLATFORM", signingID: signingID)
+              let identifier = dictionary[kSecCodeInfoIdentifier as String] as? String,
+              !identifier.isEmpty else { return nil }
+        return .signed(teamID: "APPLE_PLATFORM", signingID: identifier)
     }
 
     private func performStaticCheck(path: String) -> SigningStatus {

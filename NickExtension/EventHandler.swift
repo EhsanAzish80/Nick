@@ -307,7 +307,6 @@ final class ESEventHandler {
             let hashBeforeLaunch = cached == nil
                 && !explicitlyAllowed
                 && !trustedSigner
-                && !ExecutionTrustPolicy.isSealedSystemPath(targetPath)
                 && targetIdentity.size <= Self.preLaunchHashLimit
                 && fileScanner?.hasSignatures == true
 
