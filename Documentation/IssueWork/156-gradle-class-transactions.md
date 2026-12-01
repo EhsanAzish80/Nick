@@ -23,3 +23,7 @@ This changes extension-change classification, not trust or enforcement. No actor
 - [ ] Installed combined candidate: repeat the disposable compile/rollback and compare new finding IDs and counts.
 
 Full local fixture logs, hash inventory and both xcresults: ignored `build/IssueValidation/156-gradle/`. Keep #156 open until installed coverage. No merge, public release or appcast/website update.
+
+## Independent CI prerequisite
+
+The initial #166 CI run passed the Gradle regressions but failed the existing live external-form rejection assertion, whose log did not record whether Nick's installed authorization policy existed. Validation-only PR #167 checks that production prerequisite before the live assertion: missing policy is explicitly skipped; a weaker/unexpected installed policy fails. On the Mac Studio all 25 focused authorization tests passed with no skips. #166 is temporarily stacked on that test-only branch so its combined CI can verify the proper setup without merging either PR. No Gradle behavior or production authorization code changes in this follow-up. The local combined 5121 source independently passed all 1,144 Xcode tests without skips.
