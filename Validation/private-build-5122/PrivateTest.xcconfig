@@ -1,0 +1,4 @@
+// Private installed-test candidate; no appcast or website publication.
+CURRENT_PROJECT_VERSION = 5122
+MARKETING_VERSION = 5.1.7
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) NICK_PRIVATE_DIAGNOSTICS
