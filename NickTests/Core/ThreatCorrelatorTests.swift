@@ -2347,6 +2347,32 @@ final class ProtectedNotificationPreferenceTests: XCTestCase {
         XCTAssertEqual(changedCount, 1)
     }
 
+    func testQuietRepeatPreservesAnotherContextsUnreviewedEvidence() async throws {
+        let s = store()
+        let approved = alert()
+        _ = await s.ingestValidatingPreferences([approved])
+        let prepared = await s.protectedNotificationPreference(for: approved)
+        let rule = try XCTUnwrap(prepared)
+        s.performAuthenticatedUserAction(.reviewed, alertID: approved.id,
+            notificationPreferenceContext: rule.protectedNotificationContext)
+        s.configure(trustedProcessList: TrustedProcessList(), suppressionRules: [rule])
+
+        let other = alert(target: "/Users/test/Library/Cookies/other.binarycookies")
+        let different = await s.ingestValidatingPreferences([other])
+        XCTAssertEqual(different.newlyActionable.count, 1)
+        let quiet = await s.ingestValidatingPreferences([alert(), alert()])
+        XCTAssertTrue(quiet.newlyActionable.isEmpty)
+        let actionable = try XCTUnwrap(s.incidents.first { $0.state == .new })
+        XCTAssertEqual(actionable.alert.contributingSignals.map(\.id), other.contributingSignals.map(\.id))
+        let reviewed = try XCTUnwrap(s.incidents.first { $0.state == .reviewed })
+        XCTAssertEqual(reviewed.alert.occurrenceCount, 2)
+
+        s.configure(trustedProcessList: TrustedProcessList(), suppressionRules: [])
+        let revoked = await s.ingestValidatingPreferences([alert()])
+        XCTAssertEqual(revoked.newlyActionable.map(\.id), [reviewed.id])
+        XCTAssertEqual(s.incidents.filter { $0.state == .new }.count, 2)
+    }
+
     func testBlockedRemediatedCriticalAndUnknownEvidenceCannotBeQuieted() async {
         for a in [alert(extra: ["credentialOperation": "write-capable-open"]), alert(extra: ["credentialOperation": ""]),
                   alert(extra: ["endpointDecision": "deny"]), alert(extra: ["response": "kill"]),

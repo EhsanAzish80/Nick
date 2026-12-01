@@ -626,7 +626,7 @@ final class IncidentStore {
                 hasActivePreference(for: candidate, context: $0) ? $0 : nil
             }
             let quietProtectedRepeat = quietContext != nil
-            let key = Self.incidentKey(for: candidate)
+            let key = ingestKey(for: candidate, quietContext: quietContext)
             let isCaptureInactive = candidate.contributingSignals.allSatisfy {
                 $0.source == .avCapture
                     && $0.metadata["reason"] == "capture_device_inactive"
@@ -1128,6 +1128,27 @@ final class IncidentStore {
             }
         }
         return nil
+    }
+
+    /// An exact, quiet recurrence may share its ordinary title/rule/actor key
+    /// with a different actionable context. Keep the latter's state and evidence.
+    /// Reuse the separate row after its preference expires so it can reopen.
+    private func ingestKey(for alert: ThreatAlert, quietContext: String?) -> String {
+        let base = Self.incidentKey(for: alert)
+        if let context = quietContext {
+            let scoped = base + "|" + context
+            if incidents.contains(where: { $0.key == scoped }) { return scoped }
+            if let existing = incidents.first(where: { $0.key == base }),
+               SuppressionRule.protectedNotificationFingerprint(for: existing.alert) != context {
+                return scoped
+            }
+        } else if alert.hasProtectedEvidence,
+                  incidents.contains(where: { $0.key.hasPrefix(base + "|protected-notifications-v1:") }),
+                  let context = SuppressionRule.protectedNotificationFingerprint(for: alert) {
+            let scoped = base + "|" + context
+            if incidents.contains(where: { $0.key == scoped }) { return scoped }
+        }
+        return base
     }
 
     static func incidentKey(for alert: ThreatAlert) -> String {
