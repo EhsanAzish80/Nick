@@ -1,6 +1,6 @@
 # Nick Architecture
 
-This document describes the architecture implemented in Nick 5.1.0. It is for
+This document describes the architecture implemented in Nick 5.1.7 (build 5125). It is for
 contributors and reviewers who want to understand the product's current
 boundaries. Planned and inactive components are identified explicitly.
 
@@ -54,6 +54,17 @@ The extension may deny a file operation when an exact curated hash is already
 known or the user has explicitly promoted a reviewed finding to blockable.
 Novel YARA findings are normally produced after the authorization response and
 are presented for review rather than silently blocked.
+
+Catalog lookups and cache entries carry the committed catalog revision. A scan
+that finishes after a catalog replacement cannot insert an obsolete positive
+or negative decision. Authorization consumes the revision from memory.
+Automatic remediation rechecks the current rule approval and blocking policy
+at the action boundary.
+
+Email Guard scans supported local attachment formats with a 100 MiB per-file
+budget. All five rules in its expected bundled rule file must load before the
+app reports active screening. Matching mail heuristics use review severity and
+retain their provenance through incident persistence.
 
 ### App monitoring and correlation
 
@@ -134,9 +145,10 @@ data.
 
 The shipping provider is observation-only and returns an allow verdict for all
 flows. Missing, stale, or invalid configuration also fails open. Network
-observations are stored locally in a bounded app-group record. In 5.0 they are
-shown in Network Activity only; delivery into the incident and notification
-pipeline is disabled.
+observations are stored locally in a bounded app-group record. Eligible
+findings enter the durable incident pipeline. Reserved built-in test
+observations keep their test identity; independent signed matches retain
+their own classification.
 
 ## Alert and response flow
 
@@ -242,7 +254,18 @@ record there is readable by the app; persisted endpoint events are kept in a
 separate subdirectory readable only by the extension and are delivered to the
 app over XPC. Quarantine restore uses descriptor-based operations, refuses a
 destination path that has been redirected through a symbolic link, and
-restores the recorded ownership and permissions.
+restores the recorded ownership and permissions with special privilege bits
+removed. Reviewed file actions include the recorded SHA-256 digest. Quarantine
+writes a pending index record and recovery receipt before moving content.
+Startup reconciliation can complete an interrupted index commit only when the
+receipt, locked file and digest agree. Restore refuses incomplete or altered
+content. Cross-volume transfers are safely refused before changing the original.
+
+File-integrity hashing streams content and distinguishes empty, missing and
+unavailable files. Persisted coverage records prevent restart from silently
+accepting new content in previously monitored empty or absent locations.
+Acknowledgements use a recovery journal. Persistence snapshots also retain
+provider availability so an unreadable source cannot imply a removal.
 
 ### Network extension
 
@@ -286,20 +309,24 @@ The repository contains code that is not part of the current live product path:
   correlator does not invoke the scorer.
 - `NickHelper`: the read-only helper target exists, but current builds do not
   embed its LaunchDaemon definition and the app has no live helper XPC client.
-- Production signed-rule delivery: verification structures exist, but no
-  production key/feed, staged rollout, rollback, or last-known-good recovery is
-  published.
 
-See [the roadmap](ROADMAP.md) for planned work. Code presence is
-not treated as an implemented product capability.
+See [the roadmap](ROADMAP.md) for planned work.
 
-Nick 5.0's exact-hash intelligence is an offline, signed-bundle
-snapshot: 25 entries retrieved on October 9, 2026. Twenty-four macOS hashes come
+## Signed threat intelligence and bundled catalog
+
+Signed intelligence is active in 5.1.7. Its embedded trust anchor validates
+updates from the configured production endpoint. Accepted hash generations
+replace their own prior generation in one transaction with a retryable version
+update. Withdrawals preserve independently sourced local and bundled matches.
+Legacy rows without sufficient source identity are retained conservatively.
+
+The bundled offline exact-hash catalog originated in Nick 5.0. It contains a
+snapshot of 25 entries retrieved on October 9, 2026. Twenty-four macOS hashes come
 from four family-specific ESET IOC lists under BSD-2-Clause; EICAR remains a
 low-severity Test-family entry. The catalog enforces a 5,000-entry maximum and
 rejects malformed or duplicate entries as a whole. Its provenance manifest is
-bundled beside the catalog. There is no network lookup or automatic hash-feed
-update in this version. The ESET BSD-2-Clause notice ships inside the app and
+bundled beside the catalog. Signed threat-intelligence updates supplement the
+offline catalog. The ESET BSD-2-Clause notice ships inside the app and
 extension bundles and is readable in Settings → Acknowledgements.
 
 ## Known product limits

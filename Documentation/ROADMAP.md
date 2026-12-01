@@ -3,6 +3,20 @@
 The roadmap favors verified protection, low false-positive rates, and modest
 resource use over adding more labels or background monitors.
 
+## Version 5.1.7 — shipped December 1, 2026
+
+Build 5125 delivers scoped maintenance alerts, exact notification preferences,
+menu-bar responsiveness, Email Guard review and readiness corrections,
+recoverable quarantine, current-policy remediation checks, atomic signed hash
+updates, accurate scan coverage and cleanup outcomes. The
+[release notes](../Packaging/Release/v5.1.7/RELEASE_NOTES.md) describe the changes.
+
+The remaining work includes final-package live-mail validation, the historical
+intermittent UI and kernel-termination investigations, and full Backblaze and
+Time Machine workload confirmation. Short captures establish their measured
+window only. The [release record](Releases/5.1.7-CHECKLIST.md) separates these
+items from completed checks.
+
 ## Version 4.0
 
 Delivered in source and release packaging:

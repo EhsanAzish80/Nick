@@ -1,5 +1,16 @@
 # Nick 5.1.7 release integration
 
+## Published checkpoint — December 1, 2026
+
+Nick 5.1.7 build 5125 is public. PR #155 merged into main at
+`32027f592ed76906f50619c29d9af4112f0dadc8`; signed tag `v5.1.7` points to that
+commit. The final audit fixes were incorporated alongside the issue-specific
+work. All 1,237 local Xcode tests, 50 scorecard-reader tests and final PR CI
+passed. The notarized package, disk image, website and appcast were verified.
+See the [release record](../Releases/5.1.7-CHECKLIST.md) for artifact hashes and
+remaining validation. The earlier checkpoints below retain their original
+scope and pending items as historical records.
+
 Integration branch: `fix/release-5.1.7`.
 
 Each issue keeps its own `fix/issue-*` branch and draft pull request. Add an issue's implementation here only after its focused tests and review pass. This branch is not a release approval, and does not update the appcast or website.
