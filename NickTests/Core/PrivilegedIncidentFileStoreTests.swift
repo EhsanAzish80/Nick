@@ -485,6 +485,18 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
 
     func test_neverAuthorizedExternalFormIsRefusedByProductionVerifier() throws {
         let rightName = "com.ehsanazish.nick.modify-protection"
+        // The production XPC entry point installs/verifies this definition
+        // before invoking the form verifier. A CI host without Nick's service
+        // can otherwise evaluate the system's fallback policy for an unknown
+        // right, which is not the production configuration under test.
+        var definition: CFDictionary?
+        let status = rightName.withCString { AuthorizationRightGet($0, &definition) }
+        guard status == errAuthorizationSuccess, let definition = definition as? [String: Any] else {
+            throw XCTSkip("Requires Nick's installed authorization right; the test never modifies authorizationdb (status \(status))")
+        }
+        guard ProtectionAuthorizationRightPolicy.isExpected(definition) else {
+            return XCTFail("Unexpected installed authorization policy: \(ProtectionAuthorizationRightPolicy.observedSummary(definition))")
+        }
         var authorization: AuthorizationRef?
         XCTAssertEqual(AuthorizationCreate(nil, nil, [], &authorization), errAuthorizationSuccess)
         let created = try XCTUnwrap(authorization)
