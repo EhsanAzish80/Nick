@@ -217,14 +217,15 @@ final class RemediationEngine {
         threatName:  String,
         processPath: String,
         pid:         Int32,
-        processIdentity: ProcessInstanceIdentity? = nil,
+        processIdentity: ProcessInstanceIdentity?,
+        actorAuditToken: audit_token_t,
         terminateProcess: Bool = true
     ) -> RemediationReport {
         var actions: [RemediationAction] = []
 
         // 1. Kill the offending process immediately
         if terminateProcess {
-            actions.append(killProcess(pid: pid, expectedIdentity: processIdentity))
+            actions.append(killProcess(pid: pid, expectedIdentity: processIdentity, auditToken: actorAuditToken))
         }
 
         // 2. Quarantine the threat file. Never delete as a fallback: a failed
@@ -275,29 +276,11 @@ final class RemediationEngine {
 
     // MARK: - Private Steps
 
-    private func killProcess(pid: Int32, expectedIdentity: ProcessInstanceIdentity?) -> RemediationAction {
-        // Never kill init (PID 1) or the extension itself
-        guard pid > 1 else {
-            return RemediationAction(
-                type: .killProcess, target: "PID \(pid)",
-                success: false, detail: "Refused to kill PID ≤ 1"
-            )
-        }
-        guard RansomwareTerminationPolicy.maySignalKill(
-            expected: expectedIdentity,
-            current: ProcessInstanceIdentity.capture(pid: pid)
-        ) else {
-            return RemediationAction(
-                type: .killProcess, target: "PID \(pid)",
-                success: false, detail: "Process identity changed; refused to signal reused PID"
-            )
-        }
-        let result = Darwin.kill(pid, SIGKILL)
+    private func killProcess(pid: Int32, expectedIdentity: ProcessInstanceIdentity?, auditToken: audit_token_t) -> RemediationAction {
+        let response = RansomwareTerminationPolicy.containWriter(pid: pid, expected: expectedIdentity, auditToken: auditToken)
         return RemediationAction(
-            type:    .killProcess,
-            target:  "PID \(pid)",
-            success: result == 0,
-            detail:  result == 0 ? "SIGKILL sent" : "kill(2) failed — errno \(errno)"
+            type: .killProcess, target: "PID \(pid)",
+            success: response == .signalSent, detail: response.detail
         )
     }
 

@@ -24,6 +24,23 @@ make_fixture() {
     print 'metadata' > "${root_dir}/Applications/Test.app/Contents/MacOS/._Test"
   fi
 
+  if [[ "${fixture_name}" == "duplicate-resource" ]]; then
+    local resources="${root_dir}/Applications/Nick.app/Contents/Resources"
+    mkdir -p "${resources}"
+    print '{}' > "${resources}/known-threat-hashes.json"
+    print '{}' > "${resources}/known-threat-hashes 2.json"
+  elif [[ "${fixture_name}" == "duplicate-rule" ]]; then
+    local rules="${root_dir}/Applications/Nick.app/Contents/Resources/Rules/families"
+    mkdir -p "${rules}"
+    print 'fixture' > "${rules}/fixture.yar"
+    print 'fixture' > "${rules}/fixture 2.yar"
+  elif [[ "${fixture_name}" == "legacy-helper" ]]; then
+    mkdir -p "${root_dir}/Library/PrivilegedHelperTools"
+    touch "${root_dir}/Library/PrivilegedHelperTools/com.ehsanazish.nick.helper"
+  elif [[ "${fixture_name}" == "inactive-helper" ]]; then
+    mkdir -p "${root_dir}/Applications/Nick.app/Contents/Library/LaunchServices"
+    touch "${root_dir}/Applications/Nick.app/Contents/Library/LaunchServices/NickHelper"
+  fi
   (
     cd "${root_dir}"
     COPYFILE_DISABLE=1 bsdtar --no-xattrs --format cpio -cf \
@@ -41,6 +58,14 @@ make_fixture() {
 
 make_fixture clean no
 make_fixture dirty yes
+for unexpected in duplicate-resource duplicate-rule inactive-helper legacy-helper; do
+  make_fixture "${unexpected}" no
+  if message=$("${AUDITOR}" "${TEST_DIR}/${unexpected}.pkg" 2>&1); then
+    print -u2 "Accepted unexpected package content: ${unexpected}"
+    exit 1
+  fi
+  [[ "$message" == *"Duplicate Nick package resource:"* || "$message" == *"Inactive NickHelper was included"* ]]
+done
 
 # Exercise the same clean staging entry point as release.sh. The source tree
 # deliberately carries extended attributes; the resulting package must contain

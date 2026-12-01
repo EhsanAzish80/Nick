@@ -201,38 +201,9 @@
 		885ADC712FBFAF9F00664E7B /* Exceptions for "Nick" folder in "Nick" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				"App/Dashboard/DiagnosticsView 2.swift",
-				"Core/DeepScan/BundledHashFileScanner 2.swift",
-				"Core/Metrics/AuthLatencyWindow 2.swift",
-				"Core/ThreatCorrelator/IncidentSeenStore 2.swift",
-				"Core/ThreatCorrelator/IncidentStore 2.swift",
-				"Core/ThreatCorrelator/PrivilegedIncidentFileStore 2.swift",
 				Info.plist,
-				"Models/BehaviorIncidentPresentation 2.swift",
-				"Models/ProtectionStatus 2.swift",
 			);
 			target = A7068781809A7A01D520A3F7 /* Nick */;
-		};
-		885ADC862FBFAFA900664E7B /* Exceptions for "NickTests" folder in "NickTests" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				"App/AppDelegateTerminationPolicyTests 2.swift",
-				"BundledHashFileScannerTests 2.swift",
-				"Core/ExtensionXPCClientIncidentTests 2.swift",
-				"Core/IncidentStorePersistenceTests 2.swift",
-				"Core/PrivilegedIncidentFileStoreTests 2.swift",
-				"Core/ProtectionStatusTests 2.swift",
-				"FileIdentityAllowanceTests 2.swift",
-				"FileIntegrityPathPolicyTests 2.swift",
-				"LOLBinExecutionPolicyTests 2.swift",
-				"LOLBinTestFixtures 2.swift",
-				"QuarantineManagerFailureTests 2.swift",
-				"QuarantineManagerTestImports 2.swift",
-				"ResponsibleAppAttributionTests 2.swift",
-				"SignalTelemetryTests 2.swift",
-				"WebhookURLPolicyTests 2.swift",
-			);
-			target = F41503E0B5121344E9E560D5 /* NickTests */;
 		};
 		BB55CC11DDEEFF00AA220003 /* Exceptions for "NickNetFilter" folder in "NickNetFilter" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -279,9 +250,6 @@
 		};
 		885ADC842FBFAFA900664E7B /* NickTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				885ADC862FBFAFA900664E7B /* Exceptions for "NickTests" folder in "NickTests" target */,
-			);
 			path = NickTests;
 			sourceTree = "<group>";
 		};

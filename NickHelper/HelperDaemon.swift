@@ -4,7 +4,6 @@
 
 import Darwin
 import Foundation
-import Security
 import os
 
 // MARK: - System SPI Declaration
@@ -19,28 +18,13 @@ private func csr_get_active_config(_ config: UnsafeMutablePointer<UInt32>?) -> I
 
 // MARK: - HelperDaemon
 
-/// XPC listener delegate that gates all incoming connections with signature validation
-/// and rate limiting before handing them to `HelperProtocolImplementation`.
-///
-/// `HelperDaemon` is the security perimeter of the privileged helper. It is responsible
-/// for ensuring that only the authorised Nick application (verified by team ID) can
-/// communicate over XPC, and that no single process can flood the helper with connections.
-///
-/// The protocol implementation (`HelperProtocolImplementation`) is intentionally separate
-/// so that security policy lives here and business logic lives there.
-///
-/// - Note: SECURITY: This class runs as a privileged helper. Every `shouldAcceptNewConnection`
-///   invocation must return `false` unless both signature validation and rate limiting pass.
+/// The listener verifies the Nick app's signing identity before accepting a connection.
+/// This delegate rate-limits those connections and exports the read-only protocol.
 final class HelperDaemon: NSObject, NSXPCListenerDelegate {
 
     // MARK: - Constants
 
-    /// Team ID of the authorised main application.
-    ///
-    /// SECURITY: This constant is hardcoded and is not read from any external source.
-    /// Allowing it to be configured at runtime would let an attacker substitute their
-    /// own team ID and gain full helper access.
-    static let authorisedTeamID = "UXGW5V3BY6"
+    static let clientRequirement = #"identifier "com.ehsanazish.nick" and anchor apple generic and certificate leaf[subject.OU] = "UXGW5V3BY6""#
 
     /// Maximum XPC connections accepted from a single PID within one second.
     static let maxConnectionsPerSecond = 10
@@ -70,15 +54,6 @@ final class HelperDaemon: NSObject, NSXPCListenerDelegate {
         // This prevents a compromised or buggy process from flooding the helper.
         guard !isRateLimited(pid: pid) else {
             Self.logger.error("Rate limit exceeded for PID \(pid, privacy: .public) — rejecting")
-            connection.invalidate()
-            return false
-        }
-
-        // SECURITY: Validate the code signature of the XPC caller. Without this check,
-        // any process that knows the Mach service name could connect to the helper and
-        // request reads of privileged files.
-        guard validateCallerSignature(connection: connection) else {
-            Self.logger.error("Signature validation failed for PID \(pid, privacy: .public) — rejecting")
             connection.invalidate()
             return false
         }
@@ -116,53 +91,6 @@ final class HelperDaemon: NSObject, NSXPCListenerDelegate {
         }
 
         return timestamps.count > Self.maxConnectionsPerSecond
-    }
-
-    /// Validates that the connecting process is signed by the authorised team.
-    ///
-    /// Uses `SecCodeCopyGuestWithAttributes` to obtain a `SecCode` for the caller PID,
-    /// then checks a code requirement that verifies:
-    /// - The binary is anchored with an Apple developer certificate.
-    /// - The leaf certificate's `subject.OU` (Organizational Unit) matches our team ID.
-    ///
-    /// - Important: This does NOT verify the bundle ID — only the team ID — so future
-    ///   renaming of the app does not require a helper update. What matters is who signed it.
-    ///
-    /// - Returns: `true` if the caller passes the requirement check.
-    private func validateCallerSignature(connection: NSXPCConnection) -> Bool {
-        let pid = connection.processIdentifier
-
-        let attributes = [kSecGuestAttributePid: pid] as CFDictionary
-        var guestCode: SecCode?
-
-        let copyStatus = SecCodeCopyGuestWithAttributes(nil, attributes, [], &guestCode)
-        guard copyStatus == errSecSuccess, let code = guestCode else {
-            Self.logger.error(
-                "SecCodeCopyGuestWithAttributes failed for PID \(pid, privacy: .public): \(copyStatus, privacy: .public)"
-            )
-            return false
-        }
-
-        // Build the code requirement string.
-        let requirementString =
-            "anchor apple generic and certificate leaf[subject.OU] = \"\(Self.authorisedTeamID)\""
-        var requirement: SecRequirement?
-        guard SecRequirementCreateWithString(requirementString as CFString, [], &requirement) == errSecSuccess,
-              let req = requirement
-        else {
-            // SECURITY: Failing to create the requirement string is a programming error.
-            // Fault-log it and deny the connection rather than silently allowing access.
-            Self.logger.fault("Failed to build code requirement — denying connection (programming error)")
-            return false
-        }
-
-        let validationStatus = SecCodeCheckValidity(code, [], req)
-        if validationStatus != errSecSuccess {
-            Self.logger.error(
-                "Code requirement check failed for PID \(pid, privacy: .public): \(validationStatus, privacy: .public)"
-            )
-        }
-        return validationStatus == errSecSuccess
     }
 }
 
@@ -231,16 +159,16 @@ final class HelperProtocolImplementation: NSObject, NickHelperProtocol {
     /// Enumerates all listening TCP and bound UDP ports, mapped to owning process name.
     ///
     /// Uses `proc_listallpids` + `proc_pidinfo(PROC_PIDLISTFDS)` + `proc_pidfdinfo(PROC_PIDFDSOCKETINFO)`
-    /// to inspect socket FDs for every process. Returns a dictionary of processName → port
+    /// to inspect socket FDs for every process. Returns a dictionary of process name → distinct ports
     /// for TCP sockets in LISTEN state and all bound UDP sockets with port > 0.
-    func getListeningPorts(reply: @escaping ([String: Int32]) -> Void) {
+    func getListeningPorts(reply: @escaping ([String: [NSNumber]]) -> Void) {
         // libproc constants (macros — not exported to Swift directly)
         let kPROC_PIDLISTFDS: Int32      = 1
         let kPROX_FDTYPE_SOCKET: UInt32  = 2
         let kPROC_PIDFDSOCKETINFO: Int32 = 3
         let kTCPS_LISTEN: Int32          = 1
 
-        var result: [String: Int32] = [:]
+        var ports: [String: Set<Int32>] = [:]
 
         // 1. Collect all PIDs.
         let estimatedCount = proc_listallpids(nil, 0)
@@ -307,11 +235,11 @@ final class HelperProtocolImplementation: NSObject, NickHelperProtocol {
                 }
                 // UDP sockets with a bound local port are included unconditionally.
 
-                result[processName] = localPort
+                ports[processName, default: []].insert(localPort)
             }
         }
 
-        reply(result)
+        reply(ports.mapValues { $0.sorted().map { NSNumber(value: $0) } })
     }
 }
 

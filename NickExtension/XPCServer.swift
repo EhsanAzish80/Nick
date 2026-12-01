@@ -219,7 +219,7 @@ final class ESXPCServer: NSObject {
 
     /// Pushes a JSON-encoded `RemediationReport` to the container app (Phase 3+).
     func sendRemediationToApp(_ reportData: Data) {
-        eventStore.append(.init(kind: .remediation, payload: reportData))
+        eventStore.appendSynchronously(.init(kind: .remediation, payload: reportData))
         withAppProxy { proxy in
             proxy.reportRemediationAction(reportData)
         }

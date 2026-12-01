@@ -356,6 +356,8 @@ def incident_fingerprints_from_snapshot(data: dict[str, Any]) -> dict[str, dict[
             "title": title,
             "paths": paths,
             "endpointDenied": endpoint_denied,
+            "signalIDs": [str(signal["id"]) for signal in signals
+                          if isinstance(signal, dict) and signal.get("id")],
             "processIDs": integer_values("pid", "actorPID", "responsiblePID"),
             "parentPIDs": integer_values("parentPID", "ppid"),
             "processGroupIDs": integer_values("processGroupID", "processGroup", "pgid"),
@@ -385,13 +387,27 @@ def prevention_fingerprints() -> dict[str, dict[str, str]]:
                     "detail": f"{threat}; moved to {quarantined}; {timestamp}",
                 }
     for journal in THREAT_JOURNALS:
-        if not journal.is_file():
-            continue
-        try:
-            envelopes = json.loads(journal.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        for envelope in envelopes if isinstance(envelopes, list) else []:
+        envelopes = []
+        if journal.is_file():
+            try:
+                snapshot = json.loads(journal.read_text(encoding="utf-8"))
+                if isinstance(snapshot, list):
+                    envelopes.extend(snapshot)
+            except (OSError, ValueError):
+                pass
+        # Recent process-response receipts can still be in the append journal.
+        # Only remediation receipts are retained there independently of threat ACKs.
+        pending = Path(str(journal) + ".journal")
+        if pending.is_file():
+            with pending.open("rb") as stream:
+                for line in stream:
+                    try:
+                        item = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(item, dict) and item.get("kind") == "remediation":
+                        envelopes.append(item)
+        for envelope in envelopes:
             if not isinstance(envelope, dict) or not isinstance(envelope.get("payload"), str):
                 continue
             try:
@@ -403,11 +419,20 @@ def prevention_fingerprints() -> dict[str, dict[str, str]]:
             if kind == "remediation":
                 for index, action in enumerate(payload.get("actions", [])):
                     if isinstance(action, dict) and action.get("success") is True:
-                        found[f"remediation:{identifier}:{index}"] = {
+                        record = {
                             "kind": str(action.get("type", "remediation")),
                             "target": str(action.get("target") or payload.get("threatPath") or ""),
                             "detail": str(action.get("detail") or payload.get("threatName") or ""),
                         }
+                        writer = payload.get("writer")
+                        if isinstance(writer, dict) and action.get("type") == "killProcess":
+                            if (writer.get("response") != "kill-signal-sent"
+                                    or not writer.get("eventID") or not isinstance(writer.get("pid"), int)
+                                    or writer["pid"] <= 1):
+                                continue
+                            record["behaviorEventID"] = writer["eventID"]
+                            record["actorPID"] = str(writer["pid"])
+                        found[f"remediation:{identifier}:{index}"] = record
             elif kind in {"endpointEvent", "threat"} and str(payload.get("decision", "")).lower() == "deny":
                 found[f"auth-deny:{identifier}"] = {
                     "kind": "AUTH deny",
@@ -428,6 +453,11 @@ def matching_prevention(
                 "detail": "denial retained in the matched durable incident"}
     for identifier in sorted(set(after) - set(before)):
         record = after[identifier]
+        if "behaviorEventID" in record:
+            if (record["behaviorEventID"] in incident.get("signalIDs", [])
+                    and int(record["actorPID"]) in incident.get("processIDs", [])):
+                return record
+            continue
         target = record.get("target", "")
         canonical = os.path.realpath(target) if target else ""
         if canonical in paths:

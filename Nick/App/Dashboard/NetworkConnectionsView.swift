@@ -237,9 +237,9 @@ private struct NetworkActivityView: View {
             return "No recorded network decision matches your search."
         }
         if filter == .blocked {
-            return "Nick has not interrupted any network connection. Review-only observations appear under Observed."
+            return "No blocked connections are recorded. Current findings appear under Observed."
         }
-        return "Nick will show verified blocks and debounced review-only observations here."
+        return "When Nick observes a suspicious connection, it appears here for review."
     }
 }
 

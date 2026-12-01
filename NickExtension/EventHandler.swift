@@ -123,7 +123,8 @@ final class ESEventHandler {
         // --- Extract process info synchronously (pointer only valid here) ---
         let process     = msg.process.pointee
         let processPath = esString(process.executable.pointee.path)
-        let pid         = audit_token_to_pid(process.audit_token)
+        let actorAuditToken = process.audit_token
+        let pid         = audit_token_to_pid(actorAuditToken)
         let parentPid   = audit_token_to_pid(process.parent_audit_token)
         let responsiblePid = audit_token_to_pid(process.responsible_audit_token)
         if msg.event_type == ES_EVENT_TYPE_AUTH_EXEC || msg.event_type == ES_EVENT_TYPE_NOTIFY_EXEC {
@@ -234,9 +235,7 @@ final class ESEventHandler {
                             ]
                         )
                     )
-                    if let data = try? self?.encoder.encode(event) {
-                        self?.xpcServer?.sendThreatToApp(data)
-                    }
+                    self?.reportThreat(event, actorInstance: processIdentity)
                 }
             }
 
@@ -307,12 +306,17 @@ final class ESEventHandler {
             let hashBeforeLaunch = cached == nil
                 && !explicitlyAllowed
                 && !trustedSigner
-                && !ExecutionTrustPolicy.isSealedSystemPath(targetPath)
                 && targetIdentity.size <= Self.preLaunchHashLimit
                 && fileScanner?.hasSignatures == true
 
             // Observation work runs after the AUTH response with value types only.
             let targetIsPlatformBinary = target.is_platform_binary
+            let executableInstance = ProcessInstanceIdentity(
+                pid: audit_token_to_pid(target.audit_token),
+                startSeconds: msg.version >= 3 ? UInt64(target.start_time.tv_sec) : 0,
+                startMicroseconds: msg.version >= 3 ? UInt64(target.start_time.tv_usec) : 0,
+                pidVersion: Int32(audit_token_to_pidversion(target.audit_token))
+            )
             let targetCodeIdentity = ProcessTree.ProcessCodeIdentity(teamID: targetTeamID, signingID: targetSigningID,
                 codesigningFlags: target.codesigning_flags, isPlatformBinary: target.is_platform_binary)
             var targetHash = target.cdhash
@@ -334,7 +338,8 @@ final class ESEventHandler {
                         signingID: targetSigningID,
                         arguments: execArguments,
                         responsiblePID: responsiblePID > 0 ? responsiblePID : nil,
-                        processIdentity: processIdentity
+                        processIdentity: processIdentity,
+                        executableInstance: executableInstance
                     )
                 }
             }
@@ -554,9 +559,9 @@ final class ESEventHandler {
                     )
                 )
                 if blockCredential {
-                    dispatchQueue.async { [weak self] in self?.reportThreat(event) }
+                    dispatchQueue.async { [weak self] in self?.reportThreat(event, actorInstance: processIdentity) }
                 } else {
-                    pushEvent(event)
+                    pushEvent(event, actorInstance: processIdentity)
                 }
             }
 
@@ -752,7 +757,7 @@ final class ESEventHandler {
                                   metadata: ["rule": "keychain_store_transfer", "ruleTier": "protected",
                                              "detectionKind": "credential-access", "credentialStore": "keychain"])
                 )
-                dispatchQueue.async { [weak self] in self?.reportThreat(event) }
+                dispatchQueue.async { [weak self] in self?.reportThreat(event, actorInstance: processIdentity) }
             } else if !shouldBlock, CredentialAccessPolicy.sensitiveStore(at: srcPath) == .keychain {
                 dispatchQueue.async { [weak self] in
                     self?.reportKeychainTransfer(
@@ -868,7 +873,7 @@ final class ESEventHandler {
                                     threatFamily: result.threatFamily ?? "EmailThreat"
                                 )
                             )
-                            self.reportThreat(threat)
+                            self.reportThreat(threat, actorInstance: processIdentity)
                         }
                     }
                 }
@@ -912,6 +917,7 @@ final class ESEventHandler {
                         processPath: processPath,
                         filePath: filePath,
                         processIdentity: processIdentity,
+                        actorAuditToken: actorAuditToken,
                         responsiblePID: responsiblePid
                     )
                 }
@@ -968,6 +974,7 @@ final class ESEventHandler {
                     parentPid: parentPid,
                     filePath: filePath,
                     processIdentity: processIdentity,
+                    actorAuditToken: actorAuditToken,
                     terminateProcess: emailEvent == nil
                 )
             }
@@ -1055,7 +1062,7 @@ final class ESEventHandler {
                                   metadata: ["rule": "mass_file_rename", "ruleTier": "protected",
                                              "detectionKind": "ransomware-behavior"])
                 )
-                dispatchQueue.async { [weak self] in self?.reportThreat(event) }
+                dispatchQueue.async { [weak self] in self?.reportThreat(event, actorInstance: processIdentity) }
             }
             if !renameBlocked, !blocksRansomwareRename,
                CredentialAccessPolicy.sensitiveStore(at: srcPath) == .keychain {
@@ -1213,6 +1220,7 @@ final class ESEventHandler {
                         processPath: processPath,
                         filePath: notifyDestPath,
                         processIdentity: processIdentity,
+                        actorAuditToken: actorAuditToken,
                         responsiblePID: responsiblePid,
                         actorIsPlatformBinary: renameActorIsPlatform,
                         teamID: renameTeamID,
@@ -1250,6 +1258,7 @@ final class ESEventHandler {
                         parentPid: parentPid,
                         filePath: notifyDestPath,
                         processIdentity: processIdentity,
+                        actorAuditToken: actorAuditToken,
                         terminateProcess: true
                     )
                 }
@@ -1326,6 +1335,7 @@ final class ESEventHandler {
                         processPath: processPath,
                         filePath: filePath,
                         processIdentity: processIdentity,
+                        actorAuditToken: actorAuditToken,
                         responsiblePID: responsiblePid
                     )
                 }
@@ -1820,8 +1830,11 @@ final class ESEventHandler {
         ))
     }
 
-    private let ransomwareReportLock = NSLock()
-    private var lastRansomwareReport: [String: (date: Date, blocked: Bool, count: Int)] = [:]
+    // Accessed only on the serial event handler queue.
+    private var lastRansomwareReport: [String: (
+        date: Date, writer: ProcessInstanceIdentity?,
+        response: RansomwareTerminationPolicy.WriterResponse, count: Int
+    )] = [:]
 
     // MARK: - Exec helpers
 
@@ -2025,7 +2038,8 @@ final class ESEventHandler {
         signingID: String?,
         arguments: [String],
         responsiblePID: Int32?,
-        processIdentity: ProcessInstanceIdentity
+        processIdentity: ProcessInstanceIdentity,
+        executableInstance: ProcessInstanceIdentity
     ) {
         var verdict = verdict
         // Skip the content scan only for identity-signed code outside
@@ -2234,7 +2248,7 @@ final class ESEventHandler {
                     return metadata
                 }() : nil)
             )
-        ))
+        ), actorInstance: blocked ? nil : executableInstance)
         if interactivePipelineFinding == nil,
            interactivePipelinePolicy.shouldRetry(pipelineObservation) {
             scheduleInteractivePipelineRetries(
@@ -2505,7 +2519,7 @@ final class ESEventHandler {
                 signingID: actorIdentity.signingID,
                 metadata: metadata
             )
-        ))
+        ), actorInstance: processIdentity)
     }
 
     private func verifyPotentialKeychainTransferOnClose(
@@ -2613,7 +2627,7 @@ final class ESEventHandler {
                 threatFamily: "credential-access",
                 metadata: metadata
             )
-        ))
+        ), actorInstance: processIdentity)
     }
 
     private func credentialChainKey(
@@ -2770,8 +2784,8 @@ final class ESEventHandler {
         return downloads || execution
     }
 
-    /// Emits detector-confirmed evidence and performs automatic remediation
-    /// only for an exact curated signature. Must run on `dispatchQueue`.
+    /// Reports scanner evidence and applies the current file-remediation policy.
+    /// Must run on `dispatchQueue`.
     private func reportDetectedThreat(
         _ result: FileScanner.ScanResult,
         processPath: String,
@@ -2779,6 +2793,7 @@ final class ESEventHandler {
         parentPid: Int32,
         filePath: String,
         processIdentity: ProcessInstanceIdentity?,
+        actorAuditToken: audit_token_t,
         terminateProcess: Bool
     ) {
         let metadata: [String: String]? = result.isTestIndicator
@@ -2804,11 +2819,11 @@ final class ESEventHandler {
                 metadata: metadata
             )
         )
-        reportThreat(threat)
+        reportThreat(threat, actorInstance: processIdentity)
         processTree?.markAsThreat(pid: pid)
 
-        // Heuristic/YARA matches are user-review findings. Automated
-        // kill/quarantine is reserved for exact curated hash evidence.
+        // Exact curated hashes and signed high-confidence rules enabled by Strict Mode
+        // are eligible for file remediation. Other pattern findings remain reviewable.
         guard fileScanner?.allowsAutomaticRemediation(of: result) == true,
               let engine = remediationEngine else { return }
         let report = engine.remediate(
@@ -2818,6 +2833,7 @@ final class ESEventHandler {
             processPath: processPath,
             pid: pid,
             processIdentity: processIdentity,
+            actorAuditToken: actorAuditToken,
             terminateProcess: terminateProcess
         )
         if let data = try? JSONEncoder().encode(report) {
@@ -2834,6 +2850,7 @@ final class ESEventHandler {
         processPath: String,
         filePath: String,
         processIdentity: ProcessInstanceIdentity?,
+        actorAuditToken: audit_token_t,
         responsiblePID: Int32? = nil,
         actorIsPlatformBinary: Bool = false,
         teamID: String? = nil,
@@ -2860,22 +2877,17 @@ final class ESEventHandler {
             developerIDValidated: developerIDValidated,
             isApprovedDevelopmentBuild: developmentBuild
         )
-        let shouldReport = ransomwareReportLock.withLock { () -> Bool in
-            let now = Date()
-            let key = burstKey ?? "pid:\(pid)"
-            let count = alert.renameBurst?.fileCount ?? 1
-            if let previous = lastRansomwareReport[key],
-               now.timeIntervalSince(previous.date) < 60,
-               previous.blocked || (!shouldTerminate && count < previous.count + 10) {
-                return false
-            }
-            lastRansomwareReport[key] = (now, shouldTerminate, count)
-            if lastRansomwareReport.count > 256 {
-                lastRansomwareReport = lastRansomwareReport.filter { now.timeIntervalSince($0.value.date) < 60 }
-            }
-            return true
+        let permitsContainment = shouldTerminate && fileScanner?.allowsAnyBlocking == true
+        let now = Date()
+        let key = burstKey ?? "pid:\(pid)"
+        let count = alert.renameBurst?.fileCount ?? 1
+        if let previous = lastRansomwareReport[key], now.timeIntervalSince(previous.date) < 60 {
+            let sameWriter = previous.writer == processIdentity
+            if sameWriter && previous.response == .signalSent { return }
+            // Allow escalation and containment of a new writer in the same burst.
+            if count < previous.count + 10,
+               !permitsContainment || (sameWriter && previous.response != .observed) { return }
         }
-        guard shouldReport else { return }
 
         Self.logger.warning(
             "Ransomware signal pid=\(pid) confidence=\(alert.confidence, format: .fixed(precision: 2)) terminate=\(shouldTerminate)"
@@ -2887,7 +2899,6 @@ final class ESEventHandler {
             "signalSeverity": alert.confidence >= 0.8 ? "critical" : "high",
             "detectionKind": "ransomware-behavior",
             "actorValidation": actorIsPlatformBinary ? "apple-platform" : (developerIDValidated ? "developer-id" : "unvalidated"),
-            "response": shouldTerminate ? "terminated" : "alert-only",
             "renameDestination": filePath,
             "indicators": alert.indicators.joined(separator: "; ")
         ]
@@ -2906,6 +2917,7 @@ final class ESEventHandler {
             ransomwareMetadata["renameDirectoryCount"] = String(burst.directoryCount)
             ransomwareMetadata["renameWindowSeconds"] = String(burst.windowSeconds)
         }
+        ransomwareMetadata["response"] = permitsContainment ? "termination-requested" : "alert-only"
         let ransomwareEvent = ESEvent(
             eventType: .notifyWrite,
             processPath: processPath,
@@ -2924,19 +2936,19 @@ final class ESEventHandler {
                 metadata: ransomwareMetadata
             )
         )
-        reportThreat(ransomwareEvent)
-        guard shouldTerminate, let engine = remediationEngine else { return }
-        // A deleted canary cannot be hashed; the writer is still stopped.
-        let hash = fileScanner?.scan(filePath: filePath).hash ?? ""
-        let report = engine.remediate(
-            threatPath: filePath,
-            hash: hash,
-            threatName: "Ransomware (\(alert.indicators.first ?? "unknown"))",
-            processPath: processPath,
-            pid: pid,
-            processIdentity: processIdentity
+        let outcome = RemediationReport.respondToBehavior(
+            ransomwareEvent, expectedWriter: processIdentity, requested: permitsContainment,
+            recordDetection: { self.reportThreat($0, actorInstance: processIdentity) },
+            blockingEnabled: { self.fileScanner?.allowsAnyBlocking == true },
+            signalWriter: { pid, identity in
+                RansomwareTerminationPolicy.containWriter(pid: pid, expected: identity, auditToken: actorAuditToken)
+            }
         )
-        if let data = try? JSONEncoder().encode(report) {
+        lastRansomwareReport[key] = (now, processIdentity, outcome.response, count)
+        if lastRansomwareReport.count > 256 {
+            lastRansomwareReport = lastRansomwareReport.filter { now.timeIntervalSince($0.value.date) < 60 }
+        }
+        if let report = outcome.report, let data = try? encoder.encode(report) {
             xpcServer?.sendRemediationToApp(data)
         }
     }
@@ -2974,8 +2986,10 @@ final class ESEventHandler {
 
     /// Encodes and pushes an `ESEvent` to the container app via XPC.
     /// Called from the ES callback queue; encoding is fast (small struct).
-    private func pushEvent(_ event: ESEvent) {
+    private func pushEvent(_ observedEvent: ESEvent, actorInstance: ProcessInstanceIdentity? = nil) {
         dispatchQueue.async { [weak self] in
+            var event = observedEvent
+            event.actorInstance = actorInstance
             guard let self, let data = try? self.encoder.encode(event) else { return }
             self.xpcServer?.sendEventToApp(data)
         }
@@ -2985,7 +2999,9 @@ final class ESEventHandler {
     /// channel. Sending the same event through `reportEvent` first allowed a
     /// notification to race ahead of durable incident persistence and also
     /// made one detection appear twice in the app.
-    private func reportThreat(_ event: ESEvent) {
+    private func reportThreat(_ observedEvent: ESEvent, actorInstance: ProcessInstanceIdentity? = nil) {
+        var event = observedEvent
+        event.actorInstance = actorInstance
         guard let data = try? encoder.encode(event) else { return }
         xpcServer?.sendThreatToApp(data)
     }

@@ -2,6 +2,7 @@
 // Copyright © 2026 Ehsan Azish — github.com/EhsanAzish80
 // Licensed under AGPL-3.0. See LICENSE for details.
 
+import Darwin
 import Foundation
 
 /// Decides when an executable's code signature is strong enough to skip a
@@ -38,17 +39,58 @@ enum ExecutionTrustPolicy {
         return isPlatformBinary || flags & csPlatformBinary != 0
     }
 
-    /// Paths on the sealed system volume. They cannot be modified without
-    /// disabling SIP, so they never need a real-time content scan.
+    /// Read-only subtrees suitable for kernel read-target prefix mutes. Broader
+    /// parents such as /System/Library and /usr/libexec contain writable firmlinks.
+    static let sealedReadTargetPrefixes = [
+        "/System/Applications/", "/System/Library/Frameworks/",
+        "/System/Library/PrivateFrameworks/", "/System/Library/CoreServices/Finder.app/",
+        "/usr/bin/", "/usr/sbin/", "/usr/lib/", "/bin/", "/sbin/",
+    ]
+
+    /// Evaluated once at ES client startup. An unsealed system or a subtree
+    /// on another device keeps the default event subscriptions.
+    static func mountedSealedReadPrefixes() -> [String] {
+        var attributes = attrlist()
+        attributes.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+        attributes.volattr = ATTR_VOL_INFO | UInt32(ATTR_VOL_CAPABILITIES)
+        struct VolumeAttributes {
+            var length: UInt32 = 0
+            var volume = vol_capabilities_attr_t()
+        }
+        var result = VolumeAttributes()
+        var root = stat()
+        let size = MemoryLayout<VolumeAttributes>.size
+        let sealed = UInt32(VOL_CAP_FMT_SEALED)
+        guard stat("/", &root) == 0,
+              getattrlist("/", &attributes, &result, size, 0) == 0,
+              result.length == size,
+              result.volume.valid.0 & result.volume.capabilities.0 & sealed != 0 else { return [] }
+        // A firmlink can map a descendant of an otherwise sealed directory
+        // onto Data. Prefix mutes cannot express exceptions below that point.
+        guard let firmlinks = try? String(contentsOfFile: "/usr/share/firmlinks", encoding: .utf8) else { return [] }
+        let sources = firmlinks.split(separator: "\n").compactMap { $0.split(separator: "\t").first }
+        return sealedReadTargetPrefixes.filter { prefix in
+            var directory = stat()
+            return stat(prefix, &directory) == 0 && directory.st_dev == root.st_dev
+                && !sources.contains { $0.hasPrefix(prefix) }
+        }
+    }
+
+    /// A candidate for a cheaper signature check, never proof of signing identity.
     static func isSealedSystemPath(_ path: String) -> Bool {
-        let prefixes = ["/System/", "/usr/bin/", "/usr/sbin/", "/usr/lib/", "/usr/libexec/", "/bin/", "/sbin/"]
-        return prefixes.contains { path.hasPrefix($0) }
+        guard !path.contains("/../"), !path.hasSuffix("/..") else { return false }
+        if path.hasPrefix("/usr/libexec/") {
+            let name = path.dropFirst("/usr/libexec/".count)
+            return !name.isEmpty && !name.contains("/")
+        }
+        return sealedReadTargetPrefixes.contains { path.hasPrefix($0) }
     }
 
     /// Locations malware uses for staging and persistence. Code executed from
     /// here is scanned even when it carries a Developer ID signature, because
     /// signed-then-revoked droppers routinely run from these paths.
     static func isHighRiskLocation(_ path: String) -> Bool {
+        if path.hasPrefix("/System/Volumes/") { return true }
         if isSealedSystemPath(path) { return false }
 
         let prefixes = [
@@ -75,8 +117,7 @@ enum ExecutionTrustPolicy {
 
     /// Whether AUTH_EXEC should content-scan the image (after responding).
     static func shouldScanOnExec(path: String, hasTrustedSigner: Bool) -> Bool {
-        if isSealedSystemPath(path) { return false }
-        return !hasTrustedSigner || isHighRiskLocation(path)
+        !hasTrustedSigner || isHighRiskLocation(path)
     }
 
     /// Select only the interpreter's script operand, never data arguments after

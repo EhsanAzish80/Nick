@@ -436,6 +436,7 @@ struct RuntimeExportPreview: View {
     let comparison: RuntimeComparison
     @State private var sanitized = true
     @State private var errorMessage: String?
+    @State private var saveTask: Task<Void, Never>?
 
     private var preview: String {
         let value = sanitized ? RuntimeComparisonSanitizer.sanitize(comparison) : comparison
@@ -446,6 +447,7 @@ struct RuntimeExportPreview: View {
         VStack(alignment: .leading, spacing: NickSpacing.lg) {
             Text("Export Support Bundle").font(.title2.bold())
             Toggle("Sanitize device-specific values", isOn: $sanitized)
+                .disabled(saveTask != nil)
             Text("The ZIP will contain exactly these two files:").foregroundStyle(.secondary)
             Label("Runtime Comparison.md", systemImage: "doc.text")
             Label("Runtime Comparison.json", systemImage: "curlybraces")
@@ -454,12 +456,14 @@ struct RuntimeExportPreview: View {
             HStack {
                 if let errorMessage { Text(errorMessage).foregroundStyle(.red).font(.caption) }
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button("Cancel", role: .cancel) { saveTask?.cancel(); dismiss() }
                 Button("Save ZIP…") { save() }.buttonStyle(.borderedProminent)
+                    .disabled(saveTask != nil)
             }
         }
         .padding(NickSpacing.xxl)
         .frame(width: 720, height: 620)
+        .onDisappear { saveTask?.cancel() }
     }
 
     private func save() {
@@ -467,10 +471,13 @@ struct RuntimeExportPreview: View {
         panel.allowedContentTypes = [.zip]
         panel.nameFieldStringValue = "Nick Runtime Comparison.zip"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let files = try RuntimeSupportBundleBuilder.files(for: comparison, sanitized: sanitized)
-            try RuntimeSupportBundleBuilder.writeZIP(files, to: url)
-            dismiss()
-        } catch { errorMessage = error.localizedDescription }
+        saveTask = Task {
+            defer { saveTask = nil }
+            do {
+                let files = try RuntimeSupportBundleBuilder.files(for: comparison, sanitized: sanitized)
+                try await RuntimeSupportBundleBuilder.writeZIP(files, to: url)
+                dismiss()
+            } catch { errorMessage = error.localizedDescription }
+        }
     }
 }

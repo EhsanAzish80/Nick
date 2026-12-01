@@ -286,16 +286,9 @@ struct AlertDetailView: View {
 
     private var footer: some View {
         HStack(spacing: NickSpacing.md) {
-            // Kill Process — only shown when the process is still alive.
-            if let pid = alert.contributingSignals.first?.processInfo?.pid,
-               ProcessScanner.isRunning(pid: pid) {
-                Button {
-                    kill(pid, SIGTERM)
-                } label: {
-                    Label("Kill Process", systemImage: "xmark.circle")
-                        .font(.nickButton)
-                }
-                .buttonStyle(.nickDestructive)
+            if let target = alert.manualProcessTarget {
+                ProcessTerminationButton(target: target, escalate: false)
+                    .id(target.instance)
             }
 
             // Show in Finder — resolves script_path first, then process path.

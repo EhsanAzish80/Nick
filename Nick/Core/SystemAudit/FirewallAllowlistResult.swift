@@ -50,6 +50,14 @@ struct FirewallAllowlistEntry: Sendable, Identifiable, Equatable {
 
 /// Aggregated result of checking every entry in the firewall allowlist.
 struct FirewallAllowlistResult: Sendable {
+    let isAvailable: Bool
+    static let unavailable = FirewallAllowlistResult(entries: [], isAvailable: false)
+
+    init(entries: [FirewallAllowlistEntry], isAvailable: Bool = true) {
+        self.entries = entries
+        self.isAvailable = isAvailable
+    }
+
 
     /// All parsed entries in path-sorted order.
     let entries: [FirewallAllowlistEntry]

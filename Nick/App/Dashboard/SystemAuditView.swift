@@ -777,7 +777,11 @@ private struct FirewallAuditRow: View {
 
     @ViewBuilder
     private func allowlistSection(_ allowlist: FirewallAllowlistResult) -> some View {
-        if allowlist.flagged.isEmpty {
+        if !allowlist.isAvailable {
+            Text("Nick could not read the firewall’s allowed apps.")
+                .font(.nickBodySmall)
+                .foregroundStyle(Color.textSecondary)
+        } else if allowlist.flagged.isEmpty {
             HStack(spacing: NickSpacing.sm) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 11, weight: .medium))

@@ -4,14 +4,10 @@
 
 import Foundation
 
-// Entry point for the NickHelper privileged tool.
-// Registered via SMAppService; launched on demand by the main app over XPC.
-//
-// Security model: `HelperDaemon` validates every connection (team ID + rate limit)
-// before handing it to `HelperProtocolImplementation`. See HelperDaemon.swift.
-
+// Standalone helper target. The distributed app does not install this service.
 let daemon = HelperDaemon()
 let listener = NSXPCListener(machServiceName: NickHelperMachServiceName)
+listener.setConnectionCodeSigningRequirement(HelperDaemon.clientRequirement)
 listener.delegate = daemon
 listener.resume()
 

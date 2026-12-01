@@ -21,7 +21,7 @@ enum ESCallbackPath {
 }
 
 
-struct ProcessInstanceIdentity: Equatable, Hashable, Sendable {
+struct ProcessInstanceIdentity: Codable, Equatable, Hashable, Sendable {
     let pid: Int32
     let startSeconds: UInt64
     let startMicroseconds: UInt64
@@ -64,6 +64,51 @@ struct ProcessInstanceIdentity: Equatable, Hashable, Sendable {
 }
 
 enum RansomwareTerminationPolicy {
+    enum WriterResponse: Equatable {
+        case observed
+        case signalSent
+        case unverifiedIdentity
+        case signalFailed(Int32)
+
+        var code: String {
+            switch self {
+            case .observed: "alert-only"
+            case .signalSent: "kill-signal-sent"
+            case .unverifiedIdentity: "termination-refused"
+            case .signalFailed: "termination-failed"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .observed: "Recorded the behavior."
+            case .signalSent: "Sent SIGKILL to the verified process."
+            case .unverifiedIdentity: "Could not verify the original process. No signal was sent."
+            case .signalFailed(let error): "The termination request failed (errno \(error))."
+            }
+        }
+    }
+
+    /// Behavioral evidence authorizes a response to the writer only. No file
+    /// path is accepted here, including a shared interpreter or touched document.
+    static func containWriter(
+        pid: Int32, expected: ProcessInstanceIdentity?, auditToken: audit_token_t,
+        sendKill: (audit_token_t) -> Int32 = { token in
+            var token = token
+            return proc_signal_with_audittoken(&token, SIGKILL)
+        }
+    ) -> WriterResponse {
+        guard pid > 1, pid != getpid(), let expected, expected.pid == pid,
+              auditToken.val.5 == UInt32(pid), expected.pidVersion != 0,
+              auditToken.val.7 == UInt32(bitPattern: expected.pidVersion)
+        else { return .unverifiedIdentity }
+        // The kernel checks pidversion at signal delivery, including after an
+        // exec or PID reuse while the original ES event was waiting in a queue.
+        let error = sendKill(auditToken)
+        if error == ESRCH { return .unverifiedIdentity }
+        return error == 0 ? .signalSent : .signalFailed(error)
+    }
+
     /// Developer-ID validation is performed off the ES authorization path.
     /// A copied Team ID or self-signed certificate never reaches this exemption.
     static func shouldTerminate(
