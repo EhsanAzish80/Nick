@@ -42,6 +42,8 @@ final class QuarantineManager {
     private let volumeInfo: (String) -> QuarantineVolumeInfo?
     private let moveItem: (String, String) throws -> Void
     private let afterMove: (String) throws -> Void
+    private let beforeRestoreCommit: () throws -> Void
+    private let restoreLock = NSLock()
 
     // MARK: - Init
 
@@ -56,7 +58,8 @@ final class QuarantineManager {
         afterMove: @escaping (String) throws -> Void = { _ in
             // Production quarantine needs no post-move hook; tests inject one
             // to exercise failures after the filesystem move succeeds.
-        }
+        },
+        beforeRestoreCommit: @escaping () throws -> Void = {}
     ) {
         vaultPath = (supportDir as NSString).appendingPathComponent("Quarantine")
         let dbPath = (supportDir as NSString).appendingPathComponent("quarantine.db")
@@ -65,6 +68,7 @@ final class QuarantineManager {
         self.volumeInfo = volumeInfo
         self.moveItem = moveItem
         self.afterMove = afterMove
+        self.beforeRestoreCommit = beforeRestoreCommit
 
         // Ensure vault directory exists (root-owned, 0700)
         try? FileManager.default.createDirectory(
@@ -352,6 +356,8 @@ final class QuarantineManager {
     ///
     /// - Returns: `true` on success.
     func restore(id: UUID) -> Bool {
+        restoreLock.lock()
+        defer { restoreLock.unlock() }
         guard let record = database.get(id: id) else { return false }
         let fm = FileManager.default
         let vaultRoot = URL(fileURLWithPath: vaultPath).standardizedFileURL.path + "/"
@@ -379,10 +385,10 @@ final class QuarantineManager {
 
         let sourceFD = openat(vaultFD, sourceName, O_RDONLY | O_NOFOLLOW)
         guard sourceFD >= 0 else { return false }
+        defer { close(sourceFD) }
         var sourceStat = stat()
         let sourceIsRegular = fstat(sourceFD, &sourceStat) == 0
             && sourceStat.st_mode & S_IFMT == S_IFREG
-        close(sourceFD)
         let ownerID = record.originalOwnerID ?? sourceStat.st_uid
         let groupID = record.originalGroupID ?? sourceStat.st_gid
         guard sourceIsRegular,
@@ -408,75 +414,52 @@ final class QuarantineManager {
             return false
         }
 
-        var movedToDestination = false
+        // Prepare the opened vault inode, then publish it with one exclusive
+        // rename. Every fallible metadata operation happens while the name is
+        // still inside the private vault, so rollback never touches a user path.
         do {
-            guard renameat(vaultFD, sourceName, destinationParentFD, destinationName) == 0 else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-            movedToDestination = true
-
-            // A move preserves ownership, including for legacy records. New
-            // records additionally persist the original IDs so restoration is
-            // explicit. Legacy records use the vault file's retained owner/group
-            // and a conservative non-executable 0600 mode.
-            let restoredFD = openat(
-                destinationParentFD,
-                destinationName,
-                O_RDONLY | O_NOFOLLOW
-            )
-            guard restoredFD >= 0 else { throw CocoaError(.fileReadNoPermission) }
-            defer { close(restoredFD) }
-            guard fchown(restoredFD, ownerID, groupID) == 0 else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-            // Never restore setuid or setgid. Sticky and ordinary permission
-            // bits are retained; legacy records use a non-executable fallback.
-            let restoredMode = mode_t(
-                QuarantineRestorePolicy.restoredPermissions(record.originalPermissions)
-            )
-            guard fchmod(restoredFD, restoredMode) == 0 else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-
-            // Restored threats remain marked as downloaded/untrusted so
-            // Gatekeeper and supporting apps can warn before opening them.
             let quarantineValue = "0081;\(Int(Date().timeIntervalSince1970));Nick;"
             let xattrResult = quarantineValue.withCString { value in
-                fsetxattr(
-                    restoredFD,
-                    "com.apple.quarantine",
-                    value,
-                    strlen(value),
-                    0,
-                    0
-                )
+                fsetxattr(sourceFD, "com.apple.quarantine", value, strlen(value), 0, 0)
             }
             guard xattrResult == 0 else { throw CocoaError(.fileWriteUnknown) }
 
-            let metaPath = metadataPath(for: record)
-            try? fm.removeItem(atPath: metaPath)
+            if sourceStat.st_uid != ownerID || sourceStat.st_gid != groupID {
+                guard fchown(sourceFD, ownerID, groupID) == 0 else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+            }
+            let mode = mode_t(QuarantineRestorePolicy.restoredPermissions(record.originalPermissions))
+            guard fchmod(sourceFD, mode) == 0 else { throw CocoaError(.fileWriteUnknown) }
 
-            database.delete(id: id)
-            Self.logger.info("Restored '\(record.originalPath)'")
-            return true
+            try beforeRestoreCommit()
+            guard renameatx_np(vaultFD, sourceName, destinationParentFD, destinationName, UInt32(RENAME_EXCL)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
         } catch {
-            if movedToDestination {
-                _ = renameat(destinationParentFD, destinationName, vaultFD, sourceName)
-                let restoredVaultFD = openat(vaultFD, sourceName, O_RDONLY | O_NOFOLLOW)
-                if restoredVaultFD >= 0 {
-                    _ = fchmod(restoredVaultFD, 0o000)
-                    close(restoredVaultFD)
+            if fchmod(sourceFD, 0) != 0 {
+                Self.logger.fault("Could not relock the vault inode after a failed restore")
+            }
+            if sourceStat.st_uid != ownerID || sourceStat.st_gid != groupID {
+                if fchown(sourceFD, sourceStat.st_uid, sourceStat.st_gid) != 0 {
+                    Self.logger.fault("Could not restore the vault inode ownership")
                 }
             }
             Self.logger.error("Restore failed: \(error.localizedDescription)")
             return false
         }
+
+        removeRecordMetadata(record)
+        Self.logger.info("Restored '\(record.originalPath)'")
+        return true
     }
 
     /// Permanently deletes a quarantined file from the vault.
     ///
     /// - Returns: `true` on success.
     func deletePermanently(id: UUID) -> Bool {
+        restoreLock.lock()
+        defer { restoreLock.unlock() }
         guard let record = database.get(id: id) else { return false }
         let fm = FileManager.default
 
