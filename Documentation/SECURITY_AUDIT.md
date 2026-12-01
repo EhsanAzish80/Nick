@@ -763,3 +763,12 @@ extension. The logging pipeline emits only alert metadata — no sensitive data,
 no file contents, no credentials.
 
 — Ehsan Azish, May 25, 2026
+
+
+## 2026-12-01 — #168 exact rule-source evidence correction (pending integration)
+
+The shared app/ES YARA engine rechecks only the `macos_stealer_credential_harvest` behavior heuristic after removing exact SHA-256-verified spans of a known benign 4,390-byte rule source from a temporary scan buffer. This narrows the evidence supporting that one heuristic; it does not establish trust in an enclosing archive, path, extension, signer or repository. Every unrelated/signature match from the original scan is retained. A separate payload outside the verified spans remains subject to the unchanged rule.
+
+Inputs over 16 MiB, more than 64 candidate markers/eight verified copies, unknown/modified source, changed file attributes, read failures and unavailable/failed second scans retain the original finding. No archive extraction, decompression, execution, new dependency, entitlement, network access, settings write, persistent exclusion or quarantine restoration is added. CPU/memory work is bounded and uses existing scan admission; libyara recheck time is limited to the original scan's remaining budget.
+
+Local Xcode integration coverage: 16 passed, zero failed/skipped/runtime warnings, including the exact historical source archive, standalone and mixed inert payloads, modified source, unrelated signatures and bounds. CI and installed signed-candidate validation remain pending. This is an issue-scoped review note, not release sign-off or a claim that arbitrary rule/source archives are exempt.
