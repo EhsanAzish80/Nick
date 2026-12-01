@@ -432,7 +432,7 @@ final class FileIntegrityMonitor {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: pendingViolationsPath)),
               let loaded = try? JSONDecoder().decode([IntegrityViolation].self, from: data) else { return }
         lock.withLock {
-            pendingViolations = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, $0) })
+            pendingViolations = IntegrityViolation.indexPending(loaded)
         }
     }
 

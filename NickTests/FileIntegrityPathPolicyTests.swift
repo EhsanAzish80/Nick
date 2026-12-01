@@ -6,6 +6,33 @@ import XCTest
 @testable import Nick
 
 final class FileIntegrityPathPolicyTests: XCTestCase {
+    func testDuplicatePendingEvidenceRetainsBothRowsAndRequiresUnambiguousAcknowledgement() throws {
+        let first = IntegrityViolation(path: "/fixture/a", violationType: .created, expectedHash: nil,
+                                      actualHash: "a", timestamp: .distantPast)
+        let second = IntegrityViolation(id: first.id, path: "/fixture/b", violationType: .modified,
+                                       expectedHash: "b1", actualHash: "b2", timestamp: .distantFuture,
+                                       metadata: ["note": "preserve me"])
+        let unique = IntegrityViolation(path: "/fixture/c", violationType: .deleted, expectedHash: "c",
+                                       actualHash: nil, timestamp: .distantPast)
+        let legacyRows = try JSONDecoder().decode([IntegrityViolation].self,
+            from: JSONEncoder().encode([first, second, unique]))
+        let recovered = IntegrityViolation.indexPending(legacyRows)
+        XCTAssertEqual(recovered.count, 3)
+        XCTAssertNil(recovered[first.id])
+        XCTAssertNil(recovered[unique.id]?.originalDuplicateID)
+        XCTAssertEqual(Set(recovered.values.compactMap(\.originalDuplicateID)), [first.id])
+        let b = try XCTUnwrap(recovered.values.first { $0.path == second.path })
+        XCTAssertEqual(b.expectedHash, "b1")
+        XCTAssertEqual(b.actualHash, "b2")
+        XCTAssertEqual(b.metadata, second.metadata)
+        XCTAssertEqual(b.timestamp, second.timestamp)
+        XCTAssertEqual(Set(recovered.keys), Set(IntegrityViolation.indexPending(legacyRows).keys))
+        let saved = try JSONEncoder().encode(Array(recovered.values))
+        let reloaded = IntegrityViolation.indexPending(try JSONDecoder().decode([IntegrityViolation].self, from: saved))
+        XCTAssertEqual(Set(recovered.keys), Set(reloaded.keys))
+        XCTAssertEqual(reloaded[b.id]?.originalDuplicateID, first.id)
+    }
+
     func testKernelProfileLookupUsesOnlyPreconfiguredCanonicalPaths() {
         let index = KernelExactPathIndex(canonicalPaths: ["/private/etc/zshrc", "/Users/test/.zshrc", "/Users/test/.profile"],
             directoryFlags: [false, false, true], allowedNames: ["zshrc", ".zshrc", ".profile"])
