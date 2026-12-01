@@ -1005,6 +1005,9 @@ struct SettingsView: View {
 
     private var suppressionRulesSection: some View {
         Section {
+            Text("General suppression rules do not override protected detections. Eligible protected findings offer an authenticated, exact-context notification preference in Activity; blocking and audit history remain on.")
+                .font(.nickCaption)
+                .foregroundStyle(Color.textSecondary)
             ForEach(engine.suppressionRuleMigrationNotices, id: \.self) { notice in
                 Label(notice, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 11.5))
@@ -1015,7 +1018,7 @@ struct SettingsView: View {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(rule.type.displayName)
+                                Text(rule.protectedNotificationContext == nil ? rule.type.displayName : "Notifications only")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Color.textTertiary)
                                 Text(rule.value)

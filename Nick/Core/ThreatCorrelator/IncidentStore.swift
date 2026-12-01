@@ -275,6 +275,8 @@ struct SecurityIncident: Identifiable, Codable, Sendable, Equatable {
     var state: IncidentState
     var actions: [IncidentActionRecord]
     var isVisible: Bool
+    /// Tracks notification-only review so expiry/revocation cannot become a permanent review.
+    var notificationPreferenceContext: String?
     var permanentlyDismissed: Bool
     var previouslyDismissedAt: Date?
     var reopenedAfterState: IncidentReopenState?
@@ -598,6 +600,7 @@ final class IncidentStore {
                 outcomes.append(.suppressedByPolicy("expected-activity cooldown"))
                 continue
             }
+            let quietProtectedRepeat = matchesProtectedNotificationPreference(candidate)
             let key = Self.incidentKey(for: candidate)
             let isCaptureInactive = candidate.contributingSignals.allSatisfy {
                 $0.source == .avCapture
@@ -618,18 +621,21 @@ final class IncidentStore {
                         key: key,
                         alert: reopened,
                         evidence: reopened.contributingSignals.map(Evidence.init(signal:)),
-                        state: .new,
+                        state: quietProtectedRepeat ? .reviewed : .new,
                         actions: [action(.detected, actor: .automatic)],
                         previouslyDismissedAt: tombstone.dismissedAt,
                         lastNotifiedAt: nil
                     )
                     incident.isVisible = true
+                    if quietProtectedRepeat { incident.notificationPreferenceContext = SuppressionRule.protectedNotificationFingerprint(for: candidate) }
                     incidents.append(incident)
                     dismissalTombstones.removeAll { $0.incidentKey == tombstone.incidentKey }
                     urgentIncidentIDs.insert(reopened.id)
-                    newlyActionable.append(reopened)
-                    notificationIncidentIDs.insert(reopened.id)
-                    notificationSignalIDs.formUnion(reopened.contributingSignals.map(\.id))
+                    if !quietProtectedRepeat {
+                        newlyActionable.append(reopened)
+                        notificationIncidentIDs.insert(reopened.id)
+                        notificationSignalIDs.formUnion(reopened.contributingSignals.map(\.id))
+                    }
                     outcomes.append(.persisted(0))
                     continue
                 }
@@ -662,7 +668,7 @@ final class IncidentStore {
                     if hasUnconfirmedChanges {
                         outcomes.append(.coalesced(0))
                         forcePersistence = true
-                        if !candidateSignalIDs.isDisjoint(with: pendingNotificationSignalIDs) {
+                        if !quietProtectedRepeat, !candidateSignalIDs.isDisjoint(with: pendingNotificationSignalIDs) {
                             newlyActionable.append(prior.alert)
                             notificationSignalIDs.formUnion(candidateSignalIDs)
                         }
@@ -696,12 +702,19 @@ final class IncidentStore {
                     incidents[index].isVisible = true
                 }
                 outcomes.append(.coalesced(0))
-                if isProtected(candidate) {
+                if isProtected(candidate), quietProtectedRepeat {
+                    // Retain original protected evidence, severity and count in
+                    // Activity. Only the repeat decision/notification is quiet.
+                    incidents[index].state = .reviewed
+                    incidents[index].notificationPreferenceContext = SuppressionRule.protectedNotificationFingerprint(for: candidate)
+                    incidents[index].isVisible = true
+                } else if isProtected(candidate) {
                     let wasHidden = !prior.isVisible
                     // A user review is a durable verdict for an identical
                     // recurrence. Keep the evidence/count, but do not turn the
                     // same finding actionable again unless its severity rises.
                     let reviewedAndUnchanged = prior.state == .reviewed && !escalated
+                        && prior.notificationPreferenceContext == nil
                     let shouldReopen = !reviewedAndUnchanged && (prior.state != .new || wasHidden)
                     let currentTime = now()
                     let outsideNotificationWindow = prior.lastNotifiedAt.map {
@@ -771,14 +784,18 @@ final class IncidentStore {
                 if let remediation = Self.remediationAction(from: candidate, actor: .automatic, at: now()) {
                     incident.actions.append(remediation)
                 }
-                if isProtected(candidate) {
+                if quietProtectedRepeat {
+                    incident.state = .reviewed
+                    incident.notificationPreferenceContext = SuppressionRule.protectedNotificationFingerprint(for: candidate)
+                }
+                if isProtected(candidate), !quietProtectedRepeat {
                     notificationSignalIDs.formUnion(candidate.contributingSignals.map(\.id))
                     notificationIncidentIDs.insert(candidate.id)
                 }
                 incidents.append(incident)
                 urgentIncidentIDs.insert(incident.alert.id)
                 outcomes.append(.persisted(0))
-                if (candidate.severity != .info || Self.requiresVisibleNotification(candidate))
+                if !quietProtectedRepeat, (candidate.severity != .info || Self.requiresVisibleNotification(candidate))
                     && !Self.isSilentReview(candidate) {
                     newlyActionable.append(candidate)
                 }
@@ -815,7 +832,7 @@ final class IncidentStore {
         )
     }
 
-    func performAuthenticatedUserAction(_ kind: IncidentActionKind, alertID: UUID) {
+    func performAuthenticatedUserAction(_ kind: IncidentActionKind, alertID: UUID, notificationPreferenceContext: String? = nil) {
         guard let index = incidents.firstIndex(where: { $0.alert.id == alertID }) else { return }
         if verdictLearningEnabled, [.dismissed, .alwaysAllowed].contains(kind) {
             recordLearning(from: incidents[index], action: kind)
@@ -823,6 +840,7 @@ final class IncidentStore {
         recordAction(kind, actor: .user, at: index)
         switch kind {
         case .reviewed:
+            incidents[index].notificationPreferenceContext = notificationPreferenceContext
             incidents[index].state = .reviewed
         case .hidden:
             incidents[index].state = .reviewed
@@ -1174,6 +1192,41 @@ final class IncidentStore {
         }
     }
 
+    /// Called only after explicit authenticated review. No actor-wide trust or
+    /// legacy path/rule suppression can create this notification-only preference.
+    func protectedNotificationPreference(for alert: ThreatAlert) -> SuppressionRule? {
+        guard let context = SuppressionRule.protectedNotificationFingerprint(for: alert),
+              validatesNotificationActors(alert), let process = alert.contributingSignals.first?.processInfo,
+              case .signed(let team, let signing?) = process.signingStatus else { return nil }
+        var preference = SuppressionRule(type: .signedProcess, value: team + "|" + signing,
+            note: "Quiet matching notifications only; protection and audit history remain on",
+            createdAt: now(), expiresAt: now().addingTimeInterval(7 * 86_400))
+        preference.protectedNotificationContext = context
+        return preference
+    }
+
+    private func validatesNotificationActors(_ alert: ThreatAlert) -> Bool {
+        alert.contributingSignals.allSatisfy { signal in
+            guard let process = signal.processInfo,
+                  case .signed(let team, let signing?) = process.signingStatus else { return false }
+            return identityValidator(process.path, team, signing)
+        }
+    }
+
+    private func matchesProtectedNotificationPreference(_ alert: ThreatAlert) -> Bool {
+        guard let context = SuppressionRule.protectedNotificationFingerprint(for: alert),
+              let process = alert.contributingSignals.first?.processInfo,
+              case .signed(let team, let signing?) = process.signingStatus else { return false }
+        let identity = team + "|" + signing
+        // Do not perform signature work for unmatched events. At a matching
+        // context, revalidate the actual actor rather than its responsible app.
+        return suppressionRules.contains { rule in
+            rule.type == .signedProcess && rule.value == identity && rule.createdAt <= now()
+                && rule.protectedNotificationContext == context
+                && rule.expiresAt.map { $0 > now() && $0 <= rule.createdAt.addingTimeInterval(7 * 86_400) } == true
+        } && validatesNotificationActors(alert)
+    }
+
     private func applyTrustedDowngrade(to alert: ThreatAlert) -> ThreatAlert {
         let signals = alert.contributingSignals
         guard !signals.isEmpty, !isProtected(alert) else { return alert }
@@ -1191,7 +1244,7 @@ final class IncidentStore {
         guard !isProtected(alert) else { return false }
 
         let context = SuppressionRule.contextFingerprint(for: alert)
-        for rule in suppressionRules where rule.isActive {
+        for rule in suppressionRules where rule.isActive && rule.protectedNotificationContext == nil {
             if let learnedContext = rule.behaviorContext, learnedContext != context { continue }
             let needle = rule.value.lowercased()
             guard !needle.isEmpty else { continue }
