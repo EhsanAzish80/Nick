@@ -478,6 +478,47 @@ enum RansomwareNotePolicy {
 /// signature of rename-based ransomware — while ignoring atomic saves,
 /// download completion, and routine format conversions.
 enum RansomwareRenamePolicy {
+    /// Gradle restores the same class name from its transaction stash after a
+    /// failed incremental compile. This classifies extension changes only:
+    /// callers still evaluate canaries and encrypted replacement evidence.
+    static func isGradleClassRollback(source: String, destination: String) -> Bool {
+        guard source.hasPrefix("/"), destination.hasPrefix("/"),
+              ESCallbackPath.normalize(source) == source,
+              ESCallbackPath.normalize(destination) == destination else { return false }
+        let src = source.split(separator: "/").map(String.init)
+        let dst = destination.split(separator: "/").map(String.init)
+        guard src.count >= 7 else { return false }
+        let build = Array(src.dropLast(5))
+        let transaction = Array(src.suffix(5))
+        guard build.last == "build", transaction[0] == "tmp",
+              transaction[2] == "compileTransaction", transaction[3] == "stash-dir",
+              dst.starts(with: build) else { return false }
+        let output = Array(dst.dropFirst(build.count))
+        guard let name = output.last, name.hasSuffix(".class"),
+              (transaction[4] as NSString).deletingPathExtension == name else { return false }
+        let suffix = (transaction[4] as NSString).pathExtension
+        guard suffix.hasPrefix("uniqueId") else { return false }
+        let number = suffix.dropFirst("uniqueId".count)
+        guard !number.isEmpty, number.count <= 10,
+              number.utf8.allSatisfy({ (48...57).contains($0) }) else { return false }
+        func compileTask(sourceSet: String, suffix: String) -> String? {
+            guard !sourceSet.isEmpty, sourceSet.count <= 64,
+                  sourceSet.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0)
+                      || (97...122).contains($0) || $0 == 95 }) else { return nil }
+            return "compile" + sourceSet.prefix(1).uppercased() + sourceSet.dropFirst() + suffix
+        }
+        if output.count >= 6, output[0] == "intermediates", output[1] == "javac",
+           output[3] == transaction[1], output[4] == "classes" {
+            return compileTask(sourceSet: output[2], suffix: "JavaWithJavac") == transaction[1]
+        }
+        if output.count >= 4, output[0] == "classes", output[1] == "java" {
+            let task = output[2] == "main" ? "compileJava"
+                : compileTask(sourceSet: output[2], suffix: "Java")
+            return task == transaction[1]
+        }
+        return false
+    }
+
     /// The extension a rename introduces, or `nil` when the rename is routine.
     static func introducedExtension(source: String, destination: String) -> String? {
         let sourceName = (source as NSString).lastPathComponent
@@ -488,6 +529,8 @@ enum RansomwareRenamePolicy {
         let destinationExtension = (destinationName as NSString).pathExtension.lowercased()
         let destinationStemExtension = ((destinationName as NSString)
             .deletingPathExtension as NSString).pathExtension.lowercased()
+        if destinationExtension == "class", sourceName.contains(".class.uniqueId"),
+           isGradleClassRollback(source: source, destination: destination) { return nil }
         // Finalising a temporary path by removing exactly one suffix is an
         // atomic-save shape even when a helper such as `mv` performs the
         // rename for the writer (`archive.tar.zst.tmp` -> `archive.tar.zst`).
