@@ -97,3 +97,10 @@ Read traces from the unified log without inspecting Nick's UI, filtering subsyst
 The Xcode UI run `Test-Nick-2026.12.01_13-57-01-+0300.xcresult` passed all 13 focused tests with zero failures, skips or runtime warnings. Six new tests cover disabled behavior, expiry/rearming and capacity, the absolute lifetime cap, unrelated-window filtering and observer removal, scalar payload privacy/size, and real inert-host Dock/open/close behavior with deferred focus repair. The private-condition app compile also passed. Evidence is preserved under ignored `build/IssueValidation/139-private-activation-diagnostics/`.
 
 This validates the recorder and common AppKit methods, not the cause or resolution of installed flicker. A combined private candidate and a user-operated reproduction captured without UI inspection are still required. No merge or public release.
+
+
+## Installed 5122 user-operated check (2026-12-01)
+
+Nick.app and both activated/enabled extensions independently report 5122. Without native UI inspection, the user closed/reopened the main window from the menu-bar shield and confirmed “Stays open normally,” then accepted the issue as fixed for this installed check. The trace records two explicit closes followed by reopening the same window; no unexpected hide/close sequence was established. Raw inactive/non-key snapshots in the earlier trace did not prove a visible focus failure, and that interpretation is withdrawn. No additional activation behavior change is justified by this run.
+
+The bounded successful trace and user result are preserved locally in the 5122 archive under `installed-window/successful-recheck.json`. The combined candidate passed 1,150 Xcode tests (zero failures/skips; 11 existing main-thread warnings). This completes the reported menu-bar reopening check; it does not establish that every historical minutes-long UI stall or #51 warning is resolved. No merge/public release.
