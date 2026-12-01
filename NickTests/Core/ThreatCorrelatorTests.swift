@@ -2369,7 +2369,7 @@ final class ProtectedNotificationPreferenceTests: XCTestCase {
 
         s.configure(trustedProcessList: TrustedProcessList(), suppressionRules: [])
         let revoked = await s.ingestValidatingPreferences([alert()])
-        XCTAssertEqual(revoked.newlyActionable.map(\.id), [reviewed.id])
+        XCTAssertEqual(revoked.newlyActionable.map(\.id), [reviewed.alert.id])
         XCTAssertEqual(s.incidents.filter { $0.state == .new }.count, 2)
     }
 
