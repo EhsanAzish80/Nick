@@ -46,7 +46,10 @@ struct SimpleScanView: View {
 
     private var fullResult: SimpleScanResult {
         .fullCheck(
-            filesChecked: scanner.totalFiles,
+            filesChecked: scanner.scannedFiles,
+            partiallyChecked: scanner.partiallyCheckedFiles,
+            unchecked: scanner.skippedFiles,
+            stoppedEarly: scanner.wasCancelled || scanner.timeBudgetExceeded,
             results: scanner.results,
             verdicts: scanner.resultVerdicts,
             ignoredPaths: ignoredPaths
@@ -141,7 +144,7 @@ struct SimpleScanView: View {
                     detail: fullProgressText,
                     onStop: { scanner.cancel() }
                 )
-            } else if scanner.hasCompletedScan {
+            } else if scanner.hasCompletedScan || scanner.wasCancelled {
                 resultCard(fullResult, again: toggleFullCheck)
             }
         }
@@ -323,7 +326,7 @@ struct SimpleScanView: View {
                 scopedPaths: DeepScanner.standardScanRoots
             )
             scanner.start(onlyOnPower: false, ignoredPaths: ignored) { [engine] path in
-                try await engine.scanFile(at: URL(fileURLWithPath: path))
+                try await engine.scanWithCoverage(at: URL(fileURLWithPath: path))
             } onCompletion: { [xpcClient] in
                 guard let operationID else { return }
                 await xpcClient.finishStorageOperation(

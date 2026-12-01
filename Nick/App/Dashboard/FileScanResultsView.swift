@@ -123,10 +123,10 @@ struct FileScanResultsView: View {
 
     private var cleanState: some View {
         VStack(spacing: NickSpacing.md) {
-            Image(systemName: (coverage?.skippedEntries ?? 0) > 0 ? "exclamationmark.triangle" : "checkmark.shield.fill")
+            Image(systemName: coverage?.isIncomplete == true ? "exclamationmark.triangle" : "checkmark.shield.fill")
                 .font(.system(size: 32))
-                .foregroundStyle((coverage?.skippedEntries ?? 0) > 0 ? Color.orange : Color.statusGreen)
-            Text((coverage?.skippedEntries ?? 0) > 0 ? "Folder scan incomplete" : "No threats detected")
+                .foregroundStyle(coverage?.isIncomplete == true ? Color.orange : Color.statusGreen)
+            Text(coverage?.isIncomplete == true ? "Scan incomplete" : "No threats detected")
                 .font(.nickSubtitle)
                 .foregroundStyle(Color.textPrimary)
             Text(url.lastPathComponent)

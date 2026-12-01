@@ -87,8 +87,27 @@ final class BundledHashFileScannerTests: XCTestCase {
             return YARAMatch(ruleName: "fixture", tags: [], filePath: url.path, metadata: [:])
         })
         XCTAssertEqual(matches.checkedFiles, 1)
-        XCTAssertEqual(matches.skippedEntries, 2)
+        XCTAssertEqual(matches.partiallyCheckedFiles, 2)
+        XCTAssertEqual(matches.skippedEntries, 0)
         XCTAssertEqual(matches.matches.map(\.ruleName), ["fixture"])
+    }
+
+    func testFileDetectorsKeepIndependentFindingsAndMeasureCoverage() {
+        let file = URL(fileURLWithPath: "/test/harmless")
+        let hit = YARAMatch(ruleName: "unit_match", tags: [], filePath: file.path, metadata: [:])
+        let hashOnly = ManualScanOutcome.scanFile(file, yara: { _ in throw YARAError.scanTimeout(path: file.path) },
+                                                  hash: { _ in hit })
+        let patternOnly = ManualScanOutcome.scanFile(file, yara: { _ in [hit] },
+                                                     hash: { _ in throw BundledHashFileScanner.ScannerError.catalogMissing })
+        for outcome in [hashOnly, patternOnly] {
+            XCTAssertEqual(outcome.matches.map(\.ruleName), ["unit_match"])
+            XCTAssertEqual(outcome.partiallyCheckedFiles, 1)
+            XCTAssertEqual(outcome.checkedFiles + outcome.skippedEntries, 0)
+        }
+        let failed = ManualScanOutcome.scanFile(file, yara: { _ in throw YARAError.noRulesCompiled },
+                                                hash: { _ in throw BundledHashFileScanner.ScannerError.catalogMissing })
+        XCTAssertEqual(failed.skippedEntries, 1)
+        XCTAssertEqual(failed.checkedFiles + failed.partiallyCheckedFiles, 0)
     }
 
     private func temporaryFile(contents: Data) throws -> URL {

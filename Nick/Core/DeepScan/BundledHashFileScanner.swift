@@ -106,12 +106,39 @@ struct BundledHashFileScanner: Sendable {
 struct ManualScanOutcome: Sendable {
     var matches: [YARAMatch] = []
     var checkedFiles = 0
+    var partiallyCheckedFiles = 0
     var skippedEntries = 0
 
+    var isIncomplete: Bool { partiallyCheckedFiles > 0 || skippedEntries > 0 }
+
     var coverage: String {
-        let checked = "\(checkedFiles) file\(checkedFiles == 1 ? "" : "s") checked"
-        guard skippedEntries > 0 else { return checked }
-        return "\(checked), \(skippedEntries) entr\(skippedEntries == 1 ? "y" : "ies") could not be fully checked"
+        var counts = ["\(checkedFiles) file\(checkedFiles == 1 ? "" : "s") checked"]
+        if partiallyCheckedFiles > 0 { counts.append("\(partiallyCheckedFiles) partially checked") }
+        if skippedEntries > 0 { counts.append("\(skippedEntries) unchecked") }
+        return counts.joined(separator: ", ")
+    }
+
+    static func scanFile(
+        _ file: URL, yara: (URL) throws -> [YARAMatch], hash: (URL) throws -> YARAMatch?
+    ) -> ManualScanOutcome {
+        let pattern = Result { try yara(file) }
+        let exact = Result { try hash(file) }
+        var outcome = ManualScanOutcome()
+        var successfulChecks = 0
+        if case .success(let matches) = pattern {
+            outcome.matches = matches
+            successfulChecks += 1
+        }
+        if case .success(let match) = exact {
+            if let match { outcome.matches.append(match) }
+            successfulChecks += 1
+        }
+        switch successfulChecks {
+        case 2: outcome.checkedFiles = 1
+        case 1: outcome.partiallyCheckedFiles = 1
+        default: outcome.skippedEntries = 1
+        }
+        return outcome
     }
 
     static func scanFolder(
@@ -127,21 +154,19 @@ struct ManualScanOutcome: Sendable {
 
         var outcome = ManualScanOutcome()
         for case let url as URL in entries {
-            try autoreleasepool {
+            try Task.checkCancellation()
+            autoreleasepool {
                 guard let values = try? url.resourceValues(forKeys: keys),
                       let regular = values.isRegularFile else {
                     outcome.skippedEntries += 1
                     return
                 }
                 guard regular, values.isSymbolicLink != true else { return }
-                var complete = true
-                do { outcome.matches += try yara(url) }
-                catch YARAError.fileNotReadable { complete = false }
-                catch YARAError.scanTimeout { complete = false }
-                do {
-                    if let match = try hash(url) { outcome.matches.append(match) }
-                } catch BundledHashFileScanner.ScannerError.fileUnreadable { complete = false }
-                if complete { outcome.checkedFiles += 1 } else { outcome.skippedEntries += 1 }
+                let file = scanFile(url, yara: yara, hash: hash)
+                outcome.matches += file.matches
+                outcome.checkedFiles += file.checkedFiles
+                outcome.partiallyCheckedFiles += file.partiallyCheckedFiles
+                outcome.skippedEntries += file.skippedEntries
             }
         }
         outcome.skippedEntries += walkErrors.withLock { $0 }

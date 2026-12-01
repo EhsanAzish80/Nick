@@ -68,7 +68,7 @@ struct SimpleScanResult: Equatable {
             threatNames[match.filePath] = match.metadata["description"] ?? match.ruleName
         }
 
-        let coverageNote = isFolder ? coverage.map { " " + $0.coverage + "." } ?? "" : ""
+        let coverageNote = isFolder || coverage?.isIncomplete == true ? coverage.map { " " + $0.coverage + "." } ?? "" : ""
         if !harmfulPaths.isEmpty {
             return SimpleScanResult(
                 verdict: .harmful,
@@ -91,8 +91,8 @@ struct SimpleScanResult: Equatable {
                 reviewedHashes: hashes, threatNames: threatNames
             )
         }
-        if let coverage, coverage.skippedEntries > 0 {
-            return SimpleScanResult(verdict: .review, headline: "Folder check incomplete",
+        if let coverage, coverage.isIncomplete {
+            return SimpleScanResult(verdict: .review, headline: isFolder ? "Folder check incomplete" : "File check incomplete",
                 detail: coverage.coverage + ".", flaggedNames: [], flaggedPaths: [])
         }
         return SimpleScanResult(
@@ -106,6 +106,9 @@ struct SimpleScanResult: Equatable {
     /// Result of a finished Full Check (Deep Scan).
     static func fullCheck(
         filesChecked: Int,
+        partiallyChecked: Int = 0,
+        unchecked: Int = 0,
+        stoppedEarly: Bool = false,
         results: [YARAMatch],
         verdicts: [String: ThreatVerdict],
         ignoredPaths: Set<String>
@@ -126,9 +129,16 @@ struct SimpleScanResult: Equatable {
         let harmfulPaths = unique(harmful)
         let reviewPaths = unique(review).filter { !harmfulPaths.contains($0) }
         let flagged = harmfulPaths + reviewPaths
-        let checked = "Checked \(count(filesChecked, "file"))."
+        let coverage = ManualScanOutcome(checkedFiles: filesChecked, partiallyCheckedFiles: partiallyChecked,
+                                         skippedEntries: unchecked)
+        let counts = coverage.isIncomplete ? coverage.coverage + "." : "Checked \(count(filesChecked, "file"))."
+        let checked = counts + (stoppedEarly ? " The scan stopped early." : "")
 
         if flagged.isEmpty {
+            if coverage.isIncomplete || stoppedEarly {
+                return SimpleScanResult(verdict: .review, headline: "Full Check incomplete", detail: checked,
+                                        flaggedNames: [], flaggedPaths: [])
+            }
             return SimpleScanResult(
                 verdict: .clear, headline: "Nothing harmful found",
                 detail: "\(checked) Your apps, downloads and startup items look clean.",

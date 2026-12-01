@@ -1346,47 +1346,33 @@ final class SecurityEngine {
     /// Lazily-created exact-hash scanner backed by the validated bundled catalog.
     private var bundledHashFileScanner: BundledHashFileScanner?
 
-    /// Scans a single file or directory with the bundled exact-hash catalog and YARA rules.
-    ///
-    /// The YARA engine is compiled lazily on first use from the `Rules` directory
-    /// inside the app bundle. If the bundle does not contain a `Rules` directory
-    /// (development builds), the engine is still initialised and will return no
-    /// matches rather than crashing.
-    ///
-    /// - Parameter url: The file or directory URL to scan.
-    /// - Returns: All YARA matches found in the target.
-    /// - Throws: `YARAError` if the engine cannot initialise or the scan fails.
-    func scanFile(at url: URL) async throws -> [YARAMatch] {
-        try await scanWithCoverage(at: url).matches
-    }
-
+    /// Each detector contributes its own findings and coverage, including when
+    /// the other detector is unavailable during setup or while reading a file.
     func scanWithCoverage(at url: URL) async throws -> ManualScanOutcome {
         if yaraEngine == nil {
-            let rulesDir = Bundle.main.resourceURL?
-                .appendingPathComponent("Rules").path ?? ""
-            yaraEngine = try YARAEngine(rulesDirectory: rulesDir)
+            let rulesDir = Bundle.main.resourceURL?.appendingPathComponent("Rules").path ?? ""
+            yaraEngine = try? YARAEngine(rulesDirectory: rulesDir)
         }
-        guard let engine = yaraEngine else { throw YARAError.noRulesCompiled }
         if bundledHashFileScanner == nil {
-            bundledHashFileScanner = try BundledHashFileScanner(bundle: .main)
+            bundledHashFileScanner = try? BundledHashFileScanner(bundle: .main)
         }
-        guard let hashScanner = bundledHashFileScanner else {
-            throw BundledHashFileScanner.ScannerError.catalogMissing
+        let engine = yaraEngine
+        let hashScanner = bundledHashFileScanner
+        let work = Task.detached(priority: .utility) {
+            @Sendable func patterns(_ file: URL) throws -> [YARAMatch] {
+                guard let engine else { throw YARAError.noRulesCompiled }
+                return try engine.scanFileBlocking(at: file.path)
+            }
+            @Sendable func hash(_ file: URL) throws -> YARAMatch? {
+                guard let hashScanner else { throw BundledHashFileScanner.ScannerError.catalogMissing }
+                return try hashScanner.scanFile(at: file)
+            }
+            try Task.checkCancellation()
+            if url.hasDirectoryPath {
+                return try ManualScanOutcome.scanFolder(url, yara: patterns, hash: hash)
+            }
+            return ManualScanOutcome.scanFile(url, yara: patterns, hash: hash)
         }
-        if url.hasDirectoryPath {
-            return try await Task.detached(priority: .utility) {
-                try ManualScanOutcome.scanFolder(url, yara: { try engine.scanFileBlocking(at: $0.path) },
-                                                 hash: { try hashScanner.scanFile(at: $0) })
-            }.value
-        }
-        async let yaraMatches = engine.scanFile(at: url.path)
-        async let hashMatch = Task.detached {
-            try hashScanner.scanFile(at: url)
-        }.value
-        var results = try await yaraMatches
-        if let hashMatch = try await hashMatch {
-            results.append(hashMatch)
-        }
-        return ManualScanOutcome(matches: results, checkedFiles: 1)
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 }
