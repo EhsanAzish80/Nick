@@ -40,6 +40,22 @@ final class YARAEngineIntegrationTests: XCTestCase {
 
     // MARK: - Helpers
 
+    func testManualEntropyReadsOnlyTheFirstMiBAndHandlesShortFiles() throws {
+        let url = tmpDir.appendingPathComponent("entropy-fixture")
+        let limit = 1_048_576
+        for length in [0, 2, limit, limit * 3] {
+            var bytes = Data(repeating: 0, count: length)
+            for index in stride(from: 1, to: min(length, limit), by: 2) {
+                bytes[index] = 1
+            }
+            try bytes.write(to: url)
+            let reader = try FileHandle(forReadingFrom: url)
+            defer { try? reader.close() }
+            XCTAssertEqual(try FileScanSummary.sampleEntropy(from: reader), length == 0 ? 0 : 1)
+            XCTAssertEqual(try reader.offset(), UInt64(min(length, limit)))
+        }
+    }
+
     /// Writes a minimal YARA rule file to `rulesDir` and returns an initialised engine.
     private func makeEngine(rule: String, filename: String = "test.yar") throws -> YARAEngine {
         let ruleURL = rulesDir.appendingPathComponent(filename)
