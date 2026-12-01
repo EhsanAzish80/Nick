@@ -10,28 +10,14 @@ import os
 
 /// Thread-safe, in-memory blocklist of known malicious domains and IP addresses.
 ///
-/// The list is compiled from a small hard-coded seed of well-known C2 and
-/// malware distribution domains. In a production build, the list would be
-/// updated from a signed threat intelligence feed saved to Nick's system
-/// support directory.
+/// A verified replacement is prepared separately and swapped in under the lock.
 ///
 /// **Subdomain matching:** `isBlocked(host:)` matches both exact entries and
 /// any subdomain — e.g. blocking `evil.com` also blocks `cdn.evil.com`.
 final class NetworkBlocklist: @unchecked Sendable {
 
-    struct Match: Equatable, Sendable {
-        let identifier: String?
-
-        var isTestIndicator: Bool {
-            ThreatIntelligenceCanary.isTestIdentifier(identifier)
-        }
-    }
-
-    struct Provenance: Sendable {
-        let version: Int
-        let issuedAt: Date
-        let expiresAt: Date
-    }
+    typealias Match = NetworkIndicatorSnapshot.Match
+    typealias Provenance = NetworkIndicatorSnapshot.Provenance
 
     static let shared = NetworkBlocklist()
 
@@ -42,13 +28,14 @@ final class NetworkBlocklist: @unchecked Sendable {
         category:  "NetworkBlocklist"
     )
 
-    private var blockedDomains: Set<String> = []
-    private var blockedIPs:     Set<String> = []
-    /// Identifier metadata exists only for entries read from a verified bundle.
-    private var signedDomainIdentifiers: [String: String] = [:]
-    private var loadedProvenance: Provenance?
+    private var snapshot: NetworkIndicatorSnapshot?
+    private var retryReload = false
     private var lastReloadCheck = Date.distantPast
-    private var loadedBundleModificationDate: Date?
+    private struct BundleRevision: Equatable {
+        let current: Date?
+        let watermark: Date?
+    }
+    private var loadedBundleRevision: BundleRevision?
     private let lock = NSLock()
 
     // MARK: - Init
@@ -59,44 +46,22 @@ final class NetworkBlocklist: @unchecked Sendable {
 
     // MARK: - Public API
 
-    /// Returns `true` if `host` is (or is a subdomain of) a blocked entry.
-    func isBlocked(host: String) -> Bool {
-        match(host: host) != nil
-    }
-
-    /// Returns signed indicator metadata without trusting the requested host
-    /// or any event metadata to classify an entry as a canary.
-    func match(host: String) -> Match? {
+    /// Use one immutable feed revision for every endpoint on a single flow.
+    func currentSnapshot() -> NetworkIndicatorSnapshot? {
         reloadIfBundleChanged()
-        let lower = host.lowercased()
-
-        return lock.withLock {
-            if blockedIPs.contains(lower) { return Match(identifier: nil) }
-            // Domain check: walk up the label hierarchy
-            var labels = lower.components(separatedBy: ".")
-            while labels.count >= 2 {
-                let candidate = labels.joined(separator: ".")
-                if blockedDomains.contains(candidate) {
-                    return Match(identifier: signedDomainIdentifiers[candidate])
-                }
-                labels.removeFirst()
-            }
-            return nil
-        }
+        return lock.withLock { snapshot }
     }
 
-    var provenance: Provenance? { lock.withLock { loadedProvenance } }
-
-    func reload() {
+    private func reload() {
+        // Capture the file revision BEFORE reading it. A replacement during
+        // loading will be noticed on the following check.
+        let revision = Self.bundleRevision()
+        let candidate = loadSignedRules()
         lock.withLock {
-            blockedDomains = []
-            blockedIPs = []
-            signedDomainIdentifiers = [:]
-            loadedProvenance = nil
+            snapshot = NetworkIndicatorSnapshot.select(candidate: candidate, previous: snapshot, at: Date())
+            retryReload = candidate == nil
+            loadedBundleRevision = revision
         }
-        loadSignedRules()
-        let modificationDate = Self.currentBundleModificationDate()
-        lock.withLock { loadedBundleModificationDate = modificationDate }
     }
 
     private func reloadIfBundleChanged() {
@@ -106,56 +71,38 @@ final class NetworkBlocklist: @unchecked Sendable {
             return true
         }
         guard shouldCheck,
-              Self.currentBundleModificationDate() != lock.withLock({ loadedBundleModificationDate })
+              lock.withLock({ retryReload || (snapshot?.isUsable(at: Date()) == false) })
+                || Self.bundleRevision() != lock.withLock({ loadedBundleRevision })
         else { return }
         reload()
     }
 
-    private static func currentBundleModificationDate() -> Date? {
-        let url = ThreatIntelligenceBundleTrustAnchor.productionDirectory
-            .appendingPathComponent("current.json")
-        return try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    private static func bundleRevision() -> BundleRevision {
+        func modified(_ name: String) -> Date? {
+            let url = ThreatIntelligenceBundleTrustAnchor.productionDirectory.appendingPathComponent(name)
+            return try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        }
+        return BundleRevision(current: modified("current.json"), watermark: modified("highest-version"))
     }
 
-    /// Loads only a versioned Ed25519-signed rule envelope. Invalid, expired,
-    /// or downgraded data is ignored so a broken update always fails open.
-    private func loadSignedRules() {
+    /// Load a verified candidate without mutating the in-use table.
+    private func loadSignedRules() -> NetworkIndicatorSnapshot? {
         let bundleStore = SignedThreatIntelligenceBundleStore(
             directory: ThreatIntelligenceBundleTrustAnchor.productionDirectory,
             publicKey: ThreatIntelligenceBundleTrustAnchor.productionPublicKey,
             updatesEnabled: ThreatIntelligenceBundleTrustAnchor.updatesEnabled
         )
         if let (payload, provenance) = bundleStore.loadBestAvailable() {
-            lock.withLock {
-                let legacyDomains = payload.domains.compactMap(
-                    NetworkProtectionConfiguration.normalizedDomain
-                )
-                let indicatorDomains = payload.domainIndicators.compactMap {
-                    NetworkProtectionConfiguration.normalizedDomain($0.domain)
-                }
-                blockedDomains = Set(legacyDomains).union(indicatorDomains)
-                signedDomainIdentifiers = Dictionary(
-                    uniqueKeysWithValues: payload.domainIndicators.compactMap { entry in
-                        NetworkProtectionConfiguration.normalizedDomain(entry.domain).map {
-                            ($0, entry.identifier)
-                        }
-                    }
-                )
-                blockedIPs = Set(payload.ipAddresses.map { $0.lowercased() })
-                loadedProvenance = Provenance(
-                    version: provenance.version,
-                    issuedAt: provenance.issuedAt,
-                    expiresAt: provenance.expiresAt
-                )
-            }
-            Self.logger.info("NetworkBlocklist: loaded signed intelligence bundle version \(payload.version)")
-            return
+            return NetworkIndicatorSnapshot(domains: payload.domains, indicators: payload.domainIndicators,
+                ips: payload.ipAddresses, provenance: Provenance(version: provenance.version,
+                    issuedAt: provenance.issuedAt, expiresAt: provenance.expiresAt),
+                permitsExpiredFallback: provenance.usingLastKnownGood)
         }
 
         // Legacy 5.0.x envelope fallback. It remains signature-checked and is
         // removed once the 5.1 bundle service is enabled in production.
-        guard let listURL = NetworkProtectionSharedStore.signedRulesURL() else { return }
-        guard let data = try? Data(contentsOf: listURL) else { return }
+        guard let listURL = NetworkProtectionSharedStore.signedRulesURL() else { return nil }
+        guard let data = try? Data(contentsOf: listURL) else { return nil }
         guard let envelope = try? JSONDecoder().decode(SignedNetworkRuleEnvelope.self, from: data),
               envelope.payload.schemaVersion == 1,
               envelope.payload.expiresAt > Date(),
@@ -166,22 +113,16 @@ final class NetworkBlocklist: @unchecked Sendable {
               )
         else {
             Self.logger.error("NetworkBlocklist: rejected invalid, expired, or downgraded signed rules")
-            return
+            return nil
         }
 
-        lock.withLock {
-            blockedDomains = Set(envelope.payload.domains.compactMap(
-                NetworkProtectionConfiguration.normalizedDomain
-            ))
-            blockedIPs = Set(envelope.payload.ipAddresses.map { $0.lowercased() })
-            loadedProvenance = Provenance(
-                version: envelope.payload.version,
-                issuedAt: envelope.payload.issuedAt,
-                expiresAt: envelope.payload.expiresAt
-            )
-        }
-        persistHighestAcceptedVersion(envelope.payload.version)
-        Self.logger.info("NetworkBlocklist: loaded signed rule version \(envelope.payload.version)")
+        let payload = envelope.payload
+        guard let candidate = NetworkIndicatorSnapshot(domains: payload.domains, indicators: [],
+            ips: payload.ipAddresses, provenance: Provenance(version: payload.version,
+                issuedAt: payload.issuedAt, expiresAt: payload.expiresAt),
+            permitsExpiredFallback: false) else { return nil }
+        persistHighestAcceptedVersion(payload.version)
+        return candidate
     }
 
     private func highestAcceptedVersion() -> Int? {

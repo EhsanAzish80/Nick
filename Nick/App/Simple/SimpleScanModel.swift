@@ -43,6 +43,7 @@ struct SimpleScanResult: Equatable {
         target: URL,
         matches: [YARAMatch],
         reviewedHashes: [String: String] = [:],
+        coverage: ManualScanOutcome? = nil,
         classify: (YARAMatch) -> ThreatVerdict = { DeepScanner.classify(match: $0) }
     ) -> SimpleScanResult {
         let name = target.lastPathComponent
@@ -67,13 +68,14 @@ struct SimpleScanResult: Equatable {
             threatNames[match.filePath] = match.metadata["description"] ?? match.ruleName
         }
 
+        let coverageNote = isFolder || coverage?.isIncomplete == true ? coverage.map { " " + $0.coverage + "." } ?? "" : ""
         if !harmfulPaths.isEmpty {
             return SimpleScanResult(
                 verdict: .harmful,
                 headline: isFolder
                     ? "Found \(count(harmfulPaths.count, "harmful file")) in “\(name)”"
                     : "“\(name)” looks harmful",
-                detail: "Don’t open it. Move it to the Trash unless you’re sure where it came from.",
+                detail: "Don’t open it. Move it to the Trash unless you’re sure where it came from." + coverageNote,
                 flaggedNames: names, flaggedPaths: flagged,
                 reviewedHashes: hashes, threatNames: threatNames
             )
@@ -84,15 +86,19 @@ struct SimpleScanResult: Equatable {
                 headline: isFolder
                     ? "\(count(reviewPaths.count, "file")) in “\(name)” need\(reviewPaths.count == 1 ? "s" : "") a look"
                     : "“\(name)” needs a look",
-                detail: "It can do things harmful apps also do. That’s often fine — keep it only if you trust where it came from.",
+                detail: "It can do things harmful apps also do. That’s often fine — keep it only if you trust where it came from." + coverageNote,
                 flaggedNames: names, flaggedPaths: flagged,
                 reviewedHashes: hashes, threatNames: threatNames
             )
         }
+        if let coverage, coverage.isIncomplete {
+            return SimpleScanResult(verdict: .review, headline: isFolder ? "Folder check incomplete" : "File check incomplete",
+                detail: coverage.coverage + ".", flaggedNames: [], flaggedPaths: [])
+        }
         return SimpleScanResult(
             verdict: .clear,
             headline: isFolder ? "Nothing harmful in “\(name)”" : "“\(name)” looks safe",
-            detail: "Nick checked it against known threats and didn’t find anything.",
+            detail: "Nick checked it against known threats and didn’t find anything." + coverageNote,
             flaggedNames: [], flaggedPaths: []
         )
     }
@@ -100,6 +106,9 @@ struct SimpleScanResult: Equatable {
     /// Result of a finished Full Check (Deep Scan).
     static func fullCheck(
         filesChecked: Int,
+        partiallyChecked: Int = 0,
+        unchecked: Int = 0,
+        stoppedEarly: Bool = false,
         results: [YARAMatch],
         verdicts: [String: ThreatVerdict],
         ignoredPaths: Set<String>
@@ -120,9 +129,16 @@ struct SimpleScanResult: Equatable {
         let harmfulPaths = unique(harmful)
         let reviewPaths = unique(review).filter { !harmfulPaths.contains($0) }
         let flagged = harmfulPaths + reviewPaths
-        let checked = "Checked \(count(filesChecked, "file"))."
+        let coverage = ManualScanOutcome(checkedFiles: filesChecked, partiallyCheckedFiles: partiallyChecked,
+                                         skippedEntries: unchecked)
+        let counts = coverage.isIncomplete ? coverage.coverage + "." : "Checked \(count(filesChecked, "file"))."
+        let checked = counts + (stoppedEarly ? " The scan stopped early." : "")
 
         if flagged.isEmpty {
+            if coverage.isIncomplete || stoppedEarly {
+                return SimpleScanResult(verdict: .review, headline: "Full Check incomplete", detail: checked,
+                                        flaggedNames: [], flaggedPaths: [])
+            }
             return SimpleScanResult(
                 verdict: .clear, headline: "Nothing harmful found",
                 detail: "\(checked) Your apps, downloads and startup items look clean.",

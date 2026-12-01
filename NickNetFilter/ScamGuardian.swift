@@ -23,12 +23,14 @@ final class ScamGuardian: @unchecked Sendable {
 
     // MARK: - Private
 
+    static let validationDomain = "nick-scam-test.invalid"
+
     /// Known exact phishing domains (lower-cased eTLD+1).
     let exactBlocklist: Set<String> = [
         // Reserved, non-routable release-validation destination. Packaging QA
         // can safely verify a real filter verdict without contacting a live
         // phishing site.
-        "nick-scam-test.invalid",
+        ScamGuardian.validationDomain,
         // Apple impersonation
         "apple-id-login.com",
         "appleid-support.net",
@@ -81,6 +83,14 @@ final class ScamGuardian: @unchecked Sendable {
         else { return false }
         let registered = publicSuffixList.registrableDomain(for: lower)
         return exactBlocklist.contains(registered)
+    }
+
+    static func builtInTestIdentifier(normalizedHost: String, reason: NetworkObservationReason,
+                                      signedMatch: NetworkIndicatorSnapshot.Match?) -> String? {
+        guard reason == .knownThreat, signedMatch == nil,
+              normalizedHost == validationDomain || normalizedHost.hasSuffix("." + validationDomain)
+        else { return nil }
+        return "NICK_CANARY_BUILTIN_SCAM_TEST"
     }
 
     func isHeuristicMatch(host: String) -> Bool {

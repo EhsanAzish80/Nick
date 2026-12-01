@@ -23,6 +23,7 @@ struct FileScanResultsView: View {
     let error:      String?
     let summary:    FileScanSummary?
     let duration:   TimeInterval
+    var coverage: ManualScanOutcome? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var rulesCount: Int = 0
@@ -37,6 +38,11 @@ struct FileScanResultsView: View {
                 VStack(spacing: 0) {
                     stateContent
                         .frame(minHeight: 200)
+                    if !isScanning, let coverage {
+                        Text(coverage.coverage)
+                            .font(.nickCaption)
+                            .padding(.bottom, NickSpacing.md)
+                    }
                     if !isScanning, let info = summary {
                             fileInfoBox(info)
                                 .padding(.horizontal, NickSpacing.lg)
@@ -117,10 +123,10 @@ struct FileScanResultsView: View {
 
     private var cleanState: some View {
         VStack(spacing: NickSpacing.md) {
-            Image(systemName: "checkmark.shield.fill")
+            Image(systemName: coverage?.isIncomplete == true ? "exclamationmark.triangle" : "checkmark.shield.fill")
                 .font(.system(size: 32))
-                .foregroundStyle(Color.statusGreen)
-            Text("No threats detected")
+                .foregroundStyle(coverage?.isIncomplete == true ? Color.orange : Color.statusGreen)
+            Text(coverage?.isIncomplete == true ? "Scan incomplete" : "No threats detected")
                 .font(.nickSubtitle)
                 .foregroundStyle(Color.textPrimary)
             Text(url.lastPathComponent)
@@ -164,8 +170,8 @@ struct FileScanResultsView: View {
 
             // Match list
             VStack(spacing: 0) {
-                ForEach(results, id: \.ruleName) { match in
-                    MatchRow(match: match)
+                ForEach(results.indices, id: \.self) { index in
+                    MatchRow(match: results[index])
                     Rectangle()
                         .fill(Color.borderSubtle)
                         .frame(height: 0.5)

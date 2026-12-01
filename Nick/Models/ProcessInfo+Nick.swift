@@ -168,6 +168,9 @@ struct NickProcessInfo: Sendable, Codable, Equatable {
     /// Time the process was created, derived from `kp_proc.p_starttime`.
     let startTime: Date?
 
+    /// Exact kernel snapshot used for destructive actions. Older records have no instance.
+    let instance: ProcessInstanceIdentity?
+
     /// Command-line arguments retrieved via `KERN_PROCARGS2`.
     /// Empty for processes where argument retrieval was not performed or failed.
     let arguments: [String]
@@ -190,7 +193,7 @@ extension NickProcessInfo {
         self.init(
             pid: pid, path: path, name: name, parentPID: parentPID,
             parentName: parentName, signingStatus: signingStatus,
-            user: metadata.user, startTime: metadata.startTime, arguments: metadata.arguments
+            user: metadata.user, startTime: metadata.startTime, instance: metadata.instance, arguments: metadata.arguments
         )
     }
 }
@@ -202,11 +205,13 @@ extension NickProcessInfo {
 struct ProcessMetadata: Sendable {
     var user: String?
     var startTime: Date?
+    var instance: ProcessInstanceIdentity?
     var arguments: [String]
 
-    init(user: String? = nil, startTime: Date? = nil, arguments: [String] = []) {
+    init(user: String? = nil, startTime: Date? = nil, instance: ProcessInstanceIdentity? = nil, arguments: [String] = []) {
         self.user = user
         self.startTime = startTime
+        self.instance = instance
         self.arguments = arguments
     }
 }

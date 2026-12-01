@@ -767,11 +767,11 @@ final class DeepScannerLifecycleTests: XCTestCase {
         scanner.start(onlyOnPower: false, candidateFiles: ["/tmp/one"]) { _ in
             await counter.increment()
             try await Task.sleep(for: .milliseconds(80))
-            return []
+            return ManualScanOutcome(checkedFiles: 1)
         }
         scanner.start(onlyOnPower: false, candidateFiles: ["/tmp/two"]) { _ in
             await counter.increment()
-            return []
+            return ManualScanOutcome(checkedFiles: 1)
         }
 
         XCTAssertTrue(scanner.isScanning)
@@ -787,7 +787,7 @@ final class DeepScannerLifecycleTests: XCTestCase {
         let scanner = DeepScanner()
         scanner.start(onlyOnPower: false, candidateFiles: ["/tmp/one"]) { _ in
             try await Task.sleep(for: .milliseconds(150))
-            return []
+            return ManualScanOutcome(checkedFiles: 1)
         }
 
         await Task.yield()
@@ -820,7 +820,7 @@ final class DeepScannerLifecycleTests: XCTestCase {
             onlyOnPower: false,
             ignoredPaths: [ignoredPath],
             candidateFiles: [ignoredPath]
-        ) { _ in [ignoredBehavior, concrete] }
+        ) { _ in ManualScanOutcome(matches: [ignoredBehavior, concrete], checkedFiles: 1) }
 
         await waitUntil { scanner.hasCompletedScan }
         XCTAssertEqual(scanner.resultVerdicts[DeepScanner.matchKey(for: ignoredBehavior)], .suspicious)
@@ -839,8 +839,8 @@ final class DeepScannerLifecycleTests: XCTestCase {
         )
         let paths = ["/private/tmp/nick-fixture-a", "/private/tmp/nick-fixture-b"]
         engine.deepScanner.start(onlyOnPower: false, candidateFiles: paths) { path in
-            [YARAMatch(ruleName: "fixture_family", tags: [], filePath: path,
-                       metadata: ["class": "signature", "severity": "high"])]
+            ManualScanOutcome(matches: [YARAMatch(ruleName: "fixture_family", tags: [], filePath: path,
+                       metadata: ["class": "signature", "severity": "high"])], checkedFiles: 1)
         }
         await waitUntil { engine.deepScanner.hasCompletedScan }
         XCTAssertEqual(engine.alerts.count, 1)
@@ -874,12 +874,30 @@ final class DeepScannerLifecycleTests: XCTestCase {
 
     func test_scanReportsDiscoveredCountAndFinishesIndexing() async {
         let scanner = DeepScanner()
-        scanner.start(onlyOnPower: false, candidateFiles: ["/tmp/one", "/tmp/two", "/tmp/three"]) { _ in [] }
+        scanner.start(onlyOnPower: false, candidateFiles: ["/tmp/one", "/tmp/two", "/tmp/three"]) { _ in ManualScanOutcome(checkedFiles: 1) }
         XCTAssertTrue(scanner.isIndexing)
         await waitUntil { scanner.hasCompletedScan }
         XCTAssertFalse(scanner.isIndexing)
         XCTAssertEqual(scanner.totalFiles, 3)
         XCTAssertEqual(scanner.scannedFiles, 3)
+    }
+
+    func testPartialAndFailedCandidatesDoNotBecomeFullyChecked() async {
+        let scanner = DeepScanner()
+        scanner.start(onlyOnPower: false, candidateFiles: ["/tmp/full", "/tmp/partial", "/tmp/unreadable"]) { path in
+            if path.hasSuffix("/unreadable") { throw YARAError.fileNotReadable(path: path) }
+            if path.hasSuffix("/partial") {
+                let match = YARAMatch(ruleName: "fixture", tags: [], filePath: path,
+                                      metadata: ["class": "signature", "severity": "high"])
+                return ManualScanOutcome(matches: [match], partiallyCheckedFiles: 1)
+            }
+            return ManualScanOutcome(checkedFiles: 1)
+        }
+        await waitUntil { scanner.hasCompletedScan }
+        XCTAssertEqual(scanner.scannedFiles, 1)
+        XCTAssertEqual(scanner.partiallyCheckedFiles, 1)
+        XCTAssertEqual(scanner.skippedFiles, 1)
+        XCTAssertEqual(scanner.threatsFound, 1)
     }
 
     func test_totalTimeBudgetReportsSkippedCandidates() async {
@@ -891,7 +909,7 @@ final class DeepScannerLifecycleTests: XCTestCase {
             candidateFiles: candidates
         ) { _ in
             try await Task.sleep(for: .milliseconds(150))
-            return []
+            return ManualScanOutcome(checkedFiles: 1)
         }
         while scanner.isScanning { try? await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(scanner.timeBudgetExceeded)

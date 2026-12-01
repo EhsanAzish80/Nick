@@ -70,6 +70,9 @@ public struct ESEvent: Codable, Identifiable, Sendable {
     /// PID of the process that triggered the event.
     public let pid: Int32
 
+    /// Copied from the source event while its process identity is still available.
+    var actorInstance: ProcessInstanceIdentity?
+
     /// PID of the triggering process's parent.
     public let parentPid: Int32
 

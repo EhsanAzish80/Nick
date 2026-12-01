@@ -5,6 +5,9 @@
 import CryptoKit
 import Foundation
 import os
+#if NICK_UNIT_TESTS
+@testable import Nick
+#endif
 
 // MARK: - FileIntegrityMonitor
 
@@ -23,9 +26,12 @@ import os
 final class FileIntegrityMonitor {
 
     private struct BaselineStore: Codable {
-        static let currentVersion = 2
+        static let currentVersion = 3
         let version: Int
         let entries: [String: String]
+        // Optional for migration from the version 2 store.
+        let coveredRoots: Set<String>?
+        let acknowledgedPendingIDs: Set<UUID>?
     }
 
     // MARK: - Monitored Paths
@@ -91,9 +97,14 @@ final class FileIntegrityMonitor {
     private let baselinePath:   String
     private let pendingViolationsPath: String
     private let monitoredPaths: [String]
+    private let rootsByConfiguredPath: [String: String]
     private let monitoredDirectoryPaths: Set<String>
     private let exactShellProfileKernelPaths: KernelExactPathIndex
     private let lock = NSLock()
+    // Keep disk commits ordered without blocking readers of status and pending counts.
+    private let storageLock = NSLock()
+    private var acknowledgedPendingIDs = Set<UUID>()
+
 
     var baselineCount: Int {
         lock.withLock { baselines.count }
@@ -118,10 +129,9 @@ final class FileIntegrityMonitor {
         let directoryFlags = standardizedPaths.map { path in
             defaultDirectories.contains(path) || Self.pathIsDirectory(path)
         }
-        let canonicalPaths = standardizedPaths.map {
-            EndpointSecurityPath.canonical($0) ?? $0
-        }
+        let canonicalPaths = standardizedPaths.map(Self.canonicalConfiguredPath)
         self.monitoredPaths = canonicalPaths
+        self.rootsByConfiguredPath = Dictionary(zip(configuredPaths, canonicalPaths), uniquingKeysWith: { first, _ in first })
         self.monitoredDirectoryPaths = Set(zip(canonicalPaths, directoryFlags).compactMap {
             $0.1 ? $0.0 : nil
         })
@@ -138,27 +148,17 @@ final class FileIntegrityMonitor {
     /// Call once on first launch; do not call on every restart (use saved data instead).
     @discardableResult
     func buildBaseline() -> Bool {
+        storageLock.lock()
+        defer { storageLock.unlock() }
         guard lock.withLock({ pendingViolations.isEmpty }) else {
             Self.logger.warning("FIM baseline rebuild refused while violations await acknowledgement")
             return false
         }
-        lock.lock()
-        baselines.removeAll()
-        lock.unlock()
-
-        for path in monitoredPaths {
-            let expanded = expand(path)
-            if isDirectory(expanded) {
-                baselineDirectory(expanded)
-            } else if let hash = hashFile(expanded) {
-                lock.lock()
-                baselines[expanded] = hash
-                lock.unlock()
-            }
-        }
-
-        saveBaselines()
-        Self.logger.info("FIM baseline built — \(self.baselines.count) file(s) tracked")
+        var entries = [String: String]()
+        seed(roots: Set(monitoredPaths), into: &entries)
+        guard saveBaselines(entries, acknowledged: acknowledgedPendingIDs) else { return false }
+        lock.withLock { baselines = entries }
+        Self.logger.info("FIM baseline built — \(entries.count) file(s) tracked")
         return true
     }
 
@@ -167,8 +167,7 @@ final class FileIntegrityMonitor {
     /// Called from the ES `NOTIFY_CLOSE` / `NOTIFY_WRITE` event handler
     /// for every file-write event. Non-monitored paths return `nil` quickly.
     ///
-    /// When a violation is detected the baseline is updated so the same
-    /// change is reported only once (not on every subsequent write).
+    /// Changes remain pending until the user acknowledges the observed state.
     func check(path: String) -> IntegrityViolation? {
         let expanded = expand(path)
         guard isMonitored(expanded) else { return nil }
@@ -178,9 +177,11 @@ final class FileIntegrityMonitor {
         let pending = Array(pendingViolations.values)
         lock.unlock()
 
-        let actual = hashFile(expanded)
-
-        if actual == nil {
+        let actual: String
+        switch fileState(expanded) {
+        case .unavailable: return nil
+        case .digest(let hash): actual = hash
+        case .missing:
             guard let deletion = FileIntegrityDeletionEvidence.violation(
                 path: expanded,
                 baselineHash: expected,
@@ -197,7 +198,7 @@ final class FileIntegrityMonitor {
                     expectedHash: expected, actualHash: actual, timestamp: Date()
                 ))
             }
-        } else if let actual {
+        } else {
             return recordPending(IntegrityViolation(
                 path: expanded, violationType: .created,
                 expectedHash: nil, actualHash: actual, timestamp: Date()
@@ -227,7 +228,7 @@ final class FileIntegrityMonitor {
             path: expanded,
             violationType: violationType,
             expectedHash: expected,
-            actualHash: hashFile(expanded),
+            actualHash: fileState(expanded).digest,
             timestamp: timestamp
         ))
         Self.logger.info(
@@ -277,8 +278,11 @@ final class FileIntegrityMonitor {
         // Scan directories for new (unbaselined) files
         for monPath in monitoredPaths {
             let expanded = expand(monPath)
-            guard isDirectory(expanded),
-                  let files = try? FileManager.default.contentsOfDirectory(atPath: expanded)
+            if !monitoredDirectoryPaths.contains(monPath) {
+                if snapshot[expanded] == nil, let violation = check(path: expanded) { violations.append(violation) }
+                continue
+            }
+            guard let files = try? FileManager.default.contentsOfDirectory(atPath: expanded)
             else { continue }
 
             for file in files {
@@ -287,7 +291,7 @@ final class FileIntegrityMonitor {
                 let known = baselines[fullPath] != nil
                 lock.unlock()
 
-                guard !known, let hash = hashFile(fullPath) else { continue }
+                guard !known, let hash = fileState(fullPath).digest else { continue }
                 if let violation = recordPending(IntegrityViolation(
                     path: fullPath, violationType: .created,
                     expectedHash: nil, actualHash: hash, timestamp: Date()
@@ -310,23 +314,24 @@ final class FileIntegrityMonitor {
     /// Accepts the current state only after the authenticated app explicitly
     /// acknowledges the exact pending violation.
     func acknowledgeViolation(id: UUID) -> Bool {
+        storageLock.lock()
+        defer { storageLock.unlock() }
         guard let violation = lock.withLock({ pendingViolations[id] }) else { return false }
-        let currentHash = hashFile(violation.path)
-        guard FIMAcknowledgementPolicy.canAcknowledge(violation, currentHash: currentHash) else {
-            return false
-        }
+        let state = fileState(violation.path)
+        guard state != .unavailable,
+              FIMAcknowledgementPolicy.canAcknowledge(violation, currentHash: state.digest) else { return false }
+
+        var entries = lock.withLock { baselines }
+        entries[violation.path] = state.digest
+        let acknowledged = acknowledgedPendingIDs.union([id])
+        // The new baseline and the identity of the acknowledged evidence commit together.
+        // Even if pruning the separate pending file fails, restart cannot resurrect this row.
+        guard saveBaselines(entries, acknowledged: acknowledged) else { return false }
+        acknowledgedPendingIDs = acknowledged
         lock.withLock {
-            switch violation.violationType {
-            case .deleted:
-                baselines.removeValue(forKey: violation.path)
-            case .created, .modified:
-                if let currentHash {
-                    baselines[violation.path] = currentHash
-                }
-            }
+            baselines = entries
             pendingViolations.removeValue(forKey: id)
         }
-        saveBaselines()
         savePendingViolations()
         return true
     }
@@ -346,23 +351,47 @@ final class FileIntegrityMonitor {
         "zshrc", "zprofile", "zshenv", "bashrc", "profile",
     ]
 
-    private func baselineDirectory(_ dirPath: String) {
-        guard let files = try? FileManager.default.contentsOfDirectory(atPath: dirPath) else { return }
-        for file in files {
-            let full = (dirPath as NSString).appendingPathComponent(file)
-            if let hash = hashFile(full) {
-                lock.lock(); baselines[full] = hash; lock.unlock()
-            }
+    private enum FileState: Equatable {
+        case digest(String), missing, unavailable
+
+        var digest: String? {
+            if case .digest(let value) = self { return value }
+            return nil
         }
     }
 
-    private func hashFile(_ path: String) -> String? {
-        guard let data = FileManager.default.contents(atPath: path), !data.isEmpty else { return nil }
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    private func fileState(_ path: String) -> FileState {
+        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return errno == ENOENT || errno == ENOTDIR ? .missing : .unavailable }
+        defer { close(fd) }
+        var start = stat()
+        guard fstat(fd, &start) == 0, start.st_mode & S_IFMT == S_IFREG else { return .unavailable }
+        var hasher = SHA256()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            if count == 0 { break }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { return .unavailable }
+            buffer.withUnsafeBytes { hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[..<count])) }
+        }
+        var final = stat()
+        guard stat(path, &final) == 0, FileIdentity(stat: start) == FileIdentity(stat: final) else { return .unavailable }
+        return .digest(hasher.finalize().map { String(format: "%02x", $0) }.joined())
     }
 
-    private func isDirectory(_ path: String) -> Bool {
-        Self.pathIsDirectory(path)
+    /// Keep a configured but absent file under the same kernel path when it later appears.
+    private static func canonicalConfiguredPath(_ path: String) -> String {
+        var ancestor = URL(fileURLWithPath: path)
+        var suffix: [String] = []
+        while ancestor.path != "/" {
+            if let resolved = EndpointSecurityPath.canonical(ancestor.path) {
+                return ([resolved] + suffix.reversed()).joined(separator: "/")
+            }
+            suffix.append(ancestor.lastPathComponent)
+            ancestor.deleteLastPathComponent()
+        }
+        return path
     }
 
     private static func pathIsDirectory(_ path: String) -> Bool {
@@ -374,24 +403,35 @@ final class FileIntegrityMonitor {
         (path as NSString).expandingTildeInPath
     }
 
-    private func saveBaselines() {
-        lock.lock()
-        let copy = baselines
-        lock.unlock()
-        let store = BaselineStore(version: BaselineStore.currentVersion, entries: copy)
-        guard let data = try? JSONEncoder().encode(store) else { return }
+    private func persist<T: Encodable>(_ value: T, at path: String) -> Bool {
         do {
-            try data.write(to: URL(fileURLWithPath: baselinePath), options: .atomic)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: baselinePath
-            )
+            let data = try JSONEncoder().encode(value)
+            var template = Array((path + ".XXXXXX").utf8CString)
+            let fd = mkstemp(&template)
+            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let temporary = String(cString: template)
+            defer { unlink(temporary) }
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            try file.write(contentsOf: data)
+            try file.synchronize()
+            try file.close()
+            guard rename(temporary, path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            return true
         } catch {
-            Self.logger.error("Could not persist FIM baseline: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("Could not persist FIM state: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 
+    private func saveBaselines(_ entries: [String: String], acknowledged: Set<UUID>) -> Bool {
+        persist(BaselineStore(version: BaselineStore.currentVersion, entries: entries,
+                              coveredRoots: Set(rootsByConfiguredPath.keys), acknowledgedPendingIDs: acknowledged),
+                at: baselinePath)
+    }
+
     private func recordPending(_ violation: IntegrityViolation) -> IntegrityViolation? {
+        storageLock.lock()
+        defer { storageLock.unlock() }
         let fingerprint = [
             violation.path,
             violation.violationType.rawValue,
@@ -416,15 +456,9 @@ final class FileIntegrityMonitor {
 
     private func savePendingViolations() {
         let copy = lock.withLock { Array(pendingViolations.values) }
-        guard let data = try? JSONEncoder().encode(copy) else { return }
-        do {
-            try data.write(to: URL(fileURLWithPath: pendingViolationsPath), options: .atomic)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: pendingViolationsPath
-            )
-        } catch {
-            Self.logger.error("Could not persist pending FIM evidence: \(error.localizedDescription, privacy: .public)")
+        if persist(copy, at: pendingViolationsPath) {
+            // Any old journal rows are gone. The next baseline commit can omit these IDs.
+            acknowledgedPendingIDs.removeAll()
         }
     }
 
@@ -432,7 +466,7 @@ final class FileIntegrityMonitor {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: pendingViolationsPath)),
               let loaded = try? JSONDecoder().decode([IntegrityViolation].self, from: data) else { return }
         lock.withLock {
-            pendingViolations = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, $0) })
+            pendingViolations = IntegrityViolation.indexPending(loaded).filter { !acknowledgedPendingIDs.contains($0.key) }
         }
     }
 
@@ -440,11 +474,19 @@ final class FileIntegrityMonitor {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: baselinePath)) else { return }
 
         if let store = try? JSONDecoder().decode(BaselineStore.self, from: data),
-           store.version == BaselineStore.currentVersion {
+           store.version == 2 || store.version == BaselineStore.currentVersion {
             var loaded = store.entries.filter { isMonitored($0.key) }
-            seedMissingConfiguredPaths(into: &loaded)
+            let roots = Set(rootsByConfiguredPath.keys)
+            // V2 could not distinguish an empty monitored root from a newly added one.
+            // Treat existing configuration as covered during migration so restart cannot accept new files.
+            let previous = store.coveredRoots ?? roots
+            let addedRoots = roots.subtracting(previous).compactMap { rootsByConfiguredPath[$0] }
+            seed(roots: Set(addedRoots), into: &loaded)
+            acknowledgedPendingIDs = store.acknowledgedPendingIDs ?? []
             lock.withLock { baselines = loaded }
-            if loaded != store.entries { saveBaselines() }
+            if store.version != BaselineStore.currentVersion || previous != roots || loaded != store.entries {
+                _ = saveBaselines(loaded, acknowledged: acknowledgedPendingIDs)
+            }
             Self.logger.info("FIM baselines loaded — \(loaded.count) file(s)")
             return
         }
@@ -462,28 +504,17 @@ final class FileIntegrityMonitor {
         }
         migrated = migrated.filter { isMonitored($0.key) }
 
-        seedMissingConfiguredPaths(into: &migrated)
-
         lock.withLock { baselines = migrated }
-        saveBaselines()
+        _ = saveBaselines(migrated, acknowledged: [])
         Self.logger.info("FIM baseline migrated — \(migrated.count) file(s)")
     }
 
-    /// Quietly seeds newly configured paths on every load. This keeps a future
-    /// monitored-path addition from being reported as a newly created file on
-    /// the first edit after an update.
-    private func seedMissingConfiguredPaths(into entries: inout [String: String]) {
-        for configuredPath in monitoredPaths {
-            if monitoredDirectoryPaths.contains(configuredPath) {
-                let hasCoverage = entries.keys.contains {
-                    $0 == configuredPath || $0.hasPrefix(configuredPath + "/")
-                }
-                if !hasCoverage {
-                    entries.merge(baselineEntries(in: configuredPath)) { existing, _ in existing }
-                }
-            } else if entries[configuredPath] == nil,
-                      let hash = hashFile(configuredPath) {
-                entries[configuredPath] = hash
+    private func seed(roots: Set<String>, into entries: inout [String: String]) {
+        for path in roots {
+            if monitoredDirectoryPaths.contains(path) {
+                entries.merge(baselineEntries(in: path)) { existing, _ in existing }
+            } else if let hash = fileState(path).digest {
+                entries[path] = hash
             }
         }
     }
@@ -494,7 +525,7 @@ final class FileIntegrityMonitor {
         }
         return files.reduce(into: [:]) { result, file in
             let fullPath = (directory as NSString).appendingPathComponent(file)
-            if let hash = hashFile(fullPath) { result[fullPath] = hash }
+            if let hash = fileState(fullPath).digest { result[fullPath] = hash }
         }
     }
 }

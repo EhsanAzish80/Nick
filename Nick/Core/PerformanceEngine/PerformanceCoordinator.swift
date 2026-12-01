@@ -44,8 +44,8 @@ final class PerformanceCoordinator {
         totalReclaimableSize = 0
         selectedItemIDs = []
 
+        scanState = .scanning(progress: 0, currentCategory: nil)
         scanTask = Task {
-            scanState = .scanning(progress: 0, currentCategory: nil)
             let ruleCount = rules.count
             let allItems = await collectScanResults(ruleCount: ruleCount)
 
@@ -97,19 +97,26 @@ final class PerformanceCoordinator {
         }
     }
 
-    func performCleanup() async -> (count: Int, bytes: Int64) {
-        guard case .readyToClean = scanState else { return (0, 0) }
-        let plan = planner.plan(from: foundItems, selectedIDs: selectedItemIDs)
+    func reviewRemainingItems() {
+        if case .completed = scanState, !foundItems.isEmpty {
+            scanState = .readyToClean(totalSize: totalReclaimableSize, itemCount: foundItems.count)
+        }
+    }
+
+    func performCleanup(approvedIDs: Set<UUID>? = nil) async -> (count: Int, bytes: Int64) {
+        switch scanState {
+        case .readyToClean, .completed: break
+        default: return (0, 0)
+        }
+        let plan = planner.plan(from: foundItems, selectedIDs: approvedIDs ?? selectedItemIDs)
         guard plan.itemsToClean.isEmpty == false else { return (0, 0) }
         let runningBrowsers = browserDetector.runningBrowsers()
         scanState = .cleaning(progress: 0, freedSize: 0)
-        try? await executor.execute(plan, runningBrowsers: runningBrowsers)
-        let freed = executor.freedBytes
-        let count = plan.itemsToClean.count
-        let cleanedIDs = Set(plan.itemsToClean.map(\.id))
-        foundItems.removeAll { cleanedIDs.contains($0.id) }
+        let outcome = await executor.execute(plan, runningBrowsers: runningBrowsers)
+        foundItems.removeAll { outcome.movedIDs.contains($0.id) }
+        selectedItemIDs.subtract(outcome.movedIDs)
         totalReclaimableSize = foundItems.reduce(0) { $0 + $1.size }
-        scanState = .completed(freedSize: freed, itemCount: count)
-        return (count, freed)
+        scanState = .completed(outcome)
+        return (outcome.movedIDs.count, outcome.movedBytes)
     }
 }

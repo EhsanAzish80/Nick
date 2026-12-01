@@ -1,5 +1,42 @@
 import CryptoKit
+import Darwin
 import Foundation
+
+enum NetworkDomain {
+    static func normalized(_ value: String) -> String? {
+        var candidate = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while candidate.hasSuffix(".") { candidate.removeLast() }
+        if candidate.hasPrefix("*.") { candidate.removeFirst(2) }
+        if candidate.contains("://"), let host = URL(string: candidate)?.host {
+            candidate = host.lowercased()
+        }
+        if candidate.hasPrefix("[") && candidate.hasSuffix("]") {
+            candidate = String(candidate.dropFirst().dropLast())
+        }
+        if candidate.contains(":") {
+            // Preserve interface scope in destination identities and user exceptions.
+            let literal = String(candidate.prefix { $0 != "%" })
+            var address = in6_addr()
+            guard inet_pton(AF_INET6, literal, &address) == 1 else { return nil }
+            var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+            guard inet_ntop(AF_INET6, &address, &buffer, socklen_t(buffer.count)) != nil else { return nil }
+            return String(cString: buffer) + candidate.dropFirst(literal.count)
+        }
+        if candidate.split(separator: ".").count == 4,
+           candidate.split(separator: ".").allSatisfy({
+               guard let value = Int($0) else { return false }
+               return (0...255).contains(value)
+           }) {
+            return candidate
+        }
+        guard !candidate.isEmpty,
+              candidate.count <= 253,
+              !candidate.contains("/"),
+              candidate.split(separator: ".").allSatisfy({ !$0.isEmpty && $0.count <= 63 })
+        else { return nil }
+        return URL(string: "https://\(candidate)")?.host?.lowercased() ?? candidate
+    }
+}
 
 enum ThreatIntelligenceBundleTrustAnchor {
     /// Inactive production anchor. Online bundle updates remain disabled until
@@ -327,10 +364,11 @@ struct ThreatIntelligenceBundleValidator: Sendable {
               hashes.allSatisfy({ $0.count == 64 && $0.unicodeScalars.allSatisfy(hex.contains) })
         else { return false }
 
-        let domains = payload.domains.map { $0.lowercased() }
-            + payload.domainIndicators.map { $0.domain.lowercased() }
-        guard Set(domains).count == domains.count,
-              domains.allSatisfy({ !$0.isEmpty && !$0.contains("/") && !$0.contains(" ") })
+        let domainEntries = payload.domains + payload.domainIndicators.map(\.domain)
+        let domains = domainEntries.compactMap(NetworkDomain.normalized)
+        guard domains.count == domainEntries.count,
+              Set(domains).count == domains.count,
+              domainEntries.allSatisfy({ !$0.isEmpty && !$0.contains("/") && !$0.contains(" ") })
         else { return false }
 
         let indicatorIDs = payload.hashes.compactMap(\.identifier)
@@ -385,62 +423,95 @@ final class SignedThreatIntelligenceBundleStore: @unchecked Sendable {
 
     func stageAndPromote(
         _ data: Data,
+        allowIdenticalRetry: Bool = false,
         publishGate: (ThreatIntelligenceBundlePayload) -> Bool
     ) throws -> Provenance {
         try lock.withLock {
             guard updatesEnabled else { throw ThreatIntelligenceBundleValidationError.updatesDisabled }
             guard let bundle = try? Self.decoder.decode(SignedThreatIntelligenceBundle.self, from: data)
             else { throw ThreatIntelligenceBundleValidationError.malformed }
-            let highest = highestAcceptedVersion()
-            let payload = try validator.validate(bundle, now: now(), highestAcceptedVersion: highest)
+            try prepareDirectory()
+            // Separate store instances may share this directory. Serialize writers
+            // across the whole read/validate/promote transaction, including recovery.
+            let directoryFD = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+            guard directoryFD >= 0 else { throw Self.fileError() }
+            defer { close(directoryFD) }
+            while flock(directoryFD, LOCK_EX) != 0 {
+                if errno != EINTR { throw Self.fileError() }
+            }
+
+            let watermark = highestAcceptedVersion()
+            if let watermark, acceptedPending(version: watermark) != nil {
+                // The previous process committed the watermark and stopped before
+                // its final rename. Readers already select these exact signed bytes.
+                try atomicRename(pendingURL, to: currentURL)
+            }
+            let oldCurrent = verifiedFile(currentURL, allowExpired: true)
+            let fallback = verifiedFile(lastKnownGoodURL, allowExpired: true)
+            let floor = [watermark, oldCurrent?.payload.version, fallback?.payload.version]
+                .compactMap { $0 }.max()
+            // A failed consumer (e.g. a full SQLite volume) can retry the exact
+            // already-committed bytes without accepting a replacement or rollback.
+            if allowIdenticalRetry, let oldCurrent, oldCurrent.payload.version == floor,
+               oldCurrent.payload.version == watermark, oldCurrent.payload.expiresAt > now(),
+               oldCurrent.bytes == data {
+                guard publishGate(oldCurrent.payload) else { throw ThreatIntelligenceBundleValidationError.gateRejected }
+                return provenance(for: oldCurrent.payload, fallback: false)
+            }
+            let payload = try validator.validate(bundle, now: now(), highestAcceptedVersion: floor)
             guard publishGate(payload) else { throw ThreatIntelligenceBundleValidationError.gateRejected }
 
-            try prepareDirectory()
-            try writePrivateFile(data, to: stagedURL)
-            if fileManager.fileExists(atPath: currentURL.path) {
-                try? fileManager.removeItem(at: lastKnownGoodURL)
-                try fileManager.copyItem(at: currentURL, to: lastKnownGoodURL)
+            if let oldCurrent, oldCurrent.payload.version >= (watermark ?? 0),
+               oldCurrent.payload.version >= (fallback?.payload.version ?? 0),
+               oldCurrent.payload.expiresAt > now() || fallback == nil {
+                try writePrivateFile(oldCurrent.bytes, to: lastKnownGoodURL)
             }
-            try? fileManager.removeItem(at: currentURL)
-            try fileManager.moveItem(at: stagedURL, to: currentURL)
+            try writePrivateFile(data, to: pendingURL)
+            guard fsync(directoryFD) == 0 else { throw Self.fileError() }
+            // Publishing the watermark commits the fully written, verified pending file.
+            // Before this point a reader uses current. Afterwards either filename works.
             try writePrivateFile(Data(String(payload.version).utf8), to: versionURL)
-            return Provenance(
-                version: payload.version,
-                source: payload.source,
-                issuedAt: payload.issuedAt,
-                expiresAt: payload.expiresAt,
-                usingLastKnownGood: false
-            )
+            // Persist the commit before retiring its recovery file. A failed
+            // final rename is recoverable from pending on this or the next launch.
+            guard fsync(directoryFD) == 0 else { throw Self.fileError() }
+            try? atomicRename(pendingURL, to: currentURL)
+            return provenance(for: payload, fallback: false)
         }
     }
 
     func loadBestAvailable() -> (ThreatIntelligenceBundlePayload, Provenance)? {
         lock.withLock {
-            if let result = load(url: currentURL, usingLastKnownGood: false) { return result }
-            return load(url: lastKnownGoodURL, usingLastKnownGood: true)
+            let watermark = highestAcceptedVersion()
+            if let watermark, let pending = acceptedPending(version: watermark) {
+                if pending.expiresAt > now() {
+                    return (pending, provenance(for: pending, fallback: false))
+                }
+            } else if let current = verifiedFile(currentURL, allowExpired: false)?.payload,
+                      current.version >= (watermark ?? 0) {
+                return (current, provenance(for: current, fallback: false))
+            }
+            guard let fallback = verifiedFile(lastKnownGoodURL, allowExpired: true)?.payload else { return nil }
+            return (fallback, provenance(for: fallback, fallback: true))
         }
     }
 
-    private func load(
-        url: URL,
-        usingLastKnownGood: Bool
-    ) -> (ThreatIntelligenceBundlePayload, Provenance)? {
+    private func acceptedPending(version: Int) -> ThreatIntelligenceBundlePayload? {
+        guard let pending = verifiedFile(pendingURL, allowExpired: true)?.payload,
+              pending.version == version else { return nil }
+        return pending
+    }
+
+    private func verifiedFile(_ url: URL, allowExpired: Bool) -> (bytes: Data, payload: ThreatIntelligenceBundlePayload)? {
         guard let data = fileManager.contents(atPath: url.path),
               let bundle = try? Self.decoder.decode(SignedThreatIntelligenceBundle.self, from: data),
-              let payload = try? validator.validate(
-                bundle,
-                now: now(),
-                highestAcceptedVersion: nil,
-                allowExpired: usingLastKnownGood
-              )
-        else { return nil }
-        return (payload, Provenance(
-            version: payload.version,
-            source: payload.source,
-            issuedAt: payload.issuedAt,
-            expiresAt: payload.expiresAt,
-            usingLastKnownGood: usingLastKnownGood
-        ))
+              let payload = try? validator.validate(bundle, now: now(), highestAcceptedVersion: nil,
+                                                    allowExpired: allowExpired) else { return nil }
+        return (data, payload)
+    }
+
+    private func provenance(for payload: ThreatIntelligenceBundlePayload, fallback: Bool) -> Provenance {
+        Provenance(version: payload.version, source: payload.source, issuedAt: payload.issuedAt,
+                   expiresAt: payload.expiresAt, usingLastKnownGood: fallback)
     }
 
     private func highestAcceptedVersion() -> Int? {
@@ -462,12 +533,29 @@ final class SignedThreatIntelligenceBundleStore: @unchecked Sendable {
     /// for these files. Keep promotion atomic and constrain access with the
     /// containing 0700 directory plus an explicit 0600 file mode.
     private func writePrivateFile(_ data: Data, to url: URL) throws {
-        try data.write(to: url, options: .atomic)
-        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        var template = Array(directory.appendingPathComponent(".incoming-XXXXXX").path.utf8CString)
+        let descriptor = mkstemp(&template)
+        guard descriptor >= 0 else { throw Self.fileError() }
+        let temporary = URL(fileURLWithPath: String(cString: template))
+        defer { try? fileManager.removeItem(at: temporary) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        guard fchmod(descriptor, 0o600) == 0 else { throw Self.fileError() }
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+        try handle.close()
+        try atomicRename(temporary, to: url)
+    }
+
+    private func atomicRename(_ source: URL, to destination: URL) throws {
+        guard rename(source.path, destination.path) == 0 else { throw Self.fileError() }
+    }
+
+    private static func fileError() -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
     }
 
     private var currentURL: URL { directory.appendingPathComponent("current.json") }
-    private var stagedURL: URL { directory.appendingPathComponent("staged.json") }
+    private var pendingURL: URL { directory.appendingPathComponent("pending-current.json") }
     private var lastKnownGoodURL: URL { directory.appendingPathComponent("last-known-good.json") }
     private var versionURL: URL { directory.appendingPathComponent("highest-version") }
 

@@ -69,6 +69,15 @@ final class UserFacingAlertBuilder: Sendable {
 
     private func detectPattern(from alert: ThreatAlert) -> AlertPattern {
         let signals   = alert.contributingSignals
+        if let first = signals.first, signals.allSatisfy(EvidenceRulePolicy.isMailHeuristicReview) {
+            return AlertPattern(
+                headline: "Suspicious email attachment",
+                explanation: first.description,
+                assessment: "Attachment needs review",
+                recommendedAction: "Check the sender and the attachment before opening it.",
+                severity: .warning, actions: [.showDetails]
+            )
+        }
         if let continuity = signals.first(where: {
             $0.metadata["threatFamily"] == "protection-continuity"
                 || $0.metadata["reason"] == "protection_continuity"

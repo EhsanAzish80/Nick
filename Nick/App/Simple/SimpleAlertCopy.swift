@@ -77,6 +77,10 @@ struct SimpleAlertCopy: Equatable {
             didText = "Recorded the protection status and reconnected."
         } else if isQuarantined {
             didText = "Moved it to Quarantine, where it can’t open or change anything. Nothing was deleted."
+        } else if let receipt = alert.contributingSignals.first(where: { $0.metadata["rule"] == "ransomware_writer_containment" }) {
+            didText = receipt.description
+        } else if alert.contributingSignals.contains(where: { $0.metadata["response"] == "termination-requested" }) {
+            didText = "Recorded the activity and requested process containment. The response record shows the outcome."
         } else if !fileStillPresent, alert.isFileRemovalFinding {
             didText = "Noticed it and kept watching. The file has since been removed."
         } else {
@@ -94,7 +98,7 @@ struct SimpleAlertCopy: Equatable {
             todo = user.recommendedAction
         } else {
             todo = user.severity == .critical
-                ? "If you didn’t install this, move it to the Trash."
+                ? "Review the detected file before taking action."
                 : "Nothing, unless this surprises you."
         }
 

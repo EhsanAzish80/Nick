@@ -29,11 +29,9 @@ final class RuntimeSnapshotCollector {
         health.append(Self.health("Processes", result: processResult.map { $0.count }))
 
         progress(.init(stage: "Persistence", fraction: 0.20))
-        let persistenceResult: Result<[PersistenceItem], Error>
-        do { persistenceResult = .success(try await PersistenceWatcher().snapshot()) }
-        catch { persistenceResult = .failure(error) }
-        let persistence = ((try? persistenceResult.get()) ?? []).map(Self.persistenceRecord)
-        health.append(Self.health("Persistence", result: persistenceResult.map { $0.count }))
+        let inventory = await PersistenceWatcher().inventory()
+        let persistence = inventory.items.map(Self.persistenceRecord)
+        health.append(inventory.health)
 
         progress(.init(stage: "System and network extensions", fraction: 0.32))
         let extensionResult = await SystemExtensionInventory.capture()
@@ -288,19 +286,8 @@ enum RuntimeDeviceIdentity {
 enum SystemExtensionInventory {
     static func capture() async -> Result<[RuntimeExtensionRecord], Error> {
         do {
-            let process = Process()
-            let pipe = Pipe()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/systemextensionsctl")
-            process.arguments = ["list"]
-            process.standardOutput = pipe
-            process.standardError = pipe
-            try process.run()
-            process.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            guard process.terminationStatus == 0 else {
-                throw NSError(domain: "RuntimeCompare", code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: String(data: data, encoding: .utf8) ?? "Extension inventory failed."])
-            }
-            return .success(parse(String(data: data, encoding: .utf8) ?? ""))
+            let output = try await ScanCommand.run("/usr/bin/systemextensionsctl", arguments: ["list"])
+            return .success(parse(output))
         } catch { return .failure(error) }
     }
 

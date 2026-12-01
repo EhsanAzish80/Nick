@@ -138,11 +138,13 @@ enum SimpleActivityFeed {
         incidents: [SecurityIncident] = [],
         builder: UserFacingAlertBuilder = .shared
     ) -> [AlertInput] {
-        let incidentsByAlertID = Dictionary(uniqueKeysWithValues: incidents.map { ($0.alert.id, $0) })
+        let incidentsByAlertID = Dictionary(grouping: incidents, by: \.alert.id)
+        var displayedIDs = Set<UUID>()
         return alerts.compactMap { alert in
-            guard isVisibleInSimpleMode(alert) else { return nil }
+            guard isVisibleInSimpleMode(alert), displayedIDs.insert(alert.id).inserted else { return nil }
             let user = builder.build(from: alert)
-            let incident = incidentsByAlertID[alert.id]
+            let matches = incidentsByAlertID[alert.id]
+            let incident = matches?.count == 1 ? matches?.first : nil
             let displayStatus = incident?.displayStatus ?? IncidentDisplayStatus(alert: alert)
             let behavior = BehaviorIncidentPresentation(alert: alert, incident: incident)
             let level: AlertInput.Level

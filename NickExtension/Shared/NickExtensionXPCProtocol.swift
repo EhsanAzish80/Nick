@@ -276,9 +276,9 @@ enum IncidentVerdictValidationPolicy {
         persistentTrustEligible: Bool = true,
         hasProtectionAuthorization: Bool
     ) -> IncidentVerdictValidationResult {
-        guard UUID(uuidString: alertID) != nil,
+        guard let targetID = UUID(uuidString: alertID),
               allowedActions.contains(action) else { return .invalidRequest }
-        guard existingAlertIDs.contains(alertID) else { return .targetMissing }
+        guard existingAlertIDs.contains(targetID.uuidString) else { return .targetMissing }
         if action == "alwaysAllowed", !persistentTrustEligible { return .invalidRequest }
         let protectionReducingActions: Set<String> = ["dismissed", "allowedOnce", "alwaysAllowed"]
         guard protectionReducingActions.contains(action) else { return .accepted }
@@ -293,6 +293,28 @@ enum IncidentVerdictValidationResult: String, Equatable {
     case invalidRequest
 }
 
+/// Both identifiers are UUIDs but serve different purposes. Never pick an
+/// arbitrary lifecycle or trust decision when a stored identifier is ambiguous.
+struct IncidentIdentityIndex {
+    let byIncidentID: [UUID: [String: Any]]
+    let byAlertID: [UUID: [String: Any]]
+
+    init?(_ snapshot: [String: Any]) {
+        guard let incidents = snapshot["incidents"] as? [[String: Any]] else { return nil }
+        var byIncident: [UUID: [String: Any]] = [:]
+        var byAlert: [UUID: [String: Any]] = [:]
+        for incident in incidents {
+            guard let rawID = incident["id"] as? String, let id = UUID(uuidString: rawID),
+                  let alert = incident["alert"] as? [String: Any],
+                  let rawAlertID = alert["id"] as? String, let alertID = UUID(uuidString: rawAlertID),
+                  byIncident.updateValue(incident, forKey: id) == nil,
+                  byAlert.updateValue(incident, forKey: alertID) == nil else { return nil }
+        }
+        byIncidentID = byIncident
+        byAlertID = byAlert
+    }
+}
+
 enum IncidentStoreAlertIDPolicy {
     static func alertIDs(from encodedRecord: Data) -> Set<String> {
         guard let record = try? JSONDecoder().decode(
@@ -300,10 +322,8 @@ enum IncidentStoreAlertIDPolicy {
             from: encodedRecord
         ),
         let object = try? JSONSerialization.jsonObject(with: record.payload) as? [String: Any],
-        let incidents = object["incidents"] as? [[String: Any]] else { return [] }
-        return Set(incidents.compactMap { incident in
-            (incident["alert"] as? [String: Any])?["id"] as? String
-        })
+        let index = IncidentIdentityIndex(object) else { return [] }
+        return Set(index.byAlertID.keys.map(\.uuidString))
     }
 }
 
@@ -311,10 +331,8 @@ enum IncidentStoreTrustEligibilityPolicy {
     static func isEligible(alertID: String, encodedRecord: Data) -> Bool {
         guard let record = try? JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: encodedRecord),
               let root = try? JSONSerialization.jsonObject(with: record.payload) as? [String: Any],
-              let incidents = root["incidents"] as? [[String: Any]],
-              let incident = incidents.first(where: {
-                  (($0["alert"] as? [String: Any])?["id"] as? String) == alertID
-              }),
+              let id = UUID(uuidString: alertID),
+              let incident = IncidentIdentityIndex(root)?.byAlertID[id],
               let alert = incident["alert"] as? [String: Any],
               let signals = alert["contributingSignals"] as? [[String: Any]],
               let actorSignal = signals.first,
@@ -422,20 +440,15 @@ enum IncidentStoreWritePolicy {
               let new = try? JSONSerialization.jsonObject(with: proposedPayload) as? [String: Any] else {
             return true
         }
-        let oldIncidents = (old["incidents"] as? [[String: Any]]) ?? []
-        let newIncidents = (new["incidents"] as? [[String: Any]]) ?? []
-        let oldByID = Dictionary(uniqueKeysWithValues: oldIncidents.compactMap { incident -> (String, [String: Any])? in
-            guard let id = incident["id"] as? String else { return nil }
-            return (id, incident)
-        })
+        guard let oldIndex = IncidentIdentityIndex(old),
+              let newIndex = IncidentIdentityIndex(new) else { return true }
         func protectedActions(_ incident: [String: Any]) -> Set<String> {
             let reducing: Set<String> = ["dismissed", "allowedOnce", "alwaysAllowed"]
             let actions = (incident["actions"] as? [[String: Any]]) ?? []
             return Set(actions.compactMap { $0["action"] as? String }).intersection(reducing)
         }
-        for incident in newIncidents {
-            guard let id = incident["id"] as? String else { return true }
-            guard let previous = oldByID[id] else {
+        for (id, incident) in newIndex.byIncidentID {
+            guard let previous = oldIndex.byIncidentID[id] else {
                 if incident["state"] as? String == "allowed"
                     || incident["permanentlyDismissed"] as? Bool == true
                     || !protectedActions(incident).isEmpty {

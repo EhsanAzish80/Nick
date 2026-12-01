@@ -14,6 +14,76 @@ private actor NetworkSubmissionCounter {
 }
 
 final class NetworkProtectionPolicyTests: XCTestCase {
+    func testListedAddressBehindCleanHostnameRetainsItsOwnEvidence() throws {
+        let now = Date(timeIntervalSince1970: 100)
+        let snapshot = try XCTUnwrap(NetworkIndicatorSnapshot(domains: [], indicators: [
+            .init(domain: "canary.invalid", identifier: "NICK_CANARY_WEB")
+        ], ips: ["192.0.2.20", "2001:0db8:0000:0000:0000:0000:0000:0002"],
+            provenance: .init(version: 7, issuedAt: now, expiresAt: now.addingTimeInterval(60)),
+            permitsExpiredFallback: false))
+        let policy = NetworkProtectionPolicy(configuration: .init())
+        for address in ["192.0.2.20", "2001:db8::2"] {
+            let endpoints = policy.inspectedDestinations(hostname: "clean.invalid", endpoint: address,
+                                                         appIdentifier: nil, now: now)
+            XCTAssertEqual(endpoints, ["clean.invalid", address])
+            XCTAssertNil(snapshot.match(normalizedHost: endpoints[0], at: now))
+            let matched = try XCTUnwrap(snapshot.match(normalizedHost: endpoints[1], at: now))
+            XCTAssertEqual(matched.provenance.version, 7)
+            XCTAssertFalse(matched.isTestIndicator)
+            XCTAssertEqual(policy.evaluateInspectedDestination(endpoints[1],
+                isBlocklisted: { snapshot.match(normalizedHost: $0, at: now) != nil }, isScam: { _ in false }),
+                .observe(.knownThreat))
+        }
+        XCTAssertEqual(policy.inspectedDestinations(hostname: "Canary.Invalid.", endpoint: "canary.invalid",
+                                                    appIdentifier: nil), ["canary.invalid"])
+        XCTAssertEqual(policy.inspectedDestinations(hostname: nil, endpoint: "2001:db8::2%en0",
+                                                    appIdentifier: nil), ["2001:db8::2%en0"])
+        XCTAssertNotNil(snapshot.match(normalizedHost: "2001:db8::2%en0", at: now))
+        XCTAssertTrue(try XCTUnwrap(snapshot.match(normalizedHost: "canary.invalid", at: now)).isTestIndicator)
+    }
+
+    func testFlowExceptionsAreScopedToTheirEndpointAndApp() {
+        let now = Date(timeIntervalSince1970: 100)
+        let policy = NetworkProtectionPolicy(configuration: .init(
+            allowedDomains: ["allowed.invalid", "192.0.2.21"],
+            temporaryAllowedDomains: ["temporary.invalid": 101],
+            temporaryAllowedAppIdentifiers: ["com.example.test": 101]))
+        func endpoints(_ name: String, _ address: String, app: String? = nil, at time: Date? = nil) -> [String] {
+            policy.inspectedDestinations(hostname: name, endpoint: address, appIdentifier: app, now: time ?? now)
+        }
+        XCTAssertEqual(endpoints("www.allowed.invalid", "192.0.2.20"), ["192.0.2.20"])
+        XCTAssertEqual(endpoints("other.invalid", "192.0.2.21"), ["other.invalid"])
+        XCTAssertEqual(endpoints("temporary.invalid", "192.0.2.21"), [])
+        XCTAssertEqual(endpoints("temporary.invalid", "192.0.2.21", at: Date(timeIntervalSince1970: 101)),
+                       ["temporary.invalid"])
+        XCTAssertEqual(endpoints("other.invalid", "192.0.2.20", app: "com.example.test"), [])
+    }
+
+    func testTemporaryExceptionsWithEquivalentKeysKeepEarlierExpiry() {
+        let configuration = NetworkProtectionConfiguration(
+            temporaryAllowedDomains: ["service.invalid": 10, "SERVICE.invalid.": 20],
+            temporaryAllowedAppIdentifiers: ["net.example.App": 40, " net.example.app ": 30])
+        XCTAssertEqual(configuration.temporaryAllowedDomains, ["service.invalid": 10])
+        XCTAssertEqual(configuration.temporaryAllowedAppIdentifiers, ["net.example.app": 30])
+    }
+
+    func testFailedReloadKeepsOnlyUnexpiredSnapshot() throws {
+        let expiry = Date(timeIntervalSince1970: 2_000)
+        let beforeExpiry = expiry.addingTimeInterval(-1)
+        let provenance = NetworkIndicatorSnapshot.Provenance(version: 1, issuedAt: .distantPast, expiresAt: expiry)
+        let previous = try XCTUnwrap(NetworkIndicatorSnapshot(domains: [], indicators: [
+            .init(domain: "Bad.Invalid.", identifier: "indicator-1")
+        ], ips: [], provenance: provenance, permitsExpiredFallback: false))
+        let fresh = NetworkIndicatorSnapshot.select(candidate: nil, previous: previous, at: beforeExpiry)
+        XCTAssertEqual(fresh?.match(normalizedHost: "sub.bad.invalid", at: beforeExpiry)?.identifier, "indicator-1")
+        XCTAssertNil(previous.match(normalizedHost: "sub.bad.invalid", at: expiry))
+        XCTAssertNil(NetworkIndicatorSnapshot.select(candidate: nil, previous: previous, at: expiry))
+        XCTAssertNil(NetworkIndicatorSnapshot(domains: ["bad.invalid."], indicators: [
+            .init(domain: "BAD.invalid", identifier: "other")
+        ], ips: [], provenance: provenance, permitsExpiredFallback: false))
+    }
+
+
 
     func test_eventHandlerLabelsEveryProtectedAuthorizationOperation() throws {
         let root = URL(fileURLWithPath: #filePath)
@@ -479,9 +549,12 @@ final class UnifiedSourceFindingTests: XCTestCase {
             encoding: .utf8
         )
 
-        XCTAssertTrue(source.contains("private func reportThreat(_ event: ESEvent)"))
-        XCTAssertFalse(source.contains("self.pushEvent(threat)"))
-        XCTAssertFalse(source.contains("pushEvent(ransomwareEvent)"))
+        let start = try XCTUnwrap(source.range(of: "private func reportThreat(")).upperBound
+        let end = try XCTUnwrap(source[start...].range(of: "\n    }")).lowerBound
+        let reporter = source[start..<end]
+        XCTAssertTrue(reporter.contains("sendThreatToApp("))
+        XCTAssertFalse(reporter.contains("sendEventToApp("))
+        XCTAssertNil(source.range(of: #"pushEvent\(\s*(threat|ransomwareEvent)\b"#, options: .regularExpression))
     }
 
     @MainActor
@@ -1090,6 +1163,17 @@ final class UnifiedSourceFindingTests: XCTestCase {
 
 final class ScamGuardianTests: XCTestCase {
     private let guardian = ScamGuardian()
+
+    func testBuiltInValidationCarriesTestEvidenceOnlyForItsKnownDestination() {
+        let host = ScamGuardian.validationDomain
+        for destination in [host, "check." + host] {
+            XCTAssertNotNil(ScamGuardian.builtInTestIdentifier(normalizedHost: destination, reason: .knownThreat, signedMatch: nil))
+        }
+        XCTAssertNil(ScamGuardian.builtInTestIdentifier(normalizedHost: "different.invalid", reason: .knownThreat, signedMatch: nil))
+        XCTAssertNil(ScamGuardian.builtInTestIdentifier(normalizedHost: host, reason: .connectionRate, signedMatch: nil))
+        let signed = NetworkIndicatorSnapshot.Match(identifier: nil, provenance: .init(version: 1, issuedAt: .now, expiresAt: .distantFuture))
+        XCTAssertNil(ScamGuardian.builtInTestIdentifier(normalizedHost: host, reason: .knownThreat, signedMatch: signed))
+    }
 
     func test_exactAndSubdomainPhishingMatches() {
         XCTAssertTrue(guardian.isSuspicious(host: "nick-scam-test.invalid"))

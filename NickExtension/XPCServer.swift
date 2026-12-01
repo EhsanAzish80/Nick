@@ -85,6 +85,7 @@ final class ESXPCServer: NSObject {
     })
     private let settingsStore = PrivilegedIncidentFileStore(
         fileURL: URL(fileURLWithPath: "/Library/Application Support/com.ehsanazish.nick/state/settings.json"),
+        payloadKind: .settings,
         writeObserver: { writer, bytes in
             EndpointSecurityClient.healthMetrics.recordDiskWrite(writer: writer, bytes: bytes)
         }
@@ -218,7 +219,7 @@ final class ESXPCServer: NSObject {
 
     /// Pushes a JSON-encoded `RemediationReport` to the container app (Phase 3+).
     func sendRemediationToApp(_ reportData: Data) {
-        eventStore.append(.init(kind: .remediation, payload: reportData))
+        eventStore.appendSynchronously(.init(kind: .remediation, payload: reportData))
         withAppProxy { proxy in
             proxy.reportRemediationAction(reportData)
         }
@@ -419,7 +420,9 @@ extension ESXPCServer: NickExtensionXPCProtocol {
 
     func getExtensionHealth(reply: @escaping (Data) -> Void) {
         let path = "/Library/Application Support/com.ehsanazish.nick/extension_health.json"
-        reply(FileManager.default.contents(atPath: path) ?? Data())
+        guard let stored = RegularFilePrefixReader.read(path: path, maximumBytes: ExtensionHealthPublication.maximumStoredBytes),
+              let expanded = try? ExtensionHealthPublication.expandedJSON(stored) else { reply(Data()); return }
+        reply(expanded)
     }
 
     func registerStorageOperation(_ payload: Data, reply: @escaping (Bool) -> Void) {
@@ -741,9 +744,12 @@ extension ESXPCServer: NickExtensionXPCProtocol {
                 return
             }
             guard result.isThreat else {
+                let message = result.patternScanCompleted
+                    ? "Nick re-scanned the file and could not confirm the detection. The file was not moved."
+                    : "Nick could not finish scanning this file. Retry quarantine when protection is ready."
                 reply(
                     false,
-                    "Nick re-scanned the file and could not confirm the detection. The file was not moved.",
+                    message,
                     nil
                 )
                 return

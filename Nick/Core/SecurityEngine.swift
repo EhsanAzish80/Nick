@@ -118,7 +118,7 @@ private struct PendingIncidentAction {
     let id: UUID
     let action: IncidentActionKind
     let alertID: UUID
-    let mutation: (ThreatAlert) -> Void
+    let mutation: (ThreatAlert, SuppressionRule?) -> Void
 }
 
 extension ThreatAlert {
@@ -417,14 +417,21 @@ final class SecurityEngine {
     /// Highest attention level among alerts that are still actionable. Historical
     /// records whose file/process has gone away do not keep the menu-bar icon red.
     var menuBarAttentionState: MenuBarAttentionState {
-        MenuBarAttentionState.evaluate(activeActionableAlerts)
+        let minimum: MenuBarAttentionState = protectionSensorsRunning == true ? .protected : .review
+        return max(minimum, MenuBarAttentionState.evaluate(activeActionableAlerts))
     }
 
     /// Consumer-facing alerts that still have actionable evidence.
     var activeActionableAlerts: [ThreatAlert] {
-        _ = incidentPresentationRevision
-        return alerts.filter { alert in
-            incident(for: alert)?.requiresAttention ?? displayStatus(for: alert).contributesToProtectionStatus
+        activeActionablePresentations.map(\.technicalDetail)
+    }
+
+    var activeActionablePresentations: [UserFacingAlert] {
+        let byAlertID = Dictionary(visibleIncidents.map { ($0.alert.id, $0) },
+                                   uniquingKeysWith: { first, _ in first })
+        return userFacingAlerts.filter { presentation in
+            if let incident = byAlertID[presentation.id] { return incident.requiresAttention }
+            return IncidentDisplayStatus(alert: presentation.technicalDetail).contributesToProtectionStatus
         }
     }
 
@@ -465,13 +472,21 @@ final class SecurityEngine {
         return status.contributesToProtectionStatus || (showInformational && status == .observed)
     }
 
+    private var protectionSensorsRunning: Bool? {
+        endpointAvailability().sensorRunning.map { $0 && activePipelineStatus == .running }
+    }
+
     /// Canonical status/count consumed by every top-level protection surface.
     var protectionStatus: ProtectionStatus {
+        protectionStatus(actionableAlerts: activeActionableAlerts)
+    }
+
+    func protectionStatus(actionableAlerts: [ThreatAlert]) -> ProtectionStatus {
         ProtectionStatus.evaluate(
-            actionableAlerts: activeActionableAlerts.filter { !$0.isTestIndicator },
+            actionableAlerts: actionableAlerts.filter { !$0.isTestIndicator },
             incidents: incidentStore.incidents.filter { !$0.alert.isTestIndicator },
             auditIssueCount: auditResults.filter { $0.status != .pass && $0.status != .unknown }.count,
-            sensorRunning: activePipelineStatus == .running
+            sensorRunning: protectionSensorsRunning
         )
     }
 
@@ -527,7 +542,11 @@ final class SecurityEngine {
 
     // MARK: - Init
 
-    init(incidentSeenDefaults: UserDefaults = .standard) {
+    let endpointAvailability: @MainActor () -> EndpointHealth.Availability
+
+    init(incidentSeenDefaults: UserDefaults = .standard,
+         endpointAvailability: @escaping @MainActor () -> EndpointHealth.Availability = { .unavailable }) {
+        self.endpointAvailability = endpointAvailability
         incidentSeenStore = IncidentSeenStore(defaults: incidentSeenDefaults)
         incidentStore.configure(
             trustedProcessList: trustedProcessList,
@@ -615,8 +634,12 @@ final class SecurityEngine {
     func confirmIncidentStorePersistence(generation: UInt64) {
         incidentStore.confirmDurablePersistence(generation: generation)
         let confirmedAlerts = durableIncidentNotifications.confirm(generation: generation)
-        guard !confirmedAlerts.isEmpty else { return }
+        let bannerIDs = Set(confirmedAlerts.map(\.id))
+        let refreshes = durableIncidentNotifications.confirmRefreshes(generation: generation)
+            .filter { !bannerIDs.contains($0.id) }
+        guard !confirmedAlerts.isEmpty || !refreshes.isEmpty else { return }
         Task { @MainActor in
+            for alert in refreshes { await NotificationManager.shared.refreshDelivered(for: alert) }
             let (formatter, outputs) = buildPipeline()
             var deliveredAlertIDs: [UUID] = []
             for alert in confirmedAlerts {
@@ -901,6 +924,7 @@ final class SecurityEngine {
     /// Clears all collected data and alerts.
     func reset() async {
         alerts = []
+        userFacingAlerts = []
         auditResults = []
         firewallAllowlist = nil
         persistenceItems = []
@@ -927,7 +951,7 @@ final class SecurityEngine {
             )
         }
         configureIncidentStore()
-        let result = incidentStore.ingest(candidates)
+        let result = await incidentStore.ingestValidatingPreferences(candidates)
         alerts = result.visibleAlerts
         rebuildUserFacingAlerts()
         return result.newlyActionable
@@ -960,7 +984,7 @@ final class SecurityEngine {
             topFeatures: [(signal.title, Double(signal.severity.rawValue) / 4.0)]
         )
         configureIncidentStore()
-        let result = incidentStore.ingest([alert])
+        let result = await incidentStore.ingestValidatingPreferences([alert])
         alerts = result.visibleAlerts
         rebuildUserFacingAlerts()
 #if DEBUG
@@ -973,6 +997,7 @@ final class SecurityEngine {
             // Keep historical evidence and review state while skipping startup banners.
             guard notify else { break }
             durableIncidentNotifications.stage(result.newlyActionable, for: generation)
+            durableIncidentNotifications.stageRefreshes(result.notificationRefreshes, for: generation)
             if result.newlyActionable.isEmpty {
                 networkIngestLogger.info(
                     "notification skipped id=\(signal.id.uuidString, privacy: .public) reason=no-actionable-candidate generation=\(generation, privacy: .public)"
@@ -998,9 +1023,9 @@ final class SecurityEngine {
     /// the existing incident rather than creating another card.
     @MainActor
     @discardableResult
-    func addAlert(_ alert: ThreatAlert) -> [ThreatAlert] {
+    func addAlert(_ alert: ThreatAlert) async -> [ThreatAlert] {
         configureIncidentStore()
-        let result = incidentStore.ingest([alert])
+        let result = await incidentStore.ingestValidatingPreferences([alert])
         alerts = result.visibleAlerts
         rebuildUserFacingAlerts()
         return result.newlyActionable
@@ -1008,9 +1033,9 @@ final class SecurityEngine {
 
     /// Merges new alerts from the real-time pipeline by stable incident identity.
     /// Alerts whose `deduplicationKey` has been previously dismissed are silently dropped.
-    func mergeAlerts(_ newAlerts: [ThreatAlert]) {
+    func mergeAlerts(_ newAlerts: [ThreatAlert]) async {
         configureIncidentStore()
-        alerts = incidentStore.ingest(newAlerts).visibleAlerts
+        alerts = await incidentStore.ingestValidatingPreferences(newAlerts).visibleAlerts
         rebuildUserFacingAlerts()
     }
 
@@ -1087,7 +1112,7 @@ final class SecurityEngine {
     /// Removes a single alert by ID and persists its `deduplicationKey` so it
     /// is suppressed on future scans until that dismissal is reset.
     func dismissAlert(_ id: UUID) {
-        performAuthenticatedIncidentAction(.dismissed, alertID: id) { [weak self] alert in
+        performAuthenticatedIncidentAction(.dismissed, alertID: id) { [weak self] alert, _ in
             SignalTelemetry.shared.record(signals: alert.contributingSignals, verdict: .falsePositive)
             self?.incidentStore.performAuthenticatedUserAction(.dismissed, alertID: id)
         }
@@ -1097,7 +1122,7 @@ final class SecurityEngine {
     /// incident action path. Merely opening or closing the detail never calls
     /// this method.
     func markAlertReviewed(_ id: UUID) {
-        performAuthenticatedIncidentAction(.reviewed, alertID: id) { [weak self] _ in
+        performAuthenticatedIncidentAction(.reviewed, alertID: id) { [weak self] _, _ in
             self?.incidentStore.performAuthenticatedUserAction(.reviewed, alertID: id)
         }
     }
@@ -1105,7 +1130,7 @@ final class SecurityEngine {
     /// Hides the current alert without classifying it as a false positive or
     /// suppressing future detections of the same pattern.
     func hideAlert(_ id: UUID) {
-        performAuthenticatedIncidentAction(.hidden, alertID: id) { [weak self] _ in
+        performAuthenticatedIncidentAction(.hidden, alertID: id) { [weak self] _, _ in
             self?.incidentStore.performAuthenticatedUserAction(.hidden, alertID: id)
         }
     }
@@ -1114,17 +1139,36 @@ final class SecurityEngine {
     /// detections cannot be muted; reviewable shell-profile and SSH-key changes
     /// may be acknowledged so normal developer workflows do not alert repeatedly.
     func allowAlertOnce(_ id: UUID) {
-        performAuthenticatedIncidentAction(.allowedOnce, alertID: id) { [weak self] alert in
+        performAuthenticatedIncidentAction(.allowedOnce, alertID: id) { [weak self] alert, _ in
             SignalTelemetry.shared.record(signals: alert.contributingSignals, verdict: .falsePositive)
             self?.incidentStore.performAuthenticatedUserAction(.allowedOnce, alertID: id)
         }
     }
 
-    /// Trusts a user-confirmed application/process for future behavioural
-    /// correlation. Exact malware hash detections are intentionally excluded
-    /// from this preference.
+    /// Review-only behavior retains its existing learning/suppression flow.
+    /// Eligible protected observations receive a notification-only preference;
+    /// this never grants file access, actor-wide trust or an enforcement allow.
     func alwaysAllowBehavior(from alertID: UUID) {
-        performAuthenticatedIncidentAction(.alwaysAllowed, alertID: alertID) { [weak self] alert in
+        // Adding a settings preference requires the existing reducing-action
+        // authorization even when the incident itself is only marked reviewed.
+        performAuthenticatedIncidentAction(.alwaysAllowed, alertID: alertID) { [weak self] alert, preference in
+            if alert.hasProtectedEvidence {
+                guard let self else { return }
+                guard let current = self.alerts.first(where: { $0.id == alertID }),
+                      let approvedContext = SuppressionRule.protectedNotificationFingerprint(for: alert),
+                      SuppressionRule.protectedNotificationFingerprint(for: current) == approvedContext,
+                      let preference, preference.protectedNotificationContext == approvedContext else {
+                    self.incidentActionRetryMessage = "Nick could not verify an eligible exact notification preference. Protection and alerts are unchanged."
+                    return
+                }
+                self.incidentStore.performAuthenticatedUserAction(.reviewed, alertID: alertID, notificationPreferenceContext: preference.protectedNotificationContext)
+                self.suppressionRules = self.suppressionRules.filter {
+                    $0.protectedNotificationContext != preference.protectedNotificationContext
+                } + [preference]
+                self.configureIncidentStore()
+                self.syncAlertsFromStore()
+                return
+            }
             guard let self,
                   let process = TrustedProcessList.eligibleProcess(in: alert),
                   case .signed(let teamID, let signingID?) = process.signingStatus,
@@ -1154,6 +1198,10 @@ final class SecurityEngine {
         }
     }
 
+    func canQuietProtectedNotifications(_ alert: ThreatAlert) -> Bool {
+        SuppressionRule.protectedNotificationFingerprint(for: alert) != nil
+    }
+
     /// Whether this review action feeds the two-occurrence local learning
     /// flow instead of installing an immediate seven-day suppression rule.
     func contributesToVerdictLearning(_ alert: ThreatAlert) -> Bool {
@@ -1164,7 +1212,7 @@ final class SecurityEngine {
     /// `deduplicationKey` to `dismissedAlertKeys`.  The same threat pattern will
     /// reappear in the alert list if the binary is re-run.
     func resolveAlert(_ id: UUID) {
-        performAuthenticatedIncidentAction(.resolved, alertID: id) { [weak self] alert in
+        performAuthenticatedIncidentAction(.resolved, alertID: id) { [weak self] alert, _ in
             SignalTelemetry.shared.record(signals: alert.contributingSignals, verdict: .truePositive)
             self?.incidentStore.performAuthenticatedUserAction(.resolved, alertID: id)
         }
@@ -1195,7 +1243,7 @@ final class SecurityEngine {
     private func performAuthenticatedIncidentAction(
         _ action: IncidentActionKind,
         alertID: UUID,
-        mutation: @escaping (ThreatAlert) -> Void
+        mutation: @escaping (ThreatAlert, SuppressionRule?) -> Void
     ) {
         guard alerts.contains(where: { $0.id == alertID }) else { return }
         pendingIncidentAction = PendingIncidentAction(
@@ -1245,13 +1293,24 @@ final class SecurityEngine {
                 }
                 return
             }
+            var preference: SuppressionRule?
+            if request.action == .alwaysAllowed, alert.hasProtectedEvidence,
+               let current = self.alerts.first(where: { $0.id == request.alertID }),
+               let context = SuppressionRule.protectedNotificationFingerprint(for: alert),
+               SuppressionRule.protectedNotificationFingerprint(for: current) == context {
+                // Keep one-use authorization data out of shared state across this await.
+                preference = await self.incidentStore.protectedNotificationPreference(for: alert)
+                guard self.pendingIncidentAction?.id == request.id else { return }
+            }
             self.nextIncidentStoreAuthorization = approval.authorizationExternalForm
-            request.mutation(alert)
+            self.nextSecuritySettingsAuthorization = approval.authorizationExternalForm
+            self.incidentActionRetryMessage = nil
+            request.mutation(alert, preference)
             // A guarded mutation may decide it cannot safely change state.
             // Do not let that approval authorize a later, unrelated write.
             self.nextIncidentStoreAuthorization = nil
+            self.nextSecuritySettingsAuthorization = nil
             self.pendingIncidentAction = nil
-            self.incidentActionRetryMessage = nil
             self.syncAlertsFromStore()
         }
     }
@@ -1287,44 +1346,33 @@ final class SecurityEngine {
     /// Lazily-created exact-hash scanner backed by the validated bundled catalog.
     private var bundledHashFileScanner: BundledHashFileScanner?
 
-    /// Scans a single file or directory with the bundled exact-hash catalog and YARA rules.
-    ///
-    /// The YARA engine is compiled lazily on first use from the `Rules` directory
-    /// inside the app bundle. If the bundle does not contain a `Rules` directory
-    /// (development builds), the engine is still initialised and will return no
-    /// matches rather than crashing.
-    ///
-    /// - Parameter url: The file or directory URL to scan.
-    /// - Returns: All YARA matches found in the target.
-    /// - Throws: `YARAError` if the engine cannot initialise or the scan fails.
-    func scanFile(at url: URL) async throws -> [YARAMatch] {
+    /// Each detector contributes its own findings and coverage, including when
+    /// the other detector is unavailable during setup or while reading a file.
+    func scanWithCoverage(at url: URL) async throws -> ManualScanOutcome {
         if yaraEngine == nil {
-            let rulesDir = Bundle.main.resourceURL?
-                .appendingPathComponent("Rules").path ?? ""
-            yaraEngine = try YARAEngine(rulesDirectory: rulesDir)
+            let rulesDir = Bundle.main.resourceURL?.appendingPathComponent("Rules").path ?? ""
+            yaraEngine = try? YARAEngine(rulesDirectory: rulesDir)
         }
-        guard let engine = yaraEngine else { throw YARAError.noRulesCompiled }
         if bundledHashFileScanner == nil {
-            bundledHashFileScanner = try BundledHashFileScanner(bundle: .main)
+            bundledHashFileScanner = try? BundledHashFileScanner(bundle: .main)
         }
-        guard let hashScanner = bundledHashFileScanner else {
-            throw BundledHashFileScanner.ScannerError.catalogMissing
+        let engine = yaraEngine
+        let hashScanner = bundledHashFileScanner
+        let work = Task.detached(priority: .utility) {
+            @Sendable func patterns(_ file: URL) throws -> [YARAMatch] {
+                guard let engine else { throw YARAError.noRulesCompiled }
+                return try engine.scanFileBlocking(at: file.path)
+            }
+            @Sendable func hash(_ file: URL) throws -> YARAMatch? {
+                guard let hashScanner else { throw BundledHashFileScanner.ScannerError.catalogMissing }
+                return try hashScanner.scanFile(at: file)
+            }
+            try Task.checkCancellation()
+            if url.hasDirectoryPath {
+                return try ManualScanOutcome.scanFolder(url, yara: patterns, hash: hash)
+            }
+            return ManualScanOutcome.scanFile(url, yara: patterns, hash: hash)
         }
-        if url.hasDirectoryPath {
-            async let yaraMatches = engine.scanDirectory(at: url.path, recursive: true)
-            async let hashMatches = Task.detached {
-                try hashScanner.scanDirectory(at: url)
-            }.value
-            return try await yaraMatches + hashMatches
-        }
-        async let yaraMatches = engine.scanFile(at: url.path)
-        async let hashMatch = Task.detached {
-            try hashScanner.scanFile(at: url)
-        }.value
-        var results = try await yaraMatches
-        if let hashMatch = try await hashMatch {
-            results.append(hashMatch)
-        }
-        return results
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 }

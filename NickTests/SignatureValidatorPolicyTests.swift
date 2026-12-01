@@ -57,6 +57,21 @@ final class SignatureValidatorPolicyTests: XCTestCase {
         XCTAssertTrue(SignatureValidator.isSealedSystemBinaryPath("/sbin/mount"))
     }
 
+    func testWritableMountedVolumesAndFirmlinksStayOutsideReadMutesAndSigningShortcut() {
+        for path in [
+            "/System/Volumes/Data/Users/example/Documents/test",
+            "/System/Volumes/Preboot/test", "/System/Library/AssetsV2/test",
+            "/System/Library/Caches/test", "/usr/libexec/cups/test", "/usr/share/snmp/test",
+            "/Library/Apple/test", "/System/Applications/../Volumes/Data/test"
+        ] {
+            XCTAssertFalse(SignatureValidator.isSealedSystemBinaryPath(path), path)
+            XCTAssertTrue(ExecutionTrustPolicy.shouldScanOnExec(path: path, hasTrustedSigner: false), path)
+            if !path.contains("/../") {
+                XCTAssertFalse(ExecutionTrustPolicy.sealedReadTargetPrefixes.contains { path.hasPrefix($0) }, path)
+            }
+        }
+    }
+
     func test_sealedSystemBinaryPreservesSigningIdentifier() {
         XCTAssertEqual(
             SignatureValidator.shared.evaluate(binaryPath: "/bin/zsh"),

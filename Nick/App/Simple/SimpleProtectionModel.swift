@@ -10,6 +10,7 @@ enum SimpleProtectionCopy {
 
     /// Navigation subtitle, e.g. "Everything is on" or "2 of 4 paused".
     static func subtitle(for cards: [ProtectionCard]) -> String {
+        if cards.contains(where: { $0.status == .checking }) { return "Checking protection" }
         let notOn = cards.filter { $0.status != .on }.count
         if notOn == 0 { return "Everything is on" }
         return "\(notOn) of \(cards.count) need\(notOn == 1 ? "s" : "") attention"
@@ -48,7 +49,7 @@ struct ProtectionFix: Equatable {
     static let securityExtensionURL = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
 
     static func fix(for card: ProtectionCard, networkState: NetworkProtectionManager.State) -> ProtectionFix? {
-        guard card.status != .on else { return nil }
+        guard card.status != .on, card.status != .checking else { return nil }
         switch card.group {
         case .appsAndDownloads, .cameraAndMicrophone:
             return ProtectionFix(

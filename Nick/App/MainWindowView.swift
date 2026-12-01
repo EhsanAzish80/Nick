@@ -85,10 +85,12 @@ struct MainWindowView: View {
                 }
             }
             .task {
+                WindowActivationDiagnostics.shared.record(.viewTaskBeforeActivation)
                 // Switch to .regular before calling requestAuthorization — macOS
                 // silently drops the dialog for .accessory-policy apps.
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate()
+                WindowActivationDiagnostics.shared.record(.viewTaskAfterActivation)
                 let settings = await UNUserNotificationCenter.current().notificationSettings()
                 if settings.authorizationStatus == .denied {
                     notificationsDenied = true
@@ -142,6 +144,7 @@ struct MainWindowView: View {
         .tint(Color.nickAccent)
         .preferredColorScheme(resolvedColorScheme)
         .onAppear {
+            WindowActivationDiagnostics.shared.record(.viewAppeared)
             NSApp.setActivationPolicy(.regular)
             (NSApp.delegate as? AppDelegate)?.openSettingsAction = {
                 selectedSection = .settings
@@ -151,9 +154,9 @@ struct MainWindowView: View {
                 openWindow(id: "main")
             }
         }
-        .onDisappear {
-            NSApp.setActivationPolicy(.accessory)
-        }
+        // View disappearance is not a window close (SwiftUI can replace this
+        // hierarchy while its window remains visible). MainWindowDelegate owns
+        // the explicit close-to-menu-bar transition.
         .onReceive(NotificationCenter.default.publisher(for: .nickScanFileRequest)) { note in
             // Store the URL on the engine so the scanner view can pick it up
             // when it appears — avoids the race where the scanner view's
@@ -1451,6 +1454,7 @@ struct ScannerDetailView: View {
     @State private var fileScanResults:   [YARAMatch]   = []
     @State private var isFileScanRunning: Bool          = false
     @State private var fileScanError:     String?       = nil
+    @State private var fileScanCoverage: ManualScanOutcome?
     @State private var fileScanSummary:   FileScanSummary? = nil
     @State private var fileScanDuration:  TimeInterval  = 0
     @State private var showFileScanSheet: Bool          = false
@@ -1463,7 +1467,7 @@ struct ScannerDetailView: View {
     // MARK: - Body
 
     var body: some View {
-        if scanner.hasCompletedScan {
+        if scanner.hasCompletedScan || scanner.wasCancelled {
             DeepScanResultsView(
                 scanner:      scanner,
                 ignoredPaths: ignoredPaths,
@@ -1521,7 +1525,8 @@ struct ScannerDetailView: View {
                     isScanning: isFileScanRunning,
                     error:      fileScanError,
                     summary:    fileScanSummary,
-                    duration:   fileScanDuration
+                    duration:   fileScanDuration,
+                    coverage: fileScanCoverage
                 )
             }
         }
@@ -1581,7 +1586,7 @@ struct ScannerDetailView: View {
                                     onlyOnPower: onlyOnPower,
                                     ignoredPaths: ignoredPaths
                                 ) { [engine] path in
-                                    try await engine.scanFile(at: URL(fileURLWithPath: path))
+                                    try await engine.scanWithCoverage(at: URL(fileURLWithPath: path))
                                 } onCompletion: { [xpcClient] in
                                     guard let operationID else { return }
                                     await xpcClient.finishStorageOperation(
@@ -1828,6 +1833,7 @@ struct ScannerDetailView: View {
         fileScanResults   = []
         fileScanError     = nil
         fileScanSummary   = nil
+        fileScanCoverage  = nil
         fileScanDuration  = 0
         isFileScanRunning = true
         showFileScanSheet = true
@@ -1838,10 +1844,11 @@ struct ScannerDetailView: View {
                 scopedPaths: [url.path]
             )
             do {
-                async let resultsTask = engine.scanFile(at: url)
+                async let resultsTask = engine.scanWithCoverage(at: url)
                 async let summaryTask = FileScanSummary.analyze(url: url)
                 let (results, summary) = try await (resultsTask, summaryTask)
-                fileScanResults = results
+                fileScanResults = results.matches
+                fileScanCoverage = results
                 fileScanSummary = summary
             } catch {
                 fileScanError = error.localizedDescription
@@ -1985,10 +1992,10 @@ private struct DeepScanResultsView: View {
 
                 Divider().padding(.vertical, NickSpacing.xs)
 
-                Text("Deep Scan Results")
+                Text(scanner.wasCancelled || scanner.timeBudgetExceeded ? "Deep Scan stopped early" : "Deep Scan Results")
                     .font(.nickSubtitle)
                     .foregroundStyle(Color.textPrimary)
-                Text("\(scanner.totalFiles.formatted()) files · \(scanner.results.count) raw rule match\(scanner.results.count == 1 ? "" : "es") · \(actionableCount) finding\(actionableCount == 1 ? "" : "s") need review · \(formatTime(scanner.elapsedTime))")
+                Text("\(ManualScanOutcome(checkedFiles: scanner.scannedFiles, partiallyCheckedFiles: scanner.partiallyCheckedFiles, skippedEntries: scanner.skippedFiles).coverage) · \(scanner.results.count) raw rule match\(scanner.results.count == 1 ? "" : "es") · \(actionableCount) finding\(actionableCount == 1 ? "" : "s") need review · \(formatTime(scanner.elapsedTime))")
                     .font(.nickCaption)
                     .foregroundStyle(Color.textSecondary)
             }
@@ -2140,6 +2147,9 @@ private struct DeepScanResultsView: View {
             var scan_date: String
             var scan_duration_seconds: Int
             var files_scanned: Int
+            var partially_checked: Int
+            var unchecked: Int
+            var stopped_early: Bool
             var nick_version: String
             var yara_version: String
             var results: [ExportResult]
@@ -2159,7 +2169,10 @@ private struct DeepScanResultsView: View {
         let report  = Report(
             scan_date:              iso.string(from: Date()),
             scan_duration_seconds:  Int(scanner.elapsedTime),
-            files_scanned:          scanner.totalFiles,
+            files_scanned:          scanner.scannedFiles,
+            partially_checked:      scanner.partiallyCheckedFiles,
+            unchecked:              scanner.skippedFiles,
+            stopped_early:          scanner.wasCancelled || scanner.timeBudgetExceeded,
             nick_version:           version,
             yara_version:           "4.5.2",
             results:                rows

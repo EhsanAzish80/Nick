@@ -201,6 +201,11 @@ public final class ExtensionXPCClient: NSObject {
 
     /// Authenticated health snapshot returned by the system extension.
     public private(set) var extensionHealth: [String: Any]?
+    private var hasCheckedEndpointHealth = false
+    var endpointAvailability: EndpointHealth.Availability {
+        guard hasCheckedEndpointHealth else { return .checking }
+        return isConnected && EndpointHealth.isProtectionActive(extensionHealth) ? .active : .unavailable
+    }
 
     public private(set) var suppressedByDismissalCount = 0
     public private(set) var ackWithoutPersistenceCount = 0
@@ -324,76 +329,71 @@ public final class ExtensionXPCClient: NSObject {
         conn.exportedInterface = NSXPCInterface(with: NickAppXPCProtocol.self)
         conn.exportedObject    = self
 
-        conn.invalidationHandler = { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                Self.logger.warning("XPC connection to extension invalidated")
-                self.isConnected = false
-                self.connection = nil
-                self.failIncidentWriteWaitersOnConnectionLoss()
-                self.recordAppObservedProtectionGap(reason: "Endpoint Security connection invalidated")
-                self.scheduleReconnect()
-            }
-        }
-        conn.interruptionHandler = { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                Self.logger.warning("XPC connection to extension interrupted — extension may have crashed")
-                self.isConnected = false
-                self.recordAppObservedProtectionGap(reason: "Endpoint Security connection interrupted")
-                self.scheduleReconnect()
-            }
-        }
-
+        let statusCompletion = MainActorOneShot<Bool>(completion: bindConnection(conn))
         conn.resume()
-        connection = conn
-        isConnected = false
-        Self.logger.info("XPC connection to NickExtension opened; verifying ES client status")
 
-        // Opening an NSXPCConnection does not prove the service exists or that
-        // its Endpoint Security client started successfully. Only promote the
-        // connection after the extension answers its status request.
-        let errorHandler: @Sendable (Error) -> Void = { [weak self] error in
+        // The transport error, timeout and reply all complete the same request.
+        let errorHandler: @Sendable (Error) -> Void = { error in
             Self.logger.warning("Extension status verification failed: \(error.localizedDescription)")
-            Task { @MainActor [weak self] in
-                self?.scheduleReconnect()
-            }
+            statusCompletion.resolve(false)
         }
         guard let proxy = conn.remoteObjectProxyWithErrorHandler(errorHandler)
             as? NickExtensionXPCProtocol else {
-            scheduleReconnect()
+            statusCompletion.resolve(false)
             return
-        }
-        let statusCompletion = OneShotReply<Bool> { [weak self] active in
-            Task { @MainActor [weak self] in
-                self?.isConnected = active
-                Self.logger.info("Verified extension status: isActive=\(active)")
-                if active {
-                    self?.reconnectAttempt = 0
-                    self?.reconnectTask?.cancel()
-                    self?.reconnectTask = nil
-                    self?.drainAppObservedProtectionGaps()
-                    self?.startHealthRefresh()
-                    self?.loadPersistedEvents()
-                    self?.loadPendingFIMViolations()
-                    if self?.incidentBootstrapCompleted == true {
-                        self?.drainIncidentStoreWrites()
-                        self?.flushSecuritySettingsIfNeeded()
-                    } else {
-                        self?.bootstrapIncidentStore(
-                            legacyPayload: self?.bootstrapLegacyPayload,
-                            completion: self?.bootstrapCompletion
-                        )
-                    }
-                } else {
-                    self?.scheduleReconnect()
-                }
-            }
         }
         let statusReply: @Sendable (Bool) -> Void = { statusCompletion.resolve($0) }
         proxy.getStatus(reply: statusReply)
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
             statusCompletion.resolve(false)
+        }
+    }
+
+    /// Every callback belongs to one transport. Queued callbacks can outlive
+    /// invalidation and arrive after a replacement has already connected.
+    private func bindConnection(_ conn: NSXPCConnection) -> @MainActor (Bool) -> Void {
+        connection = conn
+        isConnected = false
+        Self.logger.info("XPC connection to NickExtension opened; verifying ES client status")
+        conn.invalidationHandler = { [weak self, weak conn] in
+            Task { @MainActor [weak self, weak conn] in
+                guard let self, let conn, self.connection === conn else { return }
+                Self.logger.warning("XPC connection to extension invalidated")
+                self.failIncidentWriteWaitersOnConnectionLoss()
+                self.recordAppObservedProtectionGap(reason: "Endpoint Security connection invalidated")
+                self.scheduleReconnect()
+            }
+        }
+        conn.interruptionHandler = { [weak self, weak conn] in
+            Task { @MainActor [weak self, weak conn] in
+                guard let self, let conn, self.connection === conn else { return }
+                Self.logger.warning("XPC connection to extension interrupted — extension may have crashed")
+                self.recordAppObservedProtectionGap(reason: "Endpoint Security connection interrupted")
+                self.scheduleReconnect()
+            }
+        }
+        return { [weak self, weak conn] active in
+            guard let self, let conn, self.connection === conn else { return }
+            self.isConnected = active
+            Self.logger.info("Verified extension status: isActive=\(active)")
+            guard active else {
+                self.scheduleReconnect()
+                return
+            }
+            self.reconnectAttempt = 0
+            self.reconnectTask?.cancel()
+            self.reconnectTask = nil
+            self.drainAppObservedProtectionGaps()
+            self.startHealthRefresh()
+            self.loadPersistedEvents()
+            self.loadPendingFIMViolations()
+            if self.incidentBootstrapCompleted {
+                self.drainIncidentStoreWrites()
+                self.flushSecuritySettingsIfNeeded()
+            } else {
+                self.bootstrapIncidentStore(legacyPayload: self.bootstrapLegacyPayload,
+                                            completion: self.bootstrapCompletion)
+            }
         }
     }
 
@@ -403,12 +403,14 @@ public final class ExtensionXPCClient: NSObject {
         onError: (@Sendable (Error) -> Void)? = nil
     ) -> NickExtensionXPCProtocol? {
         guard let connection else { return nil }
-        let handler: @Sendable (Error) -> Void = { [weak self] error in
+        let retireIfCurrent: @MainActor @Sendable () -> Void = { [weak self, weak connection] in
+            guard let self, let connection, self.connection === connection else { return }
+            self.failIncidentWriteWaitersOnConnectionLoss()
+            self.scheduleReconnect()
+        }
+        let handler: @Sendable (Error) -> Void = { error in
             onError?(error)
-            Task { @MainActor [weak self] in
-                self?.failIncidentWriteWaitersOnConnectionLoss()
-                self?.scheduleReconnect()
-            }
+            Task { @MainActor in retireIfCurrent() }
         }
         return connection.remoteObjectProxyWithErrorHandler(handler) as? NickExtensionXPCProtocol
     }
@@ -568,6 +570,8 @@ public final class ExtensionXPCClient: NSObject {
                 reply.resolve(Data())
             }
         }
+        guard self.connection === connection else { return }
+        hasCheckedEndpointHealth = true
         extensionHealth = data.isEmpty
             ? nil
             : (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -809,7 +813,21 @@ public final class ExtensionXPCClient: NSObject {
         }
     }
 
+    private func retireTransport() {
+        hasCheckedEndpointHealth = true
+        extensionHealth = nil
+        isConnected = false
+        healthRefreshTask?.cancel()
+        healthRefreshTask = nil
+        let retiring = connection
+        connection = nil
+        retiring?.invalidationHandler = nil
+        retiring?.interruptionHandler = nil
+        retiring?.invalidate()
+    }
+
     private func scheduleReconnect() {
+        retireTransport()
         guard reconnectTask == nil else { return }
         guard incidentBootstrapCompleted || reconnectAttempt < 12 else {
             Self.logger.error("Incident-store bootstrap failed after repeated XPC reconnects")
@@ -819,14 +837,6 @@ public final class ExtensionXPCClient: NSObject {
 
         reconnectAttempt += 1
         let delayNanoseconds = UInt64(min(reconnectAttempt, 4)) * 500_000_000
-        isConnected = false
-        healthRefreshTask?.cancel()
-        healthRefreshTask = nil
-        connection?.invalidationHandler = nil
-        connection?.interruptionHandler = nil
-        connection?.invalidate()
-        connection = nil
-
         reconnectTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: delayNanoseconds)
             guard let self, !Task.isCancelled else { return }
@@ -856,12 +866,12 @@ public final class ExtensionXPCClient: NSObject {
         legacyPayload: Data?,
         completion: (@MainActor @Sendable (PrivilegedIncidentStoreRecord?, Bool) -> Void)?
     ) {
-        guard let proxy = extensionProxy() else {
+        guard let connection, let proxy = extensionProxy() else {
             scheduleReconnect()
             return
         }
-        let completion = MainActorOneShot<Data> { [weak self] data in
-            guard let self else { return }
+        let completion = MainActorOneShot<Data> { [weak self, weak connection] data in
+            guard let self, let connection, self.connection === connection else { return }
             if let record = try? JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: data) {
                 self.incidentRevision = record.revision
                 self.finishIncidentBootstrap(record: record, migrated: false)
@@ -879,12 +889,12 @@ public final class ExtensionXPCClient: NSObject {
     }
 
     private func migrateLegacyIncidentStore(_ payload: Data) {
-        guard let proxy = extensionProxy() else {
+        guard let connection, let proxy = extensionProxy() else {
             scheduleReconnect()
             return
         }
-        let completion = MainActorOneShot<(Bool, Data)> { [weak self] result in
-            guard let self else { return }
+        let completion = MainActorOneShot<(Bool, Data)> { [weak self, weak connection] result in
+            guard let self, let connection, self.connection === connection else { return }
             let record = try? JSONDecoder().decode(
                 PrivilegedIncidentStoreRecord.self,
                 from: result.1
@@ -1299,9 +1309,7 @@ public final class ExtensionXPCClient: NSObject {
     public func disconnect() {
         reconnectTask?.cancel()
         reconnectTask = nil
-        connection?.invalidate()
-        connection  = nil
-        isConnected = false
+        retireTransport()
         failIncidentWriteWaitersOnConnectionLoss()
         incidentBootstrapCompleted = false
         bootstrapLegacyPayload = nil
@@ -1380,7 +1388,7 @@ public final class ExtensionXPCClient: NSObject {
         }
         guard threatEventIDsInFlight.insert(event.id).inserted else { return .failed }
         defer { threatEventIDsInFlight.remove(event.id) }
-        guard let finding = ExtensionFinding(event: event), let findingHandler else { return .failed }
+        guard let findingHandler, let finding = await ExtensionFinding.resolve(event: event) else { return .failed }
         let outcome = await findingHandler(finding)
         switch outcome {
         case .persisted(let requiredGeneration), .coalesced(let requiredGeneration):
@@ -1485,7 +1493,12 @@ public final class ExtensionXPCClient: NSObject {
     private func receive(_ event: ESEvent, deliverToEngine: Bool = true) {
         if !events.contains(where: { $0.id == event.id }) { events.insert(event, at: 0) }
         trim(&events)
-        if deliverToEngine, let finding = ExtensionFinding(event: event) { deliver(finding) }
+        if deliverToEngine, event.decision == .deny || event.threatName != nil {
+            Task { [weak self] in
+                guard let finding = await ExtensionFinding.resolve(event: event) else { return }
+                self?.deliver(finding)
+            }
+        }
     }
 
     private func receive(_ report: RemediationReport, deliverToEngine: Bool = true) {
@@ -1536,7 +1549,7 @@ public final class ExtensionXPCClient: NSObject {
     nonisolated static func isEnforcementEvidence(_ metadata: [String: String]) -> Bool {
         metadata["endpointDecision"] == "deny"
             || metadata["tamperDisposition"] == "blocked"
-            || ["blocked", "denied", "auth-deny", "killed", "quarantined"].contains(metadata["response"] ?? "")
+            || ["blocked", "denied", "auth-deny", "killed", "kill-signal-sent", "quarantined"].contains(metadata["response"] ?? "")
             || metadata["remediationStatus"] != nil
     }
 
@@ -1760,6 +1773,15 @@ public final class ExtensionXPCClient: NSObject {
     }
 
 #if DEBUG
+    /// Wire lifecycle callbacks without resuming the test connection or sending XPC.
+    func bindTransportForTesting(_ transport: NSXPCConnection, polling: Bool = false) -> @MainActor (Bool) -> Void {
+        let status = bindConnection(transport)
+        if polling { startHealthRefresh() }
+        return status
+    }
+
+    var pollingHealthForTesting: Bool { healthRefreshTask != nil }
+
     var reconnectScheduledForTesting: Bool { reconnectTask != nil }
 
     /// Reproduces a post-bootstrap interruption without requiring a live
@@ -1850,7 +1872,23 @@ struct ExtensionFinding: Sendable {
     let score: Double
     let recommendedAction: String
 
-    init?(event: ESEvent) {
+    private static let signingQueue = DispatchQueue(label: "com.ehsanazish.nick.finding-signatures", qos: .utility)
+
+    /// Presentation signature inspection can touch disk and Security services.
+    /// Keep it off MainActor; the existing ingest/durability path awaits it.
+    static func resolve(event: ESEvent,
+        signingResolver: @escaping @Sendable (String) -> SigningStatus = { SignatureValidator.shared.evaluate(binaryPath: $0) }
+    ) async -> ExtensionFinding? {
+        guard event.decision == .deny || event.threatName != nil else { return nil }
+        return await withCheckedContinuation { continuation in
+            signingQueue.async {
+                continuation.resume(returning: ExtensionFinding(event: event, signingResolver: signingResolver))
+            }
+        }
+    }
+
+    init?(event: ESEvent,
+          signingResolver: (String) -> SigningStatus = { SignatureValidator.shared.evaluate(binaryPath: $0) }) {
         guard event.decision == .deny || event.threatName != nil else { return nil }
         let filePath = event.filePath ?? event.processPath
         let isTamper = event.threatFamily == "tamper"
@@ -1858,7 +1896,7 @@ struct ExtensionFinding: Sendable {
         let isDocumentedUninstall = event.threatFamily == "nick-documented-uninstall"
         let isManagementObservation = event.threatFamily == "endpoint-management"
         let isProtectionContinuity = event.threatFamily == "protection-continuity"
-        let isAppleReviewEvent = event.metadata?["ruleTier"] == "review"
+        let isReviewEvent = event.metadata?["ruleTier"] == "review"
         let isObservedEvent = event.metadata?["ruleTier"] == "observed"
             || (isProtectionContinuity && event.metadata?["unobservedWindow"] == "false")
         let isTestIndicator = event.metadata?["category"] == "test"
@@ -1874,7 +1912,7 @@ struct ExtensionFinding: Sendable {
             severity = .critical
         } else if isManagementObservation || isNickMaintenance || isDocumentedUninstall {
             severity = .info
-        } else if isAppleReviewEvent {
+        } else if isReviewEvent {
             if isCredentialAccess, event.metadata?["signalSeverity"] == "info" {
                 severity = .info
             } else {
@@ -1904,11 +1942,11 @@ struct ExtensionFinding: Sendable {
             // ES message identity describes the pre-exec actor. Resolve the
             // target independently so `gh -> security` is presented as
             // `security, via gh` with security's signer.
-            signingStatus = SignatureValidator.shared.evaluate(binaryPath: actorPath)
+            signingStatus = signingResolver(actorPath)
         } else if let teamID = event.teamID, !teamID.isEmpty {
             signingStatus = .signed(teamID: teamID, signingID: event.signingID)
         } else if !actorPath.isEmpty {
-            signingStatus = SignatureValidator.shared.evaluate(binaryPath: actorPath)
+            signingStatus = signingResolver(actorPath)
         } else {
             signingStatus = .unknown
         }
@@ -1920,7 +1958,8 @@ struct ExtensionFinding: Sendable {
             parentName: usesExecTarget
                 ? URL(fileURLWithPath: event.processPath).lastPathComponent
                 : nil,
-            signingStatus: signingStatus
+            signingStatus: signingStatus,
+            metadata: ProcessMetadata(instance: usesExecTarget ? nil : event.actorInstance)
         )
         let isAuditEvent = isManagementObservation || isNickMaintenance || isDocumentedUninstall
         let ruleClass = (isTamper || isProtectionContinuity) ? "integrity" : (isAuditEvent ? "audit" : ((isRansomwareBehavior || isLOLBinBehavior) ? "behavior" : "signature"))
@@ -1954,6 +1993,9 @@ struct ExtensionFinding: Sendable {
         }
         if let rule = event.metadata?["rule"], !rule.isEmpty {
             metadata["rule"] = rule
+        }
+        if event.metadata?["detectionKind"] == "email-attachment" {
+            metadata["class"] = "behavior"
         }
         if isLOLBinBehavior {
             // The classifier's concrete reason is the behavior identity used
@@ -2004,10 +2046,14 @@ struct ExtensionFinding: Sendable {
         )
         score = event.decision == .deny
             ? 0.98
-            : (isObservedEvent ? 0.1 : ((isAuditEvent || isAppleReviewEvent) ? 0.35 : 0.9))
+            : (isObservedEvent ? 0.1 : ((isAuditEvent || isReviewEvent) ? 0.35 : 0.9))
+        if EvidenceRulePolicy.isMailHeuristicReview(signal) {
+            recommendedAction = "Check the sender and the attachment before opening it."
+            return
+        }
         recommendedAction = isProtectionContinuity
             ? "Protection has reconnected. Review the recorded interval if you did not expect the interruption."
-            : (isObservedEvent || isAuditEvent || isAppleReviewEvent)
+            : (isObservedEvent || isAuditEvent || isReviewEvent)
             ? "No action is needed if you ran this command."
             : "Review the event and investigate it if you do not recognise the activity."
     }
@@ -2049,6 +2095,10 @@ struct ExtensionFinding: Sendable {
             default:
                 return "Nick recorded a change in Endpoint Security protection availability."
             }
+        }
+        if event.metadata?["detectionKind"] == "email-attachment" {
+            let source = event.metadata?["mailSource"] ?? "a mail app"
+            return "An attachment in \(source) matched a suspicious content pattern. Review its source before opening it."
         }
         switch event.metadata?["appleEvent"] {
         case "xprotect-malware-detected":
@@ -2132,9 +2182,31 @@ struct ExtensionFinding: Sendable {
     }
 
     init(report: RemediationReport) {
-        let stableID = Self.stableUUID(
-            "\(report.timestamp.timeIntervalSince1970)|\(report.threatPath)|\(report.threatName)"
-        )
+        let stableID = Self.stableUUID(report.writer.map { "writer-containment|\($0.eventID.uuidString)" }
+            ?? "\(report.timestamp.timeIntervalSince1970)|\(report.threatPath)|\(report.threatName)")
+        if let writer = report.writer {
+            let action = report.actions.first { $0.type == .killProcess }
+            let sent = writer.response == "kill-signal-sent" && action?.success == true
+            let observed = writer.response == "alert-only" && action == nil
+            let failure = writer.response == "termination-refused" ? "termination-refused" : "termination-failed"
+            let detail = sent ? "Nick sent a termination signal to the process that changed the files."
+                : observed ? "Nick recorded the behavior. Process containment was disabled."
+                : "Nick could not signal the original process. Review the recorded behavior."
+            signal = ThreatSignal(
+                id: stableID, source: .endpointSecurity, severity: sent || observed ? .info : .high,
+                timestamp: report.timestamp, title: report.threatName, description: detail,
+                context: ThreatSignalContext(metadata: [
+                    "reason": "ransomware_writer_containment", "rule": "ransomware_writer_containment",
+                    "ruleTier": sent || observed ? "observed" : "protected", "class": "behavior",
+                    "response": sent ? "kill-signal-sent" : (observed ? "alert-only" : failure),
+                    "responseDetail": action?.detail ?? detail, "behaviorEventID": writer.eventID.uuidString,
+                    "actorPID": String(writer.pid), "actorPath": report.threatPath
+                ])
+            )
+            score = sent || observed ? 0.15 : 0.9
+            recommendedAction = "Review the related ransomware alert and the affected files."
+            return
+        }
         let succeeded = report.quarantineSucceeded
         let quarantineFailureReason = report.actions.first {
             $0.type == .quarantineFile && !$0.success
@@ -2340,9 +2412,11 @@ extension ExtensionXPCClient: NickAppXPCProtocol {
     }
 
     public nonisolated func reportStatusChange(_ isActive: Bool) {
-        Task { @MainActor [weak self] in
+        guard let sender = NSXPCConnection.current() else { return }
+        Task { @MainActor [weak self, weak sender] in
+            guard let self, let sender, self.connection === sender else { return }
             Self.logger.info("Extension status changed: isActive=\(isActive)")
-            self?.isConnected = isActive
+            self.isConnected = isActive
         }
     }
 

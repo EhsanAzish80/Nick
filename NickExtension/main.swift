@@ -18,15 +18,14 @@ private let logger = Logger(
 let supportDir   = "/Library/Application Support/com.ehsanazish.nick"
 let healthPath   = (supportDir as NSString).appendingPathComponent("extension_health.json")
 let signatureDB  = SignatureDatabase()
-let scanCache    = ScanCache()
 
 /// Read the health record left by the previously active extension before this
 /// process replaces it. Build 5058 and earlier heartbeats did not persist the
 /// build number, so this preserves correct update attribution across that
 /// one-time schema transition.
 let previousExtensionHealth: [String: Any]? = {
-    guard let data = RegularFilePrefixReader.read(path: healthPath, maximumBytes: 64 * 1_024),
-          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    guard let data = RegularFilePrefixReader.read(path: healthPath, maximumBytes: ExtensionHealthPublication.maximumStoredBytes),
+          let object = try? ExtensionHealthPublication.decode(data)
     else { return nil }
     return object
 }()
@@ -37,7 +36,10 @@ let extensionHealthSession = ExtensionHealthSession(
     previousHealth: previousExtensionHealth
 )
 
-let runtimeDiagnosticMonitor = RuntimeDiagnosticMonitor(previous: previousExtensionHealth)
+let runtimeDiagnosticMonitor = RuntimeDiagnosticMonitor(previous: previousExtensionHealth,
+    current: extensionHealthSession.fields.merging([
+        "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+    ]) { _, new in new })
 
 /// Publishes a deliberately short-lived proof that the Endpoint Security client
 /// is running. The container app treats this as stale after 30 seconds, so a
@@ -63,7 +65,8 @@ func writeExtensionHealth() {
         // Bundled, compiled YARA rules provide the offline day-one scanner.
         // Hash signatures are an additional layer, not a prerequisite that
         // would leave a fresh installation permanently degraded.
-        "emailScannerReady": yaraRulesReady,
+        "emailScannerReady": yaraEngine?.mailRulesReady == true,
+        "emailOversizedAttachmentCount": emailAttachmentMonitor.oversizedAttachmentCount,
         "yaraRulesReady": yaraRulesReady,
         "signatureCount": signatureDB.count,
         "signatureCatalogEntries": signatureDB.bundledCatalogEntryCount,
@@ -88,6 +91,7 @@ func writeExtensionHealth() {
     if PrivateDiagnosticBuild.enabled { health["syntheticWorkerDelayDiagnostics"] = PrivateWorkerDelay.shared.snapshot() }
     health["credentialAuthDiagnostics"] = CredentialAuthDiagnostics.shared.snapshot()
     health["credentialObservationDiagnostics"] = eventHandler.credentialObservationDiagnostics
+    health["updaterRenameDiagnostics"] = eventHandler.updaterRenameDiagnosticSnapshot
     var taskInfo = proc_taskinfo()
     let taskInfoSize = Int32(MemoryLayout<proc_taskinfo>.size)
     if proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &taskInfo, taskInfoSize) == taskInfoSize {
@@ -134,7 +138,7 @@ func writeExtensionHealth() {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o755]
         )
-        let data = try JSONSerialization.data(withJSONObject: health, options: [.sortedKeys])
+        let data = try ExtensionHealthPublication.encode(health)
         try data.write(to: URL(fileURLWithPath: healthPath), options: .atomic)
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o600],
@@ -189,11 +193,14 @@ let signedIntelligenceStore = SignedThreatIntelligenceBundleStore(
     publicKey: ThreatIntelligenceBundleTrustAnchor.productionPublicKey,
     updatesEnabled: ThreatIntelligenceBundleTrustAnchor.updatesEnabled
 )
-let signedRules = signedIntelligenceStore.loadBestAvailable()?.0.rules ?? []
-let strictBlockingPolicy = StrictBlockingPolicy(signedRules: signedRules)
+let strictBlockingPolicy: StrictBlockingPolicy = {
+    guard let payload = signedIntelligenceStore.loadBestAvailable()?.0 else { return StrictBlockingPolicy() }
+    do { try signatureDB.applySignedHashes(payload.hashes, version: payload.version) }
+    catch { logger.error("Could not apply signed hash snapshot at startup: \(error.localizedDescription)") }
+    return StrictBlockingPolicy(signedRules: payload.rules)
+}()
 let fileScanner = FileScanner(
     signatureDB: signatureDB,
-    cache: scanCache,
     yaraEngine: yaraEngine,
     strictBlockingPolicy: strictBlockingPolicy
 )
@@ -255,26 +262,28 @@ let shellProfileWriteClient = EndpointSecurityClient(eventHandler: eventHandler,
 strictBlockingPolicy.update(settingsRecord: xpcServer.currentSecuritySettingsRecord())
 xpcServer.securitySettingsDidChange = { record in
     strictBlockingPolicy.update(settingsRecord: record)
-    scanCache.invalidateAll()
+    fileScanner.cache.invalidateAll()
 }
+let intelligenceInstallLock = NSLock()
 xpcServer.threatIntelligenceBundleInstaller = { data in
-    do {
-        _ = try signedIntelligenceStore.stageAndPromote(data) { payload in
-            payload.hashes.count <= 100_000
-                && payload.domains.count <= 100_000
-                && payload.ipAddresses.count <= 100_000
-                && payload.rules.count <= 10_000
-        }
-        signatureDB.reloadSignedThreatBundle()
-        if let payload = signedIntelligenceStore.loadBestAvailable()?.0 {
+    intelligenceInstallLock.withLock {
+        do {
+            let installed = try signedIntelligenceStore.stageAndPromote(data, allowIdenticalRetry: true) { payload in
+                payload.hashes.count <= 100_000
+                    && payload.domains.count <= 100_000
+                    && payload.ipAddresses.count <= 100_000
+                    && payload.rules.count <= 10_000
+            }
+            guard let payload = signedIntelligenceStore.loadBestAvailable()?.0,
+                  payload.version == installed.version else { return .unavailable }
+            try signatureDB.applySignedHashes(payload.hashes, version: payload.version)
             strictBlockingPolicy.update(signedRules: payload.rules)
+            writeExtensionHealth()
+            return .installed
+        } catch {
+            logger.error("Could not apply threat-intelligence bundle: \(error.localizedDescription, privacy: .public)")
+            return ThreatBundleInstallResultCode(error: error)
         }
-        scanCache.invalidateAll()
-        writeExtensionHealth()
-        return ThreatBundleInstallResultCode.installed
-    } catch {
-        logger.error("Rejected threat-intelligence bundle: \(error.localizedDescription, privacy: .public)")
-        return ThreatBundleInstallResultCode(error: error)
     }
 }
 

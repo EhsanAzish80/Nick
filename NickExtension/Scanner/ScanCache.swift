@@ -3,6 +3,9 @@
 // Licensed under AGPL-3.0. See LICENSE for details.
 
 import Foundation
+#if NICK_UNIT_TESTS
+@testable import Nick
+#endif
 
 // MARK: - ScanCache
 
@@ -22,6 +25,7 @@ final class ScanCache {
     struct Entry {
         /// Monotonic store sequence used by eviction bookkeeping.
         var sequence: UInt64 = 0
+        let catalogRevision: UInt64
         /// Content identity at scan time. `nil` only for legacy callers.
         let identity: FileIdentity?
         let hash: String
@@ -31,12 +35,15 @@ final class ScanCache {
         /// never silently break the app that produced or opened the file.
         let mayBlock: Bool
         var actionableYARARules: [String] = []
+        var attachmentReviewRule: String?
+        var userBlocked = false
         let threatName: String?
         let threatFamily: String?
         /// Set only from an identifier carried by a verified signed bundle.
         let isTestIndicator: Bool
         let indicatorIdentifier: String?
         let expiry: Date
+        var patternScanCompleted = false
     }
 
     enum AllowOnceResult {
@@ -68,6 +75,16 @@ final class ScanCache {
     /// approval on the next authorization attempt.
     private var oneTimeAllowances: [String: OneTimeFileAllowance] = [:]
     private let lock = NSLock()
+    private let currentCatalogRevision: () -> UInt64
+
+    init(currentCatalogRevision: @escaping () -> UInt64) {
+        self.currentCatalogRevision = currentCatalogRevision
+    }
+
+    /// A user block remains bound to the reviewed file across catalog updates.
+    func isCurrent(_ entry: Entry) -> Bool {
+        entry.expiry > Date() && (entry.userBlocked || entry.catalogRevision == currentCatalogRevision())
+    }
 
     // MARK: - Public API
 
@@ -82,7 +99,7 @@ final class ScanCache {
         defer { lock.unlock() }
 
         guard let entry = store[path] else { return nil }
-        guard entry.expiry > Date() else {
+        guard isCurrent(entry) else {
             store.removeValue(forKey: path)
             return nil
         }
@@ -125,7 +142,7 @@ final class ScanCache {
     ) -> AllowOnceResult {
         lock.withLock {
             guard let entry = store[reviewedPath] ?? store[authorizationPath],
-                  entry.expiry > Date(),
+                  isCurrent(entry),
                   entry.isThreat else {
                 oneTimeAllowances.removeValue(forKey: reviewedPath)
                 oneTimeAllowances.removeValue(forKey: authorizationPath)
@@ -157,18 +174,23 @@ final class ScanCache {
     /// Returns false when no reviewed finding exists for the path.
     func blockReviewedFinding(path: String) -> Bool {
         lock.withLock {
-            guard let entry = store[path], entry.isThreat else { return false }
+            guard let entry = store[path], isCurrent(entry), entry.isThreat else { return false }
             store[path] = Entry(
                 sequence: entry.sequence,
+                catalogRevision: entry.catalogRevision,
                 identity: entry.identity,
                 hash: entry.hash,
                 isThreat: true,
                 mayBlock: true,
+                actionableYARARules: entry.actionableYARARules,
+                attachmentReviewRule: entry.attachmentReviewRule,
+                userBlocked: true,
                 threatName: entry.threatName,
                 threatFamily: entry.threatFamily,
                 isTestIndicator: entry.isTestIndicator,
                 indicatorIdentifier: entry.indicatorIdentifier,
-                expiry: entry.expiry
+                expiry: entry.expiry,
+                patternScanCompleted: entry.patternScanCompleted
             )
             oneTimeAllowances.removeValue(forKey: path)
             return true
@@ -176,8 +198,10 @@ final class ScanCache {
     }
 
     /// Stores a scan result for `path` with the given TTL (defaults to `defaultTTL`).
+    @discardableResult
     func store(
         path: String,
+        catalogRevision: UInt64,
         identity: FileIdentity? = nil,
         hash: String,
         isThreat: Bool,
@@ -187,23 +211,31 @@ final class ScanCache {
         isTestIndicator: Bool = false,
         indicatorIdentifier: String? = nil,
         actionableYARARules: [String] = [],
+        attachmentReviewRule: String? = nil,
+        patternScanCompleted: Bool = false,
         ttl: TimeInterval = defaultTTL
-    ) {
+    ) -> Entry? {
         var entry = Entry(
+            catalogRevision: catalogRevision,
             identity: identity,
             hash: hash,
             isThreat: isThreat,
             mayBlock: mayBlock,
             actionableYARARules: actionableYARARules,
+            attachmentReviewRule: attachmentReviewRule,
             threatName: threatName,
             threatFamily: threatFamily,
             isTestIndicator: isTestIndicator,
             indicatorIdentifier: indicatorIdentifier,
-            expiry: Date().addingTimeInterval(ttl)
+            expiry: Date().addingTimeInterval(ttl),
+            patternScanCompleted: patternScanCompleted
         )
 
         lock.lock()
         defer { lock.unlock() }
+        if let reviewed = store[path], reviewed.userBlocked, isCurrent(reviewed),
+           reviewed.identity == identity, reviewed.hash == hash { return reviewed }
+        guard catalogRevision == currentCatalogRevision() else { return nil }
         nextSequence &+= 1
         entry.sequence = nextSequence
         store[path] = entry
@@ -226,6 +258,7 @@ final class ScanCache {
             }
             insertionHead = 0
         }
+        return entry
     }
 
     /// Removes the entry for `path`, forcing a fresh scan on next access.
@@ -233,11 +266,11 @@ final class ScanCache {
         lock.withLock { _ = store.removeValue(forKey: path) }
     }
 
-    /// Removes all entries from the cache.
+    /// Resets automated verdicts while preserving live user decisions and approvals.
     func invalidateAll() {
         lock.withLock {
-            store.removeAll()
-            insertionLog.removeAll()
+            store = store.filter { $0.value.userBlocked && isCurrent($0.value) }
+            insertionLog = insertionLog[insertionHead...].filter { store[$0.path]?.sequence == $0.sequence }
             insertionHead = 0
         }
     }

@@ -21,17 +21,17 @@ struct SimpleHomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
 
-    @State private var endpointHealth: [String: Any]?
     @State private var windowVisible = false
     @State private var entranceVisible = HomeEntrance.hasRun
     @State private var checkStartedAt: Date?
     @State private var userStartedCheck = false
     @State private var completionBounce = 0
-    @State private var healthLoaded = false
     @State private var presentedAlert: ThreatAlert?
     @State private var presentedQuarantine: QuarantineRecord?
     @State private var showsWhy = false
+    @State private var explanation = ""
     @State private var confirmsDelete = false
+    @State private var deletionCandidate: HomeIncident?
     @State private var deleteFailed = false
 
     /// Incidents the user has already opened from the hero, newest last.
@@ -39,25 +39,18 @@ struct SimpleHomeView: View {
 
     // MARK: Derived state
 
-    private var endpointActive: Bool {
-        // Before the first heartbeat read, don't flash "Protection is paused".
-        !healthLoaded || EndpointHealth.isProtectionActive(endpointHealth)
-    }
-
     private var ransomwareShieldActive: Bool {
-        EndpointHealth.isRansomwareShieldActive(endpointHealth)
+        EndpointHealth.isRansomwareShieldActive(xpcClient.extensionHealth)
     }
 
-    private var issues: [AttentionIssue] {
+    private func attentionIssues(for actionable: [UserFacingAlert]) -> [AttentionIssue] {
         AttentionIssue.issues(
-            endpointProtectionActive: endpointActive,
+            endpointProtectionActive: xpcClient.endpointAvailability != .unavailable,
             auditIssues: engine.auditResults.filter { $0.status != .pass }.count,
             persistenceIssues: engine.persistenceItems.filter { $0.signingStatus?.isSuspicious == true }.count,
             processIssues: engine.processes.filter { $0.signingStatus == .unsigned || $0.signingStatus == .invalid }.count,
             networkIssues: engine.connections.filter { $0.isShellProcess && $0.isOutbound }.count,
-            unreviewedFindings: engine.activeActionableAlerts.filter {
-                UserFacingAlertBuilder.shared.build(from: $0).severity != .critical
-            }.count
+            unreviewedFindings: actionable.filter { $0.severity != .critical }.count
         )
     }
 
@@ -65,18 +58,11 @@ struct SimpleHomeView: View {
         Set(seenIncidentsRaw.split(separator: "\n").map(String.init))
     }
 
-    private var incident: HomeIncident? {
-        HomeIncident.latest(
-            alerts: engine.activeActionableAlerts,
-            quarantine: xpcClient.quarantineRecords,
-            seen: seenIncidents
-        )
-    }
-
-    private var hero: HomeHero {
+    private func makeHero(presentation: ProtectionStatusPresentation, incident: HomeIncident?,
+                          issues: [AttentionIssue]) -> HomeHero {
         let weekAgo = Date().addingTimeInterval(-7 * 24 * 60 * 60)
         return HomeHero.make(
-            presentation: statusModel.presentation,
+            presentation: presentation,
             incident: incident,
             issues: issues,
             websitesProtected: networkProtection.isEnabled,
@@ -85,13 +71,9 @@ struct SimpleHomeView: View {
         )
     }
 
-    private var statusModel: SimpleHomeProtectionStatusModel {
-        SimpleHomeProtectionStatusModel(status: engine.protectionStatus)
-    }
-
     private var cards: [ProtectionCard] {
         ProtectionCard.cards(
-            endpointActive: endpointActive,
+            endpointActive: xpcClient.endpointAvailability.sensorRunning,
             networkState: networkProtection.state,
             ransomwareShieldActive: ransomwareShieldActive
         )
@@ -103,7 +85,7 @@ struct SimpleHomeView: View {
 
     private var activity: [HomeActivityLine] {
         HomeActivityLine.recent(
-            alerts: engine.alerts,
+            presentedAlerts: engine.userFacingAlerts,
             quarantine: xpcClient.quarantineRecords,
             activity: engine.activityLog.events,
             checkedFileDates: xpcClient.events
@@ -120,7 +102,7 @@ struct SimpleHomeView: View {
     }
 
     /// Only the calm, protected state breathes, and only while someone can see it.
-    private var heroBreathes: Bool {
+    private func heroBreathes(_ hero: HomeHero) -> Bool {
         hero.state == .protected
             && !engine.isScanning
             && windowVisible
@@ -132,24 +114,27 @@ struct SimpleHomeView: View {
         HomeMotion.animation(HomeMotion.stateChange, reduceMotion: reduceMotion)
     }
 
-    private var subtitle: String {
-        statusModel.presentation.displayText
-    }
-
     // MARK: Body
 
     var body: some View {
+        let actionable = engine.activeActionablePresentations
+        let status = engine.protectionStatus(actionableAlerts: actionable.map(\.technicalDetail))
+        let presentation = SimpleHomeProtectionStatusModel(status: status).presentation
+        let issues = attentionIssues(for: actionable)
+        let incident = HomeIncident.latest(presentedAlerts: actionable, quarantine: xpcClient.quarantineRecords,
+                                           seen: seenIncidents)
+        let hero = makeHero(presentation: presentation, incident: incident, issues: issues)
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 GuardHeroView(
                     hero: hero,
                     scanProgress: scanProgress,
-                    breathes: heroBreathes,
+                    breathes: heroBreathes(hero),
                     completionBounce: completionBounce,
                     isBackgroundChecking: engine.isScanning && !userStartedCheck,
-                    primaryDisabled: hero.state == .protected && engine.isScanning,
-                    primary: performPrimary,
-                    secondary: performSecondary
+                    primaryDisabled: hero.primaryAction == .quickCheck && engine.isScanning,
+                    primary: { perform(hero.primaryAction) },
+                    secondary: { perform(hero.secondaryAction) }
                 )
                 .popover(isPresented: $showsWhy, arrowEdge: .bottom) {
                     whyPopover
@@ -177,9 +162,8 @@ struct SimpleHomeView: View {
         }
         .background(Color.nickWindow)
         .navigationTitle("Home")
-        .navigationSubtitle(subtitle)
+        .navigationSubtitle(presentation.displayText)
         .background(WindowVisibilityReader { windowVisible = $0 })
-        .task { await refreshHealth() }
         .onAppear(perform: runEntranceOnce)
         .onAppear {
             if engine.isScanning, checkStartedAt == nil { checkStartedAt = Date() }
@@ -269,7 +253,9 @@ struct SimpleHomeView: View {
     }
 
     private var activityFeed: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // A single snapshot for empty state, rows and animation identity.
+        let lines = activity
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text("What Nick did lately")
                     .font(.system(size: 13, weight: .semibold))
@@ -282,14 +268,14 @@ struct SimpleHomeView: View {
             }
             .padding(.bottom, 8)
 
-            if activity.isEmpty {
+            if lines.isEmpty {
                 Text("Nothing to report yet. Nick is watching in the background.")
                     .font(.system(size: 13))
                     .foregroundStyle(Color.nickSecondaryText)
                     .padding(.vertical, 12)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(activity) { line in
+                    ForEach(lines) { line in
                         VStack(alignment: .leading, spacing: 0) {
                             Divider().opacity(0.5)
                             ActivityLineView(line: line)
@@ -297,7 +283,7 @@ struct SimpleHomeView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
-                .animation(feedAnimation, value: activity.map(\.id))
+                .animation(feedAnimation, value: lines.map(\.id))
                 .clipped()
             }
         }
@@ -312,7 +298,7 @@ struct SimpleHomeView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Why this matters")
                 .font(.headline)
-            Text(issues.first?.whyItMatters ?? "")
+            Text(explanation)
                 .font(.system(size: 13))
                 .foregroundStyle(Color.nickSecondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -323,51 +309,42 @@ struct SimpleHomeView: View {
 
     // MARK: Actions
 
-    private func performPrimary() {
-        switch hero.state {
-        case .protected:
-            // Run the Quick Check in place so the hero ring can show progress.
+    private func perform(_ action: HomeHero.Action) {
+        switch action {
+        case .quickCheck:
             guard !engine.isScanning else { return }
             userStartedCheck = true
             engine.runFullScan()
-        case .attention:
-            if engine.protectionStatus.state == .sensorProblem, issues.isEmpty {
-                selection = .protection
-                return
-            }
-            guard let fix = issues.first?.simpleFix else { return }
-            switch fix {
-            case .openURL(let string):
-                if let url = URL(string: string) { openURL(url) }
-            case .showActivity:
-                selection = .activity
-            case .showProtection:
-                selection = .protection
-            }
-        case .blocked:
-            guard let incident else { return }
-            markSeen(incident)
+        case .scanFile:
+            chooseFileToScan()
+        case .viewProtection, .fix(.showProtection):
+            selection = .protection
+        case .viewActivity, .fix(.showActivity):
+            selection = .activity
+        case .fix(.openURL(let string)):
+            if let url = URL(string: string) { openURL(url) }
+        case .review(let incident):
             switch incident.source {
             case .alert(let id):
-                presentedAlert = engine.alerts.first { $0.id == id }
+                guard let alert = engine.alerts.first(where: { $0.id == id }) else {
+                    selection = .activity
+                    return
+                }
+                presentedAlert = alert
             case .quarantine(let id):
-                presentedQuarantine = xpcClient.quarantineRecords.first { $0.id == id }
+                guard let record = xpcClient.quarantineRecords.first(where: { $0.id == id }) else {
+                    selection = .activity
+                    return
+                }
+                presentedQuarantine = record
             }
-        }
-    }
-
-    private func performSecondary() {
-        switch hero.state {
-        case .protected:
-            chooseFileToScan()
-        case .attention:
+            markSeen(incident)
+        case .confirmDelete(let incident):
+            deletionCandidate = incident
+            confirmsDelete = true
+        case .explain(let detail):
+            explanation = detail
             showsWhy = true
-        case .blocked:
-            if incident?.wasQuarantined == true {
-                confirmsDelete = true
-            } else {
-                selection = .activity
-            }
         }
     }
 
@@ -384,7 +361,7 @@ struct SimpleHomeView: View {
     }
 
     private func deleteQuarantinedIncident() {
-        guard let incident, case .quarantine(let id) = incident.source else { return }
+        guard let incident = deletionCandidate, case .quarantine(let id) = incident.source else { return }
         xpcClient.requestDeleteQuarantinedFile(id: id) { success in
             if success {
                 markSeen(incident)
@@ -418,14 +395,6 @@ struct SimpleHomeView: View {
         seenIncidentsRaw = ids.suffix(100).joined(separator: "\n")
     }
 
-    private func refreshHealth() async {
-        while !Task.isCancelled {
-            await xpcClient.refreshExtensionHealth()
-            endpointHealth = xpcClient.extensionHealth
-            healthLoaded = true
-            try? await Task.sleep(for: .seconds(5))
-        }
-    }
 }
 
 // MARK: - GuardHeroView
@@ -632,7 +601,7 @@ struct ProtectionCardView: View {
         switch card.status {
         case .on:     .nickAccent
         case .paused: .nickWarningText
-        case .off:    .nickSecondaryText
+        case .off, .checking: .nickSecondaryText
         }
     }
 
@@ -640,7 +609,7 @@ struct ProtectionCardView: View {
         switch card.status {
         case .on:     .nickAccentTint
         case .paused: .nickWarningBackground
-        case .off:    .nickNeutralTile
+        case .off, .checking: .nickNeutralTile
         }
     }
 

@@ -4,6 +4,9 @@
 
 import CryptoKit
 import Foundation
+#if NICK_UNIT_TESTS
+@testable import Nick
+#endif
 import os
 import Security
 
@@ -39,6 +42,24 @@ final class FileScanner {
         /// True only when a verified bundle entry carried NICK_CANARY_*.
         let isTestIndicator: Bool
         let indicatorIdentifier: String?
+        var patternScanCompleted = false
+        var actionableYARARules: [String] = []
+        var attachmentReviewRule: String?
+        var hasBlockingHashOrUserApproval = false
+
+        func attachmentReviewEvent(source: String, actorPath: String, pid: Int32, parentPID: Int32) -> ESEvent? {
+            guard !isThreat, let rule = attachmentReviewRule else { return nil }
+            return ESEvent(
+                eventType: .notifyWrite, processPath: actorPath, pid: pid, parentPid: parentPID,
+                filePath: filePath, decision: .notApplicable,
+                threat: .init(sha256: hash, threatName: "Suspicious email attachment",
+                              threatFamily: "email-attachment", metadata: [
+                                "reason": "email_attachment_pattern", "rule": rule,
+                                "ruleTier": "review", "detectionKind": "email-attachment",
+                                "mailSource": source, "response": "alert-only"
+                              ])
+            )
+        }
     }
 
     // MARK: - Configuration
@@ -68,17 +89,15 @@ final class FileScanner {
 
     /// - Parameters:
     ///   - signatureDB: SHA-256 hash database.
-    ///   - cache: Scan result cache (shared with `ESEventHandler`).
     ///   - yaraEngine: Optional pre-initialised YARA engine. Pass `nil` to
     ///     disable YARA scanning (e.g. if rules failed to compile at startup).
     init(
         signatureDB: SignatureDatabase,
-        cache: ScanCache,
         yaraEngine: YARAEngine? = nil,
         strictBlockingPolicy: StrictBlockingPolicy = StrictBlockingPolicy()
     ) {
         self.signatureDB = signatureDB
-        self.cache       = cache
+        self.cache       = ScanCache(currentCatalogRevision: { signatureDB.catalogRevision })
         self.yaraEngine  = yaraEngine
         self.strictBlockingPolicy = strictBlockingPolicy
     }
@@ -92,15 +111,14 @@ final class FileScanner {
     ///
     /// - Parameter filePath: Absolute path to the file.
     /// - Returns: `ScanResult` — never throws.
-    func scan(filePath: String) -> ScanResult {
+    func scan(filePath: String, maximumBytes: Int64? = nil) -> ScanResult {
         ScanWorkDiagnostics.shared.scanStarted()
         defer { ScanWorkDiagnostics.shared.scanEnded() }
-        // Identity is captured before reading so a concurrent rewrite produces
-        // an identity mismatch (and a rescan) rather than a stale clean verdict.
-        let identity = FileIdentity(path: filePath)
-
         // 1. Cache hit for the same content — return immediately
-        if let entry = cache.lookup(path: filePath, identity: identity) {
+        if let identity = FileIdentity(path: filePath),
+           maximumBytes.map({ identity.size <= $0 }) ?? true,
+           let entry = cache.lookup(path: filePath, identity: identity),
+           entry.identity == identity, entry.isThreat || entry.patternScanCompleted {
             return ScanResult(
                 filePath: filePath,
                 identity: identity,
@@ -110,37 +128,41 @@ final class FileScanner {
                 threatName: entry.threatName,
                 threatFamily: entry.threatFamily,
                 isTestIndicator: entry.isTestIndicator,
-                indicatorIdentifier: entry.indicatorIdentifier
+                indicatorIdentifier: entry.indicatorIdentifier,
+                patternScanCompleted: entry.patternScanCompleted,
+                actionableYARARules: entry.actionableYARARules,
+                attachmentReviewRule: entry.attachmentReviewRule,
+                hasBlockingHashOrUserApproval: entry.mayBlock
             )
         }
 
         // 2. Read small files once: the same bytes are hashed and YARA-scanned
-        //    in memory. Larger files are hashed by streaming and scanned by path.
-        let size = identity.map { Int($0.size) } ?? Int.max
-        let contents: Data? = size <= Self.streamingThreshold
-            ? FileManager.default.contents(atPath: filePath)
-            : nil
+        //    in memory. Larger files are hashed and scanned on the same descriptor.
+        guard let file = OpenedScanFile(path: filePath),
+              maximumBytes.map({ file.identity.size <= $0 }) ?? true else {
+            return unreadableResult(path: filePath)
+        }
+        let identity = file.identity
+        let contents = try? file.smallContents(limit: Self.streamingThreshold)
         guard let hash = contents.map({ SHA256.hash(data: $0).hexString })
-                ?? computeSHA256Streaming(path: filePath) else {
-            Self.logger.debug("Cannot hash \(filePath, privacy: .private) — skipping scan")
-            return ScanResult(filePath: filePath, identity: identity, hash: "", isThreat: false,
-                              mayBlock: false, threatName: nil, threatFamily: nil,
-                              isTestIndicator: false, indicatorIdentifier: nil)
+                ?? StreamingFileHasher.sha256(file: file, onChunk: { ScanWorkDiagnostics.shared.hashed(bytes: $0) }) else {
+            return unreadableResult(path: filePath)
         }
 
-        // 3. Signature DB lookup (hash-based — catches known exact samples)
-        let hashMatch = signatureDB.lookup(hash: hash)
-
-        // 4. YARA pattern scan — always runs regardless of hash result so that
+        if contents == nil, !file.isUnchanged(at: filePath) { return unreadableResult(path: filePath) }
+        // 3. YARA pattern scan — always runs regardless of hash result so that
         //    repacked/modified variants are caught even when the hash is unknown.
         var yaraMatches: [YARAMatch] = []
+        var patternScanCompleted = false
         if let yaraEngine {
             do {
                 if let contents {
                     yaraMatches = try yaraEngine.scanDataBlocking(contents, reportingPath: filePath)
                 } else {
-                    yaraMatches = try yaraEngine.scanFileBlocking(at: filePath)
+                    try file.handle.seek(toOffset: 0)
+                    yaraMatches = try yaraEngine.scanOpenedFile(file.handle, reportingPath: filePath)
                 }
+                patternScanCompleted = true
             } catch YARAError.scanTimeout(let p) {
                 Self.logger.warning("YARA scan timeout — \(p, privacy: .private)")
             } catch YARAError.fileNotReadable {
@@ -150,6 +172,12 @@ final class FileScanner {
             }
         }
 
+        guard file.isUnchanged(at: filePath) else { return unreadableResult(path: filePath) }
+
+        // 4. Read the current hash snapshot after potentially slow pattern
+        // scanning. Its revision travels with both positive and negative results.
+        let snapshot = signatureDB.lookupSnapshot(hash: hash)
+        let hashMatch = snapshot.match
         // 5. Merge results with the shared verdict policy. Family signatures
         // at HIGH/CRITICAL are threats; generic behaviour rules need file
         // context this path does not have, so they are logged for review
@@ -157,6 +185,14 @@ final class FileScanner {
         let actionableYARAMatches = yaraMatches.filter {
             YARAVerdictPolicy.isContextFreeThreat(ruleName: $0.ruleName, metadata: $0.metadata, tags: $0.tags)
         }
+        let ruleIDs = actionableYARAMatches.map(\.ruleName)
+        let attachmentReviewRule = yaraMatches.first { match in
+            match.ruleNamespace == EmailAttachmentPolicy.ruleNamespace
+                && EmailAttachmentPolicy.ruleFormats[match.ruleName] != nil
+                && EmailAttachmentPolicy.isApplicable(match.ruleName, to: filePath)
+                && YARAVerdictPolicy.ruleClass(ruleName: match.ruleName, metadata: match.metadata) == .behavior
+                && YARAVerdictPolicy.severity(metadata: match.metadata, tags: match.tags) >= .high
+        }?.ruleName
         let isThreat = hashMatch != nil || !actionableYARAMatches.isEmpty
         // Exact curated hashes retain their existing enforcement eligibility.
         // A YARA rule becomes eligible only when a signed intelligence bundle
@@ -180,19 +216,25 @@ final class FileScanner {
             Self.logger.info("YARA heuristic only: \(filePath, privacy: .private) → rule:\(first.ruleName)")
         }
 
-        // 6. Populate cache
-        cache.store(
-            path: filePath,
-            identity: identity,
-            hash: hash,
-            isThreat: isThreat,
-            mayBlock: hashMatch != nil,
-            threatName: threatName,
-            threatFamily: threatFamily,
-            isTestIndicator: isTestIndicator,
-            indicatorIdentifier: hashMatch?.indicatorIdentifier,
-            actionableYARARules: actionableYARAMatches.map(\.ruleName)
-        )
+        // An exact hash match stands on its own. Without one, an unavailable
+        // or failed pattern scan must retry on the next request for this file.
+        if isThreat || patternScanCompleted {
+            cache.store(
+                path: filePath,
+                catalogRevision: snapshot.revision,
+                identity: identity,
+                hash: hash,
+                isThreat: isThreat,
+                mayBlock: hashMatch != nil,
+                threatName: threatName,
+                threatFamily: threatFamily,
+                isTestIndicator: isTestIndicator,
+                indicatorIdentifier: hashMatch?.indicatorIdentifier,
+                actionableYARARules: ruleIDs,
+                attachmentReviewRule: attachmentReviewRule,
+                patternScanCompleted: patternScanCompleted
+            )
+        }
 
         return ScanResult(
             filePath: filePath,
@@ -203,7 +245,11 @@ final class FileScanner {
             threatName: threatName,
             threatFamily: threatFamily,
             isTestIndicator: isTestIndicator,
-            indicatorIdentifier: hashMatch?.indicatorIdentifier
+            indicatorIdentifier: hashMatch?.indicatorIdentifier,
+            patternScanCompleted: patternScanCompleted,
+            actionableYARARules: ruleIDs,
+            attachmentReviewRule: attachmentReviewRule,
+            hasBlockingHashOrUserApproval: hashMatch != nil
         )
     }
 
@@ -219,11 +265,13 @@ final class FileScanner {
     /// A curated hash match is cached as blockable so the same file is also
     /// denied on open, mmap, and copy. Everything else is left to the full
     /// scan that follows the AUTH response.
-    func preLaunchHashMatch(path: String, identity: FileIdentity) -> SignatureDatabase.ThreatMatch? {
-        guard let hash = computeSHA256Streaming(path: path),
-              let match = signatureDB.lookup(hash: hash) else { return nil }
-        cache.store(
+    func preLaunchHashMatch(path: String, identity: FileIdentity) -> ScanCache.Entry? {
+        guard let hash = computeSHA256Streaming(path: path, identity: identity) else { return nil }
+        let snapshot = signatureDB.lookupSnapshot(hash: hash)
+        guard let match = snapshot.match else { return nil }
+        return cache.store(
             path: path,
+            catalogRevision: snapshot.revision,
             identity: identity,
             hash: hash,
             isThreat: true,
@@ -233,7 +281,6 @@ final class FileScanner {
             isTestIndicator: match.isTestIndicator,
             indicatorIdentifier: match.indicatorIdentifier
         )
-        return match
     }
 
     /// Performs only the curated SHA-256 lookup, without running YARA. Used
@@ -259,14 +306,17 @@ final class FileScanner {
                 threatName: cached.threatName,
                 threatFamily: cached.threatFamily,
                 isTestIndicator: cached.isTestIndicator,
-                indicatorIdentifier: cached.indicatorIdentifier
+                indicatorIdentifier: cached.indicatorIdentifier,
+                hasBlockingHashOrUserApproval: cached.mayBlock
             )
         }
 
-        guard let hash = computeSHA256Streaming(path: path) else { return nil }
-        let match = signatureDB.lookup(hash: hash)
+        guard let hash = computeSHA256Streaming(path: path, identity: identity) else { return nil }
+        let snapshot = signatureDB.lookupSnapshot(hash: hash)
+        let match = snapshot.match
         cache.store(
             path: identityKey,
+            catalogRevision: snapshot.revision,
             identity: identity,
             hash: hash,
             isThreat: match != nil,
@@ -279,6 +329,7 @@ final class FileScanner {
         guard let match else { return nil }
         cache.store(
             path: path,
+            catalogRevision: snapshot.revision,
             identity: identity,
             hash: hash,
             isThreat: true,
@@ -297,24 +348,16 @@ final class FileScanner {
             threatName: match.name,
             threatFamily: match.family,
             isTestIndicator: match.isTestIndicator,
-            indicatorIdentifier: match.indicatorIdentifier
+            indicatorIdentifier: match.indicatorIdentifier,
+            hasBlockingHashOrUserApproval: true
         )
     }
 
-    /// Whether any curated hashes are loaded. Refreshed at most once a minute
-    /// so the AUTH path never runs a COUNT query.
-    var hasSignatures: Bool {
-        signatureCountLock.withLock {
-            if Date().timeIntervalSince(signatureCountCheckedAt) > 60 {
-                cachedHasSignatures = signatureDB.count > 0
-                signatureCountCheckedAt = Date()
-            }
-            return cachedHasSignatures
-        }
-    }
+    /// Published after each catalog commit so AUTH callbacks never wait for SQLite.
+    var hasSignatures: Bool { signatureDB.hasSignatures }
 
     func allowsEnforcement(of entry: ScanCache.Entry?) -> Bool {
-        guard let entry, strictBlockingPolicy.allowsAnyBlocking else {
+        guard let entry, cache.isCurrent(entry), strictBlockingPolicy.allowsAnyBlocking else {
             return false
         }
         if entry.mayBlock {
@@ -325,9 +368,20 @@ final class FileScanner {
     }
 
     func allowsAutomaticRemediation(of result: ScanResult) -> Bool {
-        guard result.mayBlock, strictBlockingPolicy.allowsAnyBlocking else { return false }
-        return !result.isTestIndicator
-            || strictBlockingPolicy.currentConfiguration.strictModeEnabled
+        guard result.mayBlock else { return false }
+        if result.hasBlockingHashOrUserApproval {
+            if let match = signatureDB.lookup(hash: result.hash) {
+                let config = strictBlockingPolicy.currentConfiguration
+                return !config.blockingKillSwitch && (!match.isTestIndicator || config.strictModeEnabled)
+            }
+            if let identity = result.identity,
+               let entry = cache.lookup(path: result.filePath, identity: identity),
+               entry.userBlocked, entry.hash == result.hash {
+                let config = strictBlockingPolicy.currentConfiguration
+                return !config.blockingKillSwitch && (!entry.isTestIndicator || config.strictModeEnabled)
+            }
+        }
+        return result.actionableYARARules.contains(where: strictBlockingPolicy.allowsRule)
     }
 
     var allowsAnyBlocking: Bool { strictBlockingPolicy.allowsAnyBlocking }
@@ -335,10 +389,6 @@ final class FileScanner {
     func allowsStrictRule(_ identifier: String) -> Bool {
         strictBlockingPolicy.allowsRule(identifier)
     }
-
-    private let signatureCountLock = NSLock()
-    private var cachedHasSignatures = false
-    private var signatureCountCheckedAt = Date.distantPast
 
     /// Narrow drop-zone check used only by the AUTH_CREATE observation
     /// heuristic, where a broad definition would report routine app writes.
@@ -358,8 +408,15 @@ final class FileScanner {
 
     // MARK: - Hashing
 
-    private func computeSHA256Streaming(path: String) -> String? {
-        StreamingFileHasher.sha256(path: path) { bytes in
+    private func unreadableResult(path: String) -> ScanResult {
+        Self.logger.debug("File unreadable or changed during scan: \(path, privacy: .private)")
+        return ScanResult(filePath: path, identity: nil, hash: "", isThreat: false,
+                          mayBlock: false, threatName: nil, threatFamily: nil,
+                          isTestIndicator: false, indicatorIdentifier: nil)
+    }
+
+    private func computeSHA256Streaming(path: String, identity: FileIdentity? = nil) -> String? {
+        StreamingFileHasher.sha256(path: path, expectedIdentity: identity) { bytes in
             ScanWorkDiagnostics.shared.hashed(bytes: bytes)
         }
     }

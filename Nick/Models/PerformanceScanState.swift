@@ -13,7 +13,7 @@ enum PerformanceScanState: Sendable {
     case scanning(progress: Double, currentCategory: String?)
     case readyToClean(totalSize: Int64, itemCount: Int)
     case cleaning(progress: Double, freedSize: Int64)
-    case completed(freedSize: Int64, itemCount: Int)
+    case completed(CleanupOutcome)
 
     var displayTitle: String {
         switch self {

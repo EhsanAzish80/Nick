@@ -21,8 +21,8 @@ struct CleanupProgressView: View {
                 switch monitor?.scanState ?? .idle {
                 case .cleaning(let progress, let freedSize):
                     cleaningView(progress: progress, freed: freedSize)
-                case .completed(let freed, let count):
-                    completedView(freed: freed, count: count)
+                case .completed(let outcome):
+                    completedView(outcome)
                 case .readyToClean(let totalSize, let itemCount):
                     reviewView(totalSize: totalSize, itemCount: itemCount)
                 default:
@@ -67,17 +67,17 @@ struct CleanupProgressView: View {
     // MARK: Completed
 
     @ViewBuilder
-    private func completedView(freed: Int64, count: Int) -> some View {
+    private func completedView(_ outcome: CleanupOutcome) -> some View {
         VStack(spacing: 20) {
             Spacer()
-            Image(systemName: "checkmark.seal.fill")
+            Image(systemName: outcome.hasUnresolvedItems ? "info.circle" : "checkmark.seal.fill")
                 .font(.system(size: 64))
-                .foregroundStyle(.green)
+                .foregroundStyle(outcome.hasUnresolvedItems ? Color.secondary : Color.green)
 
-            Text("All done!")
+            Text(outcome.hasUnresolvedItems ? "Some items remain" : "Cleanup finished")
                 .font(.largeTitle.bold())
 
-            Text("Removed \(count) item(s) and freed \(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file)).")
+            Text(outcome.summary)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 

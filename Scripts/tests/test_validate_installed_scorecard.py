@@ -30,6 +30,33 @@ class PrivilegedStoreDecodeTests(unittest.TestCase):
             "AUTH deny",
         )
 
+    def test_behavioral_receipt_requires_success_and_the_original_signal_and_writer(self):
+        def envelope(code, succeeded):
+            report = {"writer": {"eventID": "detection-1", "pid": 72, "response": code},
+                      "actions": [{"type": "killProcess", "success": succeeded, "target": "PID 72"}]}
+            return {"id": code, "kind": "remediation",
+                    "payload": base64.b64encode(json.dumps(report).encode()).decode()}
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "events.json"
+            journal = Path(str(checkpoint) + ".journal")
+            journal.write_text("\n".join(json.dumps(item) for item in [
+                envelope("kill-signal-sent", True), envelope("termination-failed", False),
+                envelope("termination-requested", True), envelope("alert-only", False)
+            ]))
+            with mock.patch.object(MODULE, "QUARANTINE_DB", Path(directory) / "empty"), \
+                 mock.patch.object(MODULE, "THREAT_JOURNALS", (checkpoint,)):
+                records = MODULE.prevention_fingerprints()
+        self.assertEqual(len(records), 1)
+        self.assertIsNone(MODULE.matching_prevention({}, records, {"signalIDs": ["other"], "processIDs": [72]}))
+        self.assertIsNone(MODULE.matching_prevention({}, records, {"signalIDs": ["detection-1"], "processIDs": [73]}))
+        incident = {"incidents": [{"id": "one", "alert": {"contributingSignals": [{
+            "id": "detection-1", "processInfo": {"pid": 72}, "metadata": {"reason": "ransomware_behavior"}
+        }]}}]}
+        matched = next(iter(MODULE.incident_fingerprints_from_snapshot(incident).values()))
+        self.assertEqual(MODULE.matching_prevention({}, records, matched)["kind"], "killProcess")
+        self.assertIsNone(MODULE.matching_prevention(records, records, matched))
+
     def test_plain_snapshot_is_rejected(self):
         with self.assertRaises(ValueError):
             MODULE.decode_privileged_store(b'{"incidents":[]}')
@@ -408,6 +435,21 @@ class CorpusAndStrictModeTests(unittest.TestCase):
         self.assertEqual(result["total"], "2")
         self.assertEqual(result["alerted"], "1")
         self.assertEqual(result["percentage"], "50.00%")
+
+    def test_external_hash_manifest_reads_combined_catalog_when_available(self):
+        with tempfile.TemporaryDirectory(prefix="nick-catalog-replay-") as directory:
+            root = Path(directory)
+            digest = "a" * 64
+            manifest = root / "independent.json"
+            manifest.write_text(json.dumps({"source": "independent fixtures", "hashes": [digest]}))
+            database = root / "signatures.db"
+            with sqlite3.connect(database) as connection:
+                connection.execute("CREATE TABLE signatures (hash TEXT PRIMARY KEY)")
+                connection.execute("CREATE TABLE signed_signatures (hash TEXT PRIMARY KEY)")
+                connection.execute("CREATE VIEW effective_signatures AS SELECT hash FROM signatures "
+                                   "UNION ALL SELECT hash FROM signed_signatures")
+                connection.execute("INSERT INTO signed_signatures VALUES (?)", (digest,))
+            self.assertEqual(MODULE.replay_hash_manifest(manifest, database)["alerted"], "1")
 
     def test_eset_manifest_is_refused_as_measurement_set(self):
         with tempfile.TemporaryDirectory(prefix="nick-hash-replay-") as directory:

@@ -129,7 +129,8 @@ final class PerformanceMonitor: MonitorProtocol {
     }
 
     func startCleanup(items: [JunkItem], operationClient: ExtensionXPCClient? = nil) {
-        coordinator.selectedItemIDs = Set(items.map(\.id))
+        let approvedIDs = Set(items.map(\.id))
+        coordinator.selectedItemIDs = approvedIDs
         Task {
             let operationID = await operationClient?.beginStorageOperation(
                 kind: .trashCleanup,
@@ -138,7 +139,8 @@ final class PerformanceMonitor: MonitorProtocol {
             // A disconnected or rejected approval fails closed: Storage never
             // proceeds under an unapproved self-alert suppression window.
             guard operationClient == nil || operationID != nil else { return }
-            let result = await coordinator.performCleanup()
+            let result = await coordinator.performCleanup(approvedIDs: approvedIDs)
+            totalReclaimableBytes = coordinator.totalReclaimableSize
             if let operationID {
                 await operationClient?.finishStorageOperation(
                     operationID: operationID,

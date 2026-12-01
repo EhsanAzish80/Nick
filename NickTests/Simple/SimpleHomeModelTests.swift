@@ -50,7 +50,7 @@ final class SimpleHomeModelTests: XCTestCase {
 
     func test_blockedOutranksAttention() {
         let record = quarantine("PDF Converter Pro.app", hoursAgo: 1)
-        let incident = HomeIncident.latest(alerts: [], quarantine: [record], seen: [], now: now)
+        let incident = HomeIncident.latest(presentedAlerts: [], quarantine: [record], seen: [], now: now)
         let issues = [AttentionIssue(kind: .realTimeProtection, count: 1)]
         let hero = HomeHero.make(presentation: presentation(.threatBlocked, count: 1), incident: incident, issues: issues, websitesProtected: true,
                                  lastCheck: nil, hadRecentWarnings: true, now: now)
@@ -61,14 +61,39 @@ final class SimpleHomeModelTests: XCTestCase {
         XCTAssertFalse(hero.body.contains("before it could do anything"))
     }
 
+    func testRecentQuarantineButtonsTargetTheDisplayedRecordAcrossProtectionStates() throws {
+        let record = quarantine("example.app", hoursAgo: 1)
+        let incident = try XCTUnwrap(HomeIncident.latest(presentedAlerts: [], quarantine: [record], seen: [], now: now))
+        for state: ProtectionStatus.State in [.protected, .sensorProblem, .threatBlocked] {
+            let hero = HomeHero.make(presentation: presentation(state), incident: incident,
+                issues: [AttentionIssue(kind: .realTimeProtection, count: 1)], websitesProtected: true,
+                lastCheck: nil, hadRecentWarnings: false, now: now)
+            XCTAssertEqual(hero.primaryAction, .review(incident))
+            XCTAssertEqual(hero.secondaryAction, .confirmDelete(incident))
+        }
+    }
+
+    func testStartupAndBlockedHistoryButtonsHaveDestinationsAndExplanations() {
+        for state: ProtectionStatus.State in [.checking, .sensorProblem, .threatBlocked] {
+            let hero = HomeHero.make(presentation: presentation(state), incident: nil, issues: [],
+                websitesProtected: false, lastCheck: nil, hadRecentWarnings: false, now: now)
+            XCTAssertEqual(hero.primaryAction, state == .threatBlocked ? .viewActivity : .viewProtection)
+            guard case .explain(let detail) = hero.secondaryAction else {
+                XCTFail("Expected an explanation for \(state)")
+                continue
+            }
+            XCTAssertFalse(detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
     func test_incidentsExpireAfterADayAndOnceSeen() {
         let old = quarantine("old.app", hoursAgo: 30)
-        XCTAssertNil(HomeIncident.latest(alerts: [], quarantine: [old], seen: [], now: now))
+        XCTAssertNil(HomeIncident.latest(presentedAlerts: [], quarantine: [old], seen: [], now: now))
 
         let fresh = quarantine("fresh.app", hoursAgo: 2)
-        let incident = HomeIncident.latest(alerts: [], quarantine: [fresh], seen: [], now: now)
+        let incident = HomeIncident.latest(presentedAlerts: [], quarantine: [fresh], seen: [], now: now)
         XCTAssertNotNil(incident)
-        XCTAssertNil(HomeIncident.latest(alerts: [], quarantine: [fresh], seen: [incident!.id], now: now))
+        XCTAssertNil(HomeIncident.latest(presentedAlerts: [], quarantine: [fresh], seen: [incident!.id], now: now))
     }
 
     // MARK: Plain language
@@ -233,6 +258,112 @@ final class SimpleHomeModelTests: XCTestCase {
         XCTAssertTrue(lines.contains { $0.text == "Checked 2 new apps and files" })
         XCTAssertTrue(lines.contains { $0.text == "Moved “bad.app” to Quarantine" && !$0.isSummary })
         XCTAssertFalse(lines.contains { $0.text.contains("audit") })
+    }
+
+    func test_activityUsesPreparedPresentationWithoutReclassifyingTechnicalEvidence() {
+        let technical = ThreatAlert(
+            score: 0.9,
+            content: AlertContent(title: "Technical title", description: "Evidence",
+                                  severity: .high, recommendedAction: "Review"),
+            contributingSignals: [], timestamp: now
+        )
+        let prepared = UserFacingAlert(
+            id: technical.id, headline: "Prepared headline", explanation: "Prepared explanation",
+            assessment: "Needs review", recommendedAction: "Review", severity: .warning,
+            actions: [], technicalDetail: technical, timestamp: now
+        )
+        let lines = HomeActivityLine.recent(
+            presentedAlerts: [prepared], quarantine: [], activity: [], checkedFileDates: []
+        )
+        XCTAssertEqual(lines, [HomeActivityLine(
+            id: "a-\(technical.id.uuidString)", text: "Warned you: Prepared headline",
+            date: now, tone: .warning, icon: "exclamationmark.triangle"
+        )])
+    }
+
+    func test_preparedActivityPreservesOrderingFilteringAndLimitAcrossUpdates() {
+        let presentations = (0..<100).map { index in
+            let date = now.addingTimeInterval(Double(index))
+            let technical = ThreatAlert(
+                score: 0.9,
+                content: AlertContent(title: "Finding \(index)", description: "Evidence",
+                                      severity: .high, recommendedAction: "Review"),
+                contributingSignals: [], timestamp: date, occurrenceCount: index + 1
+            )
+            return UserFacingAlert(
+                id: technical.id, headline: "Finding \(index)", explanation: "Evidence",
+                assessment: "Review", recommendedAction: "Review",
+                severity: index.isMultiple(of: 3) ? .safe : .critical,
+                actions: [], technicalDetail: technical, timestamp: date
+            )
+        }
+        let lines = HomeActivityLine.recent(
+            presentedAlerts: presentations, quarantine: [], activity: [], checkedFileDates: [], limit: 5
+        )
+        XCTAssertEqual(lines.map(\.text), [98, 97, 95, 94, 92].map { "Detected: Finding \($0)" })
+        XCTAssertTrue(lines.allSatisfy { $0.tone == .danger })
+        XCTAssertEqual(Set(lines.map(\.id)).count, 5)
+        XCTAssertTrue(HomeActivityLine.recent(
+            presentedAlerts: [], quarantine: [], activity: [], checkedFileDates: []
+        ).isEmpty)
+    }
+
+    @MainActor
+    func test_resetClearsBothTechnicalAndPreparedHomeAlerts() async {
+        let engine = SecurityEngine()
+        let signal = ThreatSignal(
+            source: .endpointSecurity, severity: .critical,
+            title: "Download-to-shell command detected", description: "Synthetic test evidence",
+            context: ThreatSignalContext(metadata: [
+                "class": "behavior", "detectionKind": "lolbin-behavior", "rule": "curl_pipe_shell"
+            ])
+        )
+        let alert = ThreatAlert(
+            score: 0.9,
+            content: AlertContent(title: signal.title, description: signal.description,
+                                  severity: .critical, recommendedAction: "Review"),
+            contributingSignals: [signal], timestamp: now
+        )
+        await engine.mergeAlerts([alert])
+        XCTAssertFalse(engine.userFacingAlerts.isEmpty)
+        XCTAssertEqual(engine.userFacingAlerts.map(\.id), engine.alerts.map(\.id))
+        await engine.reset()
+        XCTAssertTrue(engine.alerts.isEmpty)
+        XCTAssertTrue(engine.userFacingAlerts.isEmpty)
+    }
+
+    @MainActor
+    func testFullRetainedHomeHistoryMatchesPriorSelectionAndOrdering() throws {
+        let history = (0..<IncidentStore.maximumPersistedIncidents).map { index in
+            let title = "Synthetic finding \(index)"
+            let signal = ThreatSignal(source: .endpointSecurity, severity: .high, title: title,
+                                      description: "Local fixture", context: ThreatSignalContext(
+                                        metadata: ["rule": "fixture_\(index)", "ruleTier": "protected"]))
+            let alert = ThreatAlert(score: 0.9,
+                                   content: AlertContent(title: title, description: title, severity: .high,
+                                                         recommendedAction: "Review"),
+                                   contributingSignals: [signal], timestamp: Date())
+            return SecurityIncident(key: title, alert: alert, evidence: [],
+                                    state: index.isMultiple(of: 3) ? .reviewed : .new)
+        }
+        let engine = SecurityEngine()
+        let payload = try JSONEncoder().encode(IncidentStoreSnapshot(
+            incidents: history, dismissalTombstones: [], expectedCooldowns: [:]))
+        try engine.installPrivilegedIncidentStore(payload: payload, persistence: { _, _, _ in },
+                                                 authorizer: { _, _ in .targetMissing }, removeLegacyState: false)
+        XCTAssertEqual(engine.alerts.count, history.count)
+        let start = ContinuousClock.now
+        let reference = engine.alerts.filter { alert in
+            engine.visibleIncidents.first { $0.alert.id == alert.id }?.requiresAttention == true
+        }.map { UserFacingAlertBuilder.shared.build(from: $0) }
+        let referenceTime = start.duration(to: .now)
+        let indexedStart = ContinuousClock.now
+        let actionable = engine.activeActionablePresentations
+        let indexedTime = indexedStart.duration(to: .now)
+        XCTAssertEqual(actionable.map(\.id), reference.map(\.id))
+        XCTAssertEqual(actionable.map(\.headline), reference.map(\.headline))
+        XCTAssertEqual(actionable.count, 66)
+        print("Home selection, 100 incidents: prior \(referenceTime), indexed \(indexedTime)")
     }
 
     func test_dayFormatting() {

@@ -366,6 +366,21 @@ enum EvidenceRulePolicy {
         return "\(signal.source.rawValue):unclassified:\(normalizedTitle.isEmpty ? signal.id.uuidString : normalizedTitle)"
     }
 
+    /// Identifies content-based mail findings for advisory presentation. They
+    /// retain the normal file-evidence protections against actor-wide suppression.
+    static func isMailHeuristicReview(_ signal: ThreatSignal) -> Bool {
+        guard signal.source == .endpointSecurity, signal.severity == .medium,
+              signal.metadata["reason"] == "email_attachment_pattern",
+              signal.metadata["detectionKind"] == "email-attachment",
+              signal.metadata["class"] == "behavior", signal.metadata["ruleTier"] == "review",
+              signal.metadata["response"] == "alert-only", signal.metadata["endpointDecision"] == nil,
+              let rule = signal.metadata["rule"], EmailAttachmentPolicy.ruleFormats[rule] != nil,
+              let path = signal.fileInfo?.path, EmailAttachmentPolicy.isApplicable(rule, to: path),
+              let source = EmailAttachmentPolicy.source(for: path)
+        else { return false }
+        return source == signal.metadata["mailSource"]
+    }
+
     static func tier(for signal: ThreatSignal, ruleClass: EvidenceRuleClass) -> EvidenceRuleTier {
         let ruleID = ruleID(for: signal)
         let pathClass = EvidencePathClass(signal: signal, userHomePath: nil)

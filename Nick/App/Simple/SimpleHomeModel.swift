@@ -11,6 +11,18 @@ import Foundation
 
 @MainActor
 enum EndpointHealth {
+    enum Availability {
+        case checking, active, unavailable
+
+        var sensorRunning: Bool? {
+            switch self {
+            case .checking: nil
+            case .active: true
+            case .unavailable: false
+            }
+        }
+    }
+
     static func isProtectionActive(_ health: [String: Any]?, now: Date = Date()) -> Bool {
         SmartScanChecker.isEndpointSecurityActive(
             health,
@@ -200,15 +212,14 @@ struct HomeIncident: Identifiable, Equatable, Sendable {
     static let window: TimeInterval = 24 * 60 * 60
 
     static func latest(
-        alerts: [ThreatAlert],
+        presentedAlerts: [UserFacingAlert],
         quarantine: [QuarantineRecord],
         seen: Set<String>,
-        now: Date = Date(),
-        builder: UserFacingAlertBuilder = .shared
+        now: Date = Date()
     ) -> HomeIncident? {
         var candidates: [HomeIncident] = []
-        for alert in alerts where now.timeIntervalSince(alert.lastSeen) <= window {
-            let user = builder.build(from: alert)
+        for user in presentedAlerts where now.timeIntervalSince(user.technicalDetail.lastSeen) <= window {
+            let alert = user.technicalDetail
             guard user.severity == .critical else { continue }
             candidates.append(HomeIncident(
                 source: .alert(alert.id),
@@ -241,8 +252,29 @@ struct HomeHero: Equatable {
     let eyebrow: String
     let title: String
     let body: String
-    let primaryTitle: String
-    let secondaryTitle: String
+    enum Action: Equatable {
+        case quickCheck, scanFile, viewActivity, viewProtection
+        case review(HomeIncident), confirmDelete(HomeIncident)
+        case fix(AttentionIssue.Fix), explain(String)
+
+        var title: String {
+            switch self {
+            case .quickCheck: "Run Quick Check"
+            case .scanFile: "Scan a File…"
+            case .viewActivity: "View Activity"
+            case .viewProtection: "View Protection"
+            case .review: "See What Happened"
+            case .confirmDelete: "Delete It"
+            case .fix: "Fix It"
+            case .explain: "Why This Matters"
+            }
+        }
+    }
+
+    let primaryAction: Action
+    let secondaryAction: Action
+    var primaryTitle: String { primaryAction.title }
+    var secondaryTitle: String { secondaryAction.title }
     let meta: String
 
     static func make(
@@ -257,17 +289,24 @@ struct HomeHero: Equatable {
         let state: State = switch presentation.state {
         case .protected: .protected
         case .threatBlocked: .blocked
-        case .attentionNeeded, .remediationNeeded, .sensorProblem: .attention
+        case .checking, .attentionNeeded, .remediationNeeded, .sensorProblem: .attention
         }
 
+        if presentation.state == .checking {
+            return HomeHero(state: state, eyebrow: "PROTECTION", title: presentation.displayText,
+                            body: "Nick is waiting for its security extension to report in.",
+                            primaryAction: .viewProtection,
+                            secondaryAction: .explain("Nick checks that real-time protection is running before it shows your Mac as protected."),
+                            meta: lastCheckText(lastCheck, now: now))
+        }
         if let incident {
             return HomeHero(
                 state: state,
                 eyebrow: presentation.headlineText.uppercased(),
                 title: presentation.displayText,
                 body: incident.body,
-                primaryTitle: "See What Happened",
-                secondaryTitle: incident.wasQuarantined ? "Delete It" : "View Activity",
+                primaryAction: .review(incident),
+                secondaryAction: incident.wasQuarantined ? .confirmDelete(incident) : .viewActivity,
                 meta: HomeFormatting.dayAndTime(incident.date, now: now)
             )
         }
@@ -279,8 +318,8 @@ struct HomeHero: Equatable {
                 eyebrow: presentation.headlineText.uppercased(),
                 title: presentation.displayText,
                 body: first.simpleBody + more,
-                primaryTitle: "Fix It",
-                secondaryTitle: "Why This Matters",
+                primaryAction: .fix(first.simpleFix),
+                secondaryAction: .explain(first.whyItMatters),
                 meta: lastCheckText(lastCheck, now: now)
             )
         }
@@ -293,8 +332,10 @@ struct HomeHero: Equatable {
                 eyebrow: presentation.headlineText.uppercased(),
                 title: presentation.displayText,
                 body: body,
-                primaryTitle: presentation.state == .sensorProblem ? "View Protection" : "View Activity",
-                secondaryTitle: "Why This Matters",
+                primaryAction: presentation.state == .sensorProblem ? .viewProtection : .viewActivity,
+                secondaryAction: .explain(presentation.state == .sensorProblem
+                    ? AttentionIssue(kind: .realTimeProtection, count: 1).whyItMatters
+                    : "Activity shows what Nick recorded and which items still need your review."),
                 meta: lastCheckText(lastCheck, now: now)
             )
         }
@@ -309,8 +350,8 @@ struct HomeHero: Equatable {
             eyebrow: presentation.headlineText.uppercased(),
             title: presentation.displayText,
             body: "Nick is checking \(covered) in the background. \(quiet)",
-            primaryTitle: "Run Quick Check",
-            secondaryTitle: "Scan a File…",
+            primaryAction: .quickCheck,
+            secondaryAction: .scanFile,
             meta: lastCheckText(lastCheck, now: now)
         )
     }
@@ -335,6 +376,7 @@ struct ProtectionCard: Identifiable, Equatable {
     }
 
     enum Status: String, Equatable, Sendable {
+        case checking = "Checking"
         case on = "On"
         case paused = "Paused"
         case off = "Off"
@@ -365,7 +407,7 @@ struct ProtectionCard: Identifiable, Equatable {
     }
 
     static func cards(
-        endpointActive: Bool,
+        endpointActive: Bool?,
         networkState: NetworkProtectionManager.State,
         ransomwareShieldActive: Bool
     ) -> [ProtectionCard] {
@@ -376,7 +418,7 @@ struct ProtectionCard: Identifiable, Equatable {
         case .enabled:
             websites = ProtectionCard(
                 group: .websitesAndEmail, status: .on,
-                detail: endpointActive
+                detail: endpointActive == nil ? "Destination checks are on. Checking attachment protection." : endpointActive == true
                     ? "Observes destinations and checks accessible attachments."
                     : "Destination checks are on. Attachment checks are paused."
             )
@@ -399,6 +441,13 @@ struct ProtectionCard: Identifiable, Equatable {
             )
         }
 
+        guard let endpointActive else {
+            let checking = "Waiting for the security extension to report in."
+            return [ProtectionCard(group: .appsAndDownloads, status: .checking, detail: checking),
+                    websites,
+                    ProtectionCard(group: .filesAndRansomware, status: .checking, detail: checking),
+                    ProtectionCard(group: .cameraAndMicrophone, status: .checking, detail: checking)]
+        }
         return [
             ProtectionCard(
                 group: .appsAndDownloads,
@@ -517,6 +566,24 @@ struct HomeActivityLine: Identifiable, Equatable {
         builder: UserFacingAlertBuilder = .shared,
         limit: Int = 5
     ) -> [HomeActivityLine] {
+        recent(
+            presentedAlerts: alerts.map { builder.build(from: $0) },
+            quarantine: quarantine, activity: activity, checkedFileDates: checkedFileDates,
+            now: now, calendar: calendar, limit: limit
+        )
+    }
+
+    /// Uses the engine's already-built presentation snapshot. Rendering Home
+    /// must not rerun alert pattern matching for every layout/animation update.
+    static func recent(
+        presentedAlerts: [UserFacingAlert],
+        quarantine: [QuarantineRecord],
+        activity: [ActivityEvent],
+        checkedFileDates: [Date],
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        limit: Int = 5
+    ) -> [HomeActivityLine] {
         var lines: [HomeActivityLine] = []
 
         for record in quarantine {
@@ -528,8 +595,8 @@ struct HomeActivityLine: Identifiable, Equatable {
             ))
         }
 
-        for alert in alerts {
-            let user = builder.build(from: alert)
+        for user in presentedAlerts {
+            let alert = user.technicalDetail
             switch user.severity {
             case .safe:
                 continue

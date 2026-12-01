@@ -2,6 +2,28 @@ import XCTest
 @testable import Nick
 
 final class ProtectionStatusTests: XCTestCase {
+    @MainActor
+    func testLocalMonitorNeedsConfirmedEndpointHealthAndStartupOffersNoFix() {
+        final class Health { var value: EndpointHealth.Availability = .checking }
+        let health = Health()
+        let engine = SecurityEngine(endpointAvailability: { health.value })
+        engine.activePipelineStatus = .running
+        XCTAssertEqual(engine.protectionStatus.state, .checking)
+        XCTAssertNotEqual(engine.menuBarAttentionState, .protected)
+        let cards = ProtectionCard.cards(endpointActive: nil, networkState: .enabled,
+                                         ransomwareShieldActive: false)
+        XCTAssertEqual(cards.filter { $0.status == .checking }.count, 3)
+        XCTAssertTrue(cards.allSatisfy { ProtectionFix.fix(for: $0, networkState: .enabled) == nil })
+        health.value = .unavailable
+        XCTAssertNotEqual(engine.menuBarAttentionState, .protected)
+        XCTAssertEqual(engine.protectionStatus.state, .sensorProblem)
+        health.value = .active
+        XCTAssertNotEqual(engine.protectionStatus.state, .sensorProblem)
+        XCTAssertNotEqual(engine.protectionStatus.state, .checking)
+        engine.activePipelineStatus = .stopped
+        XCTAssertEqual(engine.protectionStatus.state, .sensorProblem)
+    }
+
     func testReviewedBlockPreservesOutcomeWithoutKeepingProtectionRed() throws {
         let alert = makeAlert(metadata: ["reason": "credential_store_access", "detectionKind": "credential-access", "endpointDecision": "deny"])
         let incident = SecurityIncident(key: "blocked", alert: alert, evidence: [], state: .reviewed)
@@ -27,6 +49,7 @@ final class ProtectionStatusTests: XCTestCase {
 
     func test_everyViewModelProducesIdenticalPresentationForEveryState() {
         let cases: [(ProtectionStatus.State, Int, String, String?)] = [
+            (.checking, 0, "Checking protection", nil),
             (.protected, 0, "Protected", nil),
             (.attentionNeeded, 2, "Attention needed", "2 items need review"),
             (.threatBlocked, 2, "Threat blocked", "2 items"),

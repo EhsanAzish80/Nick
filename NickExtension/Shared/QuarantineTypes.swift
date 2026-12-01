@@ -2,6 +2,7 @@
 // Copyright © 2026 Ehsan Azish — github.com/EhsanAzish80
 // Licensed under AGPL-3.0. See LICENSE for details.
 
+import CryptoKit
 import Foundation
 
 public enum QuarantineFailureReason: String, Codable, Sendable, Equatable {
@@ -224,6 +225,22 @@ public struct QuarantineRecord: Codable, Sendable, Identifiable {
         self.isIncomplete = isIncomplete
     }
 
+    /// The SQLite timestamp is stored at whole-second precision; the sidecar retains subsecond time.
+    func describesSameItem(as other: Self) -> Bool {
+        id == other.id && originalPath == other.originalPath && quarantinedPath == other.quarantinedPath
+            && hash == other.hash && threatName == other.threatName && severity == other.severity
+            && floor(quarantinedAt.timeIntervalSince1970) == floor(other.quarantinedAt.timeIntervalSince1970)
+            && processPath == other.processPath && pid == other.pid && originalOwnerID == other.originalOwnerID
+            && originalGroupID == other.originalGroupID && originalPermissions == other.originalPermissions
+    }
+
+    func markingIncomplete() -> Self {
+        Self(id: id, originalPath: originalPath, quarantinedPath: quarantinedPath, hash: hash,
+             threatName: threatName, severity: severity, quarantinedAt: quarantinedAt,
+             processPath: processPath, pid: pid, originalOwnerID: originalOwnerID,
+             originalGroupID: originalGroupID, originalPermissions: originalPermissions, isIncomplete: true)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, originalPath, quarantinedPath, hash, threatName, severity
         case quarantinedAt, processPath, pid, originalOwnerID, originalGroupID
@@ -271,12 +288,40 @@ enum QuarantineRestorePolicy {
 /// Summary of every action taken in response to a detected threat.
 /// Serialised as JSON and passed over XPC.
 public struct RemediationReport: Codable, Sendable {
+    public struct WriterContainment: Codable, Sendable {
+        public let eventID: UUID
+        public let pid: Int32
+        public let response: String
+    }
+
     public let timestamp: Date
     public let threatPath: String
     public let threatName: String
-    /// `nil` when quarantine failed. The original file remains in place.
+    /// Present only when a file was successfully quarantined.
     public let quarantineRecord: QuarantineRecord?
     public let actions: [RemediationAction]
+    public var writer: WriterContainment? = nil
+
+    /// Persist the behavioral finding before acting. The only containment
+    /// capability supplied to this path accepts the identity of the writer.
+    static func respondToBehavior(
+        _ event: ESEvent, expectedWriter: ProcessInstanceIdentity?, requested: Bool,
+        recordDetection: (ESEvent) -> Void, blockingEnabled: () -> Bool,
+        signalWriter: (Int32, ProcessInstanceIdentity?) -> RansomwareTerminationPolicy.WriterResponse
+    ) -> (response: RansomwareTerminationPolicy.WriterResponse, report: Self?) {
+        recordDetection(event)
+        guard requested else { return (.observed, nil) }
+        let response = blockingEnabled() ? signalWriter(event.pid, expectedWriter) : .observed
+        let actions: [RemediationAction] = response == .observed ? [] : [
+            .init(type: .killProcess, target: "PID \(event.pid)", success: response == .signalSent, detail: response.detail)
+        ]
+        let report = Self(
+            timestamp: Date(), threatPath: event.processPath, threatName: "Ransomware response",
+            quarantineRecord: nil, actions: actions,
+            writer: WriterContainment(eventID: event.id, pid: event.pid, response: response.code)
+        )
+        return (response, report)
+    }
 }
 
 // MARK: - RemediationAction
@@ -332,6 +377,7 @@ public struct IntegrityViolation: Codable, Sendable, Identifiable {
     public let actualHash: String?
     public let timestamp: Date
     public let metadata: [String: String]?
+    public let originalDuplicateID: UUID?
 
     public init(
         id: UUID = UUID(),
@@ -340,7 +386,8 @@ public struct IntegrityViolation: Codable, Sendable, Identifiable {
         expectedHash: String?,
         actualHash: String?,
         timestamp: Date,
-        metadata: [String: String]? = nil
+        metadata: [String: String]? = nil,
+        originalDuplicateID: UUID? = nil
     ) {
         self.id = id
         self.path = path
@@ -349,6 +396,43 @@ public struct IntegrityViolation: Codable, Sendable, Identifiable {
         self.actualHash = actualHash
         self.timestamp = timestamp
         self.metadata = metadata
+        self.originalDuplicateID = originalDuplicateID
+    }
+}
+
+extension IntegrityViolation {
+    /// Preserve every row. An old, ambiguous ID can never acknowledge either
+    /// row. The replacement IDs stay stable across restarts before the next save.
+    static func indexPending(_ records: [Self]) -> [UUID: Self] {
+        var reserved = Set<UUID>()
+        var duplicates = Set<UUID>()
+        for record in records where !reserved.insert(record.id).inserted {
+            duplicates.insert(record.id)
+        }
+        var result: [UUID: Self] = [:]
+        for (offset, record) in records.enumerated() {
+            guard duplicates.contains(record.id) else {
+                result[record.id] = record
+                continue
+            }
+            var attempt = 0
+            var recoveredID: UUID
+            repeat {
+                let seed = "nick.fim.duplicate.v1|\(record.id.uuidString)|\(offset)|\(attempt)"
+                var bytes = Array(SHA256.hash(data: Data(seed.utf8)).prefix(16))
+                bytes[6] = (bytes[6] & 0x0f) | 0x80 // application-defined UUID (v8)
+                bytes[8] = (bytes[8] & 0x3f) | 0x80
+                recoveredID = bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+                attempt += 1
+            } while !reserved.insert(recoveredID).inserted
+            result[recoveredID] = Self(
+                id: recoveredID, path: record.path, violationType: record.violationType,
+                expectedHash: record.expectedHash, actualHash: record.actualHash,
+                timestamp: record.timestamp, metadata: record.metadata,
+                originalDuplicateID: record.originalDuplicateID ?? record.id
+            )
+        }
+        return result
     }
 }
 

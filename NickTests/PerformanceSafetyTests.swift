@@ -2,6 +2,30 @@ import XCTest
 @testable import Nick
 
 final class PerformanceSafetyTests: XCTestCase {
+    @MainActor
+    func testCleanupCountsOnlyConfirmedMovesAndDistinguishesSkipsFromFailures() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let logger = AuditLogger(logsDir: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func item(_ relativePath: String) -> JunkItem {
+            .init(url: root.appendingPathComponent(relativePath), size: 12, category: .browserCache,
+                  riskLevel: .safe, name: relativePath, reason: "Test")
+        }
+        let skipped = item("cache/active"), failed = item("error"), moved = item("cache-archive")
+        var attempts: [URL] = []
+        let executor = CleanupExecutor(auditLogger: logger) { url in
+            attempts.append(url)
+            if url == failed.url { throw CocoaError(.fileWriteNoPermission) }
+        }
+        let browser = RunningBrowser(bundleID: "fixture", name: "Fixture", cachePaths: [root.appendingPathComponent("cache")])
+        let outcome = await executor.execute(.init(items: [skipped, failed, moved]), runningBrowsers: [browser])
+        XCTAssertEqual(attempts, [failed.url, moved.url])
+        XCTAssertEqual(outcome.movedIDs, [moved.id])
+        XCTAssertEqual(outcome.movedBytes, moved.size)
+        XCTAssertEqual(outcome.skippedCount, 1)
+        XCTAssertEqual(outcome.failedCount, 1)
+    }
+
     func testCallbackPathsNormalizeLexicallyWithoutExistingFiles() {
         XCTAssertEqual(ESCallbackPath.normalize("/never-existing/a/../b//./file"), "/never-existing/b/file")
         XCTAssertEqual(ESCallbackPath.normalize("/../../"), "/")

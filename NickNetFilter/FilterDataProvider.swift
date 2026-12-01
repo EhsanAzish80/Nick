@@ -116,71 +116,38 @@ final class FilterDataProvider: NEFilterDataProvider {
             return .allow()
         }
 
-        // Extract remote host + port.
-        // remoteFlowEndpoint returns NWEndpoint (Swift enum) on macOS 15+.
-        // Fall back to remoteHostname when the endpoint isn't resolved yet.
-        let host: String
-        let port: Int
-
-        // Prefer the original hostname. A resolved endpoint is commonly only
-        // an IP address, which would make domain blocklists and Scam Guardian
-        // ineffective even though NetworkExtension retained the DNS name.
-        if let hostname = socketFlow.remoteHostname, !hostname.isEmpty {
-            host = hostname
-            if let endpoint = socketFlow.remoteFlowEndpoint,
-               case .hostPort(_, let p) = endpoint {
-                port = Int(p.rawValue)
-            } else {
-                port = -1
-            }
-        } else if let endpoint = socketFlow.remoteFlowEndpoint,
-                  case .hostPort(let h, let p) = endpoint {
-            host = "\(h)"
-            port = Int(p.rawValue)
-        } else {
-            return .allow()  // no destination info yet; allow and re-evaluate later
-        }
-
-        let portString = port >= 0 ? "\(port)" : "?"
-        let appID = signingIdentifier(for: flow.sourceAppAuditToken) ?? "unknown"
-        let sourceIdentity = Self.processIdentity(for: flow.sourceAppAuditToken)
-        let configuration = NetworkProtectionConfiguration(
+        let policy = NetworkProtectionPolicy(configuration: NetworkProtectionConfiguration(
             vendorConfiguration: filterConfiguration.vendorConfiguration
-        )
-        let signedMatch = blocklist.match(host: host)
-        let verdict = NetworkProtectionPolicy(configuration: configuration).evaluate(
-            host: host,
-            appIdentifier: appID,
-            isBlocklisted: { host in
-                signedMatch != nil || self.scamGuardian.isExactMatch(host: host)
-            },
-            isScam: scamGuardian.isHeuristicMatch(host:)
-        )
-
-        if case .block(let reason) = verdict {
-            Self.logger.warning(
-                "NickNetFilter: OBSERVED enforcement candidate (\(reason.rawValue)) \(appID) → \(host):\(portString)"
-            )
-            recordObservation(
-                reason: .knownThreat,
-                host: host,
-                appID: appID,
-                port: port,
-                signedMatch: signedMatch,
-                sourceIdentity: sourceIdentity
-            )
-            return .allow()
+        ))
+        guard policy.configuration.protectionEnabled else { return .allow() }
+        var endpointHost: String?
+        var port = -1
+        if case let .hostPort(address, endpointPort)? = socketFlow.remoteFlowEndpoint {
+            if case let .name(name, _) = address {
+                endpointHost = name
+            } else {
+                endpointHost = String(describing: address)
+            }
+            port = Int(endpointPort.rawValue)
         }
+        let appIdentifier = signingIdentifier(for: flow.sourceAppAuditToken)
+        let now = Date()
+        let destinations = policy.inspectedDestinations(hostname: socketFlow.remoteHostname,
+            endpoint: endpointHost, appIdentifier: appIdentifier, now: now)
+        guard let host = destinations.first else { return .allow() }
 
-        if case .observe(let reason) = verdict {
-            recordObservation(
-                reason: reason,
-                host: host,
-                appID: appID,
-                port: port,
-                signedMatch: reason == .knownThreat ? signedMatch : nil,
-                sourceIdentity: sourceIdentity
-            )
+        let appID = appIdentifier ?? "unknown"
+        let sourceIdentity = Self.processIdentity(for: flow.sourceAppAuditToken)
+        let snapshot = blocklist.currentSnapshot()
+        for destination in destinations {
+            let signedMatch = snapshot?.match(normalizedHost: destination, at: now)
+            let verdict = policy.evaluateInspectedDestination(destination,
+                isBlocklisted: { signedMatch != nil || self.scamGuardian.isExactMatch(host: $0) },
+                isScam: scamGuardian.isHeuristicMatch(host:))
+            if case .observe(let reason) = verdict {
+                recordObservation(reason: reason, host: destination, appID: appID, port: port,
+                                  signedMatch: signedMatch, sourceIdentity: sourceIdentity)
+            }
         }
 
         // ── Layer 2: Suspicious port ──────────────────────────────────────
@@ -230,21 +197,24 @@ final class FilterDataProvider: NEFilterDataProvider {
         )
         guard shouldRecord else { return }
 
+        let builtInTest = ScamGuardian.builtInTestIdentifier(normalizedHost: normalizedHost,
+                                                             reason: reason, signedMatch: signedMatch)
+        let isTest = signedMatch?.isTestIndicator == true || builtInTest != nil
         let event = NetworkBlockEvent(
             timestamp: now,
             host: normalizedHost,
             appIdentifier: appID == "unknown" ? nil : appID,
             decision: .observed,
             reason: reason.rawValue,
-            reasonTitle: signedMatch?.isTestIndicator == true
+            reasonTitle: isTest
                 ? "Nick test indicator"
                 : reason.userTitle,
             port: port >= 0 ? port : nil,
-            sourceVersion: reason == .knownThreat ? blocklist.provenance?.version : nil,
-            sourceIssuedAt: reason == .knownThreat ? blocklist.provenance?.issuedAt : nil,
-            sourceExpiresAt: reason == .knownThreat ? blocklist.provenance?.expiresAt : nil,
-            isTestIndicator: signedMatch?.isTestIndicator == true,
-            indicatorIdentifier: signedMatch?.identifier,
+            sourceVersion: signedMatch?.provenance.version,
+            sourceIssuedAt: signedMatch?.provenance.issuedAt,
+            sourceExpiresAt: signedMatch?.provenance.expiresAt,
+            isTestIndicator: isTest,
+            indicatorIdentifier: signedMatch?.identifier ?? builtInTest,
             sourcePID: sourceIdentity?.pid,
             sourcePIDVersion: sourceIdentity?.pidVersion
         )

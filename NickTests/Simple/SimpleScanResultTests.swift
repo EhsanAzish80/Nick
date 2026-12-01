@@ -11,6 +11,34 @@ final class SimpleScanResultTests: XCTestCase {
         YARAMatch(ruleName: rule, tags: [], filePath: path, metadata: [:])
     }
 
+    func testIncompleteFolderIsShownEvenWhenThereAreNoFindings() {
+        let folder = URL(fileURLWithPath: "/tmp/ScanFixture", isDirectory: true)
+        let coverage = ManualScanOutcome(checkedFiles: 2, skippedEntries: 1)
+        let partial = SimpleScanResult.fileCheck(target: folder, matches: [], coverage: coverage)
+        XCTAssertEqual(partial.verdict, .review)
+        XCTAssertEqual(partial.headline, "Folder check incomplete")
+        XCTAssertTrue(partial.detail.contains("2 files checked, 1 unchecked"))
+        let flagged = SimpleScanResult.fileCheck(target: folder, matches: [match("/tmp/ScanFixture/one")],
+            coverage: coverage, classify: { _ in .threat })
+        XCTAssertEqual(flagged.verdict, .harmful)
+        XCTAssertTrue(flagged.detail.contains("1 unchecked"))
+    }
+
+    func testIncompleteFileOrInterruptedFullCheckCannotReportClear() {
+        let file = URL(fileURLWithPath: "/tmp/fixture")
+        let partial = SimpleScanResult.fileCheck(target: file, matches: [],
+                                                 coverage: ManualScanOutcome(partiallyCheckedFiles: 1))
+        XCTAssertEqual(partial.headline, "File check incomplete")
+        XCTAssertEqual(partial.verdict, .review)
+        let full = SimpleScanResult.fullCheck(filesChecked: 2, partiallyChecked: 1, unchecked: 3,
+                                              results: [], verdicts: [:], ignoredPaths: [])
+        XCTAssertEqual(full.verdict, .review)
+        XCTAssertTrue(full.detail.contains("2 files checked, 1 partially checked, 3 unchecked"))
+        let cancelled = SimpleScanResult.fullCheck(filesChecked: 0, stoppedEarly: true,
+                                                   results: [], verdicts: [:], ignoredPaths: [])
+        XCTAssertEqual(cancelled.verdict, .review)
+    }
+
     func test_cleanFileReadsAsSafe() {
         let result = SimpleScanResult.fileCheck(target: URL(fileURLWithPath: "/tmp/Tool.app"), matches: [])
         XCTAssertEqual(result.verdict, .clear)

@@ -50,8 +50,7 @@ final class USBScanner {
     private let fileScanner: FileScanner
 
     /// Tracks mounted external volumes to enable quick containment checks.
-    private var mountedVolumes: Set<String> = []
-    private let lock = NSLock()
+    private let mountedVolumes = MountedVolumeScans()
 
     // MARK: - Init
 
@@ -70,7 +69,10 @@ final class USBScanner {
         USBMountDiagnostics.shared.update(diagnosticID, stage: "handler-entered")
         guard isExternalVolumePath(volumePath, diagnosticID: diagnosticID) else { return }
 
-        lock.withLock { _ = mountedVolumes.insert(volumePath) }
+        guard let mount = mountedVolumes.register(path: volumePath) else {
+            USBMountDiagnostics.shared.update(diagnosticID, stage: "duplicate-mount", finished: true)
+            return
+        }
         Self.logger.notice("External volume mounted — starting background scan: \(volumePath)")
 
         USBMountDiagnostics.shared.update(diagnosticID, stage: "queued")
@@ -80,12 +82,12 @@ final class USBScanner {
                 return
             }
             USBMountDiagnostics.shared.update(diagnosticID, stage: "worker-entered")
-            self.scanVolume(path: volumePath, diagnosticID: diagnosticID)
+            self.scanVolume(mount: mount, diagnosticID: diagnosticID)
         }
     }
 
     func handleUnmount(volumePath: String) {
-        lock.withLock { _ = mountedVolumes.remove(volumePath) }
+        mountedVolumes.unmount(path: volumePath)
         Self.logger.info("Volume unmounted — cancelling scan: \(volumePath)")
     }
 
@@ -94,14 +96,17 @@ final class USBScanner {
     /// Used by `EventHandler` to apply extra scrutiny to files being opened or
     /// executed from removable media.
     func isExternalVolume(_ path: String) -> Bool {
-        lock.withLock {
-            mountedVolumes.contains(where: { path.hasPrefix($0) })
-        }
+        mountedVolumes.contains(filePath: path)
     }
 
     // MARK: - Private Helpers
 
-    private func scanVolume(path: String, diagnosticID: UInt64?) {
+    private func scanVolume(mount: MountedVolumeScans.Mount, diagnosticID: UInt64?) {
+        guard mountedVolumes.isCurrent(mount) else {
+            USBMountDiagnostics.shared.update(diagnosticID, stage: "unmounted-before-scan", finished: true)
+            return
+        }
+        let path = mount.path
         USBMountDiagnostics.shared.update(diagnosticID, stage: "enumerator-requested")
         let fm = FileManager.default
         // Hidden files are included: removable-media payloads usually hide.
@@ -136,7 +141,7 @@ final class USBScanner {
             if enumeratedCount % 256 == 0 {
                 ScanWorkDiagnostics.shared.usbProgress(diagnosticRun, enumerated: enumeratedCount, scanned: scannedCount)
             }
-            let stillMounted = isMounted(volumePath: path)
+            let stillMounted = mountedVolumes.isCurrent(mount)
             guard stillMounted, scannedCount < Self.maximumFilesPerMount else {
                 endReason = stillMounted ? "scanned-file-cap" : "unmounted"
                 Self.logger.info("USB scan stopped or reached its file limit: \(path)")
@@ -164,6 +169,12 @@ final class USBScanner {
             guard Self.isScanCandidate(path: filePath, isExecutable: rv.isExecutable == true) else { continue }
             let result = fileScanner.scan(filePath: filePath)
             scannedCount += 1
+
+            // A read may have finished after this mount was replaced.
+            guard mountedVolumes.isCurrent(mount) else {
+                endReason = "unmounted"
+                break
+            }
 
             if result.isThreat {
                 threatsFound += 1
@@ -215,10 +226,6 @@ final class USBScanner {
         "mp4", "mov", "m4v", "avi", "mkv", "mts", "mp3", "m4a", "wav", "aif", "aiff", "flac",
         "pdf", "txt", "csv", "json", "xml", "html", "docx", "xlsx", "pptx", "pages", "numbers", "key",
     ]
-
-    private func isMounted(volumePath: String) -> Bool {
-        lock.withLock { mountedVolumes.contains(volumePath) }
-    }
 
     /// Returns `true` only for a local removable/ejectable volume. Network
     /// shares often mount under `/Volumes` too and must not trigger a full scan.

@@ -41,8 +41,8 @@ struct PerformanceView: View {
                     beforeScanSection
                 }
 
-                if case .completed(let freed, let count) = state {
-                    completedBanner(freed: freed, count: count)
+                if case .completed(let outcome) = state {
+                    completedBanner(outcome)
                 }
             }
             .padding(NickSpacing.xxl)
@@ -264,6 +264,7 @@ struct PerformanceView: View {
                         detail: "\(reviewItems.count) items include downloads, backups, recordings, or advanced data.",
                         actionTitle: "Review"
                     ) {
+                        monitor?.coordinator.reviewRemainingItems()
                         showingCleanupProgress = true
                     }
                 }
@@ -387,10 +388,9 @@ struct PerformanceView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func completedBanner(freed: Int64, count: Int) -> some View {
-        Label("Removed \(count) \(count == 1 ? "item" : "items") and freed \(formatted(freed)).",
-              systemImage: "checkmark.circle.fill")
-            .foregroundStyle(.green)
+    private func completedBanner(_ outcome: CleanupOutcome) -> some View {
+        Label(outcome.summary, systemImage: outcome.hasUnresolvedItems ? "info.circle" : "checkmark.circle.fill")
+            .foregroundStyle(outcome.hasUnresolvedItems ? Color.secondary : Color.green)
             .padding(NickSpacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
             .nickCard()

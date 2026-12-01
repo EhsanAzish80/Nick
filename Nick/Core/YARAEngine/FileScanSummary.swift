@@ -2,6 +2,7 @@
 // Copyright © 2026 Ehsan Azish — github.com/EhsanAzish80
 // Licensed under AGPL-3.0. See LICENSE for details.
 
+import Darwin
 import Foundation
 import Security
 import UniformTypeIdentifiers
@@ -74,11 +75,26 @@ struct FileScanSummary: Sendable {
 
     /// Shannon entropy computed on the first 1 MiB of the file.
     private static func computeEntropy(url: URL) -> Double {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-              !data.isEmpty else { return 0 }
-        let sampleSize = min(data.count, 1_048_576)
+        let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return 0 }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return 0 }
+        return (try? sampleEntropy(from: handle)) ?? 0
+    }
+
+    static func sampleEntropy(from handle: FileHandle) throws -> Double {
+        let limit = 1_048_576
+        var sampleSize = 0
         var freq = [Int](repeating: 0, count: 256)
-        data.prefix(sampleSize).forEach { freq[Int($0)] += 1 }
+        while sampleSize < limit {
+            let requested = min(64 * 1024, limit - sampleSize)
+            guard let bytes = try handle.read(upToCount: requested), !bytes.isEmpty else { break }
+            for byte in bytes { freq[Int(byte)] += 1 }
+            sampleSize += bytes.count
+        }
+        guard sampleSize > 0 else { return 0 }
         let total = Double(sampleSize)
         return freq.filter { $0 > 0 }.reduce(0.0) { acc, count in
             let p = Double(count) / total

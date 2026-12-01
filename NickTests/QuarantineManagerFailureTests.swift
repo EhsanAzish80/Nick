@@ -8,6 +8,153 @@ import XCTest
 @testable import Nick
 
 final class QuarantineManagerFailureTests: XCTestCase {
+    func testUnavailableIndexLeavesOriginalFileAndPermissionsIntact() throws {
+        let fixture = try Fixture(contents: Data("plain note".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        try FileManager.default.createDirectory(at: fixture.support.appendingPathComponent("quarantine.db"),
+                                                withIntermediateDirectories: false)
+        XCTAssertEqual(chmod(fixture.file.path, 0o640), 0)
+        let manager = QuarantineManager(supportDir: fixture.support.path)
+        let failure = try XCTUnwrap(manager.quarantineFailure(for: fixture.file, hash: fixture.hash))
+        XCTAssertEqual(failure.errorDomain, "SQLite")
+        XCTAssertEqual(try String(contentsOf: fixture.file, encoding: .utf8), "plain note")
+        let attributes = try FileManager.default.attributesOfItem(atPath: fixture.file.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.uint16Value, 0o640)
+        XCTAssertTrue(try fixture.vaultContents().isEmpty)
+    }
+
+    func testCrossDeviceRenameRefusalPreservesOriginal() throws {
+        let fixture = try Fixture(contents: Data("external note".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        let manager = fixture.manager(throwing: POSIXError(.EXDEV))
+        let failure = try XCTUnwrap(manager.quarantineFailure(for: fixture.file, hash: fixture.hash))
+        XCTAssertEqual(failure.errorCode, Int(EXDEV))
+        XCTAssertTrue(failure.statusLine.contains("original volume"))
+        XCTAssertEqual(try String(contentsOf: fixture.file, encoding: .utf8), "external note")
+        XCTAssertTrue(manager.listQuarantined().isEmpty)
+    }
+
+    func testRestoreRefusesVaultBytesThatNoLongerMatchReceipt() throws {
+        let fixture = try Fixture(contents: Data("reviewed note".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        let manager = QuarantineManager(supportDir: fixture.support.path)
+        let record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash,
+                                            threatName: "fixture", severity: "low", processPath: "", pid: 0).get()
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        try Data("different note".utf8).write(to: URL(fileURLWithPath: record.quarantinedPath))
+        XCTAssertFalse(manager.restore(id: record.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.file.path))
+        XCTAssertEqual(manager.listQuarantined().map(\.id), [record.id])
+    }
+
+    func testLostIndexRecoversOwnedSidecarAndHoldsUnverifiedItem() throws {
+        let fixture = try Fixture(contents: Data("plain fixture".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        let record: QuarantineRecord
+        do {
+            let manager = QuarantineManager(supportDir: fixture.support.path)
+            record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash, threatName: "fixture",
+                                            severity: "low", processPath: "", pid: 0).get()
+        }
+        try FileManager.default.removeItem(at: fixture.support.appendingPathComponent("quarantine.db"))
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        try Data("changed".utf8).write(to: URL(fileURLWithPath: record.quarantinedPath))
+        let reopened = QuarantineManager(supportDir: fixture.support.path)
+        let held = try XCTUnwrap(reopened.listQuarantined().first)
+        XCTAssertEqual(held.id, record.id)
+        XCTAssertTrue(held.isIncomplete)
+        XCTAssertFalse(reopened.restore(id: record.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.file.path))
+    }
+
+    func testRestartFinishesIndexedReservationWithVerifiedCompletedReceipt() throws {
+        let fixture = try Fixture(contents: Data("reviewed fixture".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        // The unprivileged test host can retain this same inode open across the vault lockdown.
+        let opened = open(fixture.file.path, O_RDONLY)
+        XCTAssertGreaterThanOrEqual(opened, 0)
+        defer { close(opened) }
+        let manager = QuarantineManager(supportDir: fixture.support.path)
+        let record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash,
+                                            threatName: "fixture", severity: "low", processPath: "", pid: 0).get()
+        let db = QuarantineDatabase(dbPath: fixture.support.appendingPathComponent("quarantine.db").path)
+        try db.insert(record: record.markingIncomplete())
+        let restarted = QuarantineManager(supportDir: fixture.support.path, openVaultForRecovery: { _ in dup(opened) })
+        let recovered = try XCTUnwrap(restarted.listQuarantined().first)
+        XCTAssertFalse(recovered.isIncomplete)
+        XCTAssertTrue(recovered.describesSameItem(as: record))
+        XCTAssertFalse(try XCTUnwrap(db.get(id: record.id)).isIncomplete)
+    }
+
+    func testRestartKeepsReservationHeldWithMissingIncompleteInconsistentOrUnverifiedReceipt() throws {
+        let fixture = try Fixture(contents: Data("reviewed fixture".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        let opened = open(fixture.file.path, O_RDONLY)
+        XCTAssertGreaterThanOrEqual(opened, 0)
+        defer { close(opened) }
+        let manager = QuarantineManager(supportDir: fixture.support.path)
+        let record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash,
+                                            threatName: "fixture", severity: "low", processPath: "", pid: 0).get()
+        let db = QuarantineDatabase(dbPath: fixture.support.appendingPathComponent("quarantine.db").path)
+        try db.insert(record: record.markingIncomplete())
+        let receipt = URL(fileURLWithPath: record.quarantinedPath).deletingPathExtension().appendingPathExtension("meta.json")
+        let completed = try Data(contentsOf: receipt)
+        func assertHeld() throws {
+            let restarted = QuarantineManager(supportDir: fixture.support.path, openVaultForRecovery: { _ in dup(opened) })
+            XCTAssertTrue(try XCTUnwrap(restarted.listQuarantined().first).isIncomplete)
+            XCTAssertFalse(restarted.restore(id: record.id))
+        }
+        try FileManager.default.removeItem(at: receipt)
+        try assertHeld()
+        try JSONEncoder().encode(record.markingIncomplete()).write(to: receipt)
+        try assertHeld()
+        var changed = try XCTUnwrap(JSONSerialization.jsonObject(with: completed) as? [String: Any])
+        changed["originalPath"] = fixture.root.appendingPathComponent("other.txt").path
+        try JSONSerialization.data(withJSONObject: changed).write(to: receipt)
+        try assertHeld()
+        try completed.write(to: receipt)
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        try assertHeld()
+        try Data("different bytes".utf8).write(to: URL(fileURLWithPath: record.quarantinedPath))
+        XCTAssertEqual(chmod(record.quarantinedPath, 0), 0)
+        try assertHeld()
+    }
+
+    func test_restoreCollisionKeepsConcurrentFileAndLockedVaultEntryThenRetries() throws {
+        let original = Data("harmless restore fixture".utf8)
+        let fixture = try Fixture(contents: original, filename: "restore-fixture.txt")
+        defer { fixture.cleanup() }
+        let replacement = Data("created by another writer".utf8)
+        var collide = true
+        let manager = QuarantineManager(supportDir: fixture.support.path, beforeRestoreCommit: {
+            if collide {
+                try replacement.write(to: fixture.file, options: .withoutOverwriting)
+                collide = false
+            }
+        })
+        let record = try manager.quarantine(
+            filePath: fixture.file.path, hash: fixture.hash, threatName: "unit fixture",
+            severity: "low", processPath: "", pid: 0
+        ).get()
+        // The extension runs as root. Its unprivileged Xcode test host needs
+        // both read access to open the inode and write permission for fsetxattr.
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        XCTAssertFalse(manager.restore(id: record.id))
+        guard !collide else { return XCTFail("Restore stopped before the destination collision") }
+        XCTAssertEqual(try Data(contentsOf: fixture.file), replacement)
+        XCTAssertEqual(manager.listQuarantined().map(\.id), [record.id])
+        var vaultStat = stat()
+        XCTAssertEqual(lstat(record.quarantinedPath, &vaultStat), 0)
+        XCTAssertEqual(vaultStat.st_mode & 0o7777, 0)
+
+        try FileManager.default.removeItem(at: fixture.file)
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        XCTAssertTrue(manager.restore(id: record.id))
+        XCTAssertEqual(try Data(contentsOf: fixture.file), original)
+        XCTAssertGreaterThan(getxattr(fixture.file.path, "com.apple.quarantine", nil, 0, 0, 0), 0)
+        XCTAssertTrue(manager.listQuarantined().isEmpty)
+    }
+
     func test_readOnlyVolumePreflightLeavesVaultEmptyAndOriginalIntact() throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
@@ -167,13 +314,13 @@ private final class Fixture {
     let file: URL
     let hash: String
 
-    init() throws {
+    init(contents: Data? = nil, filename: String = "eicar.com") throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("NickQuarantineManagerTests-\(UUID().uuidString)")
         support = root.appendingPathComponent("support")
-        file = root.appendingPathComponent("eicar.com")
+        file = root.appendingPathComponent(filename)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        let data = Data("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*".utf8)
+        let data = contents ?? Data("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*".utf8)
         try data.write(to: file)
         hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }

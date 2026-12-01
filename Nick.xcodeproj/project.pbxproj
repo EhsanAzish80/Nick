@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E51705000000000000000002 /* MountedVolumeScans.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51705000000000000000001 /* MountedVolumeScans.swift */; };
+		E51710000000000000000002 /* FileScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51710000000000000000001 /* FileScanner.swift */; };
+		E51710000000000000000004 /* ScanCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51710000000000000000003 /* ScanCache.swift */; };
+		E51710000000000000000006 /* SignatureDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51710000000000000000005 /* SignatureDatabase.swift */; };
 		8805B7A42FCC246600AA4FBA /* libEndpointSecurity.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 8805B7A32FCC246600AA4FBA /* libEndpointSecurity.tbd */; };
 		8805B7AC2FCC246600AA4FBA /* com.ehsanazish.nick.NickExtension.systemextension in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = 8805B7A12FCC246600AA4FBA /* com.ehsanazish.nick.NickExtension.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A17A7E000000000000000002 /* AuthLatencyWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17A7E000000000000000001 /* AuthLatencyWindow.swift */; };
@@ -54,6 +58,7 @@
 		E40000000000000000000A02 /* TCCAffectedClientTrustPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40000000000000000000A00 /* TCCAffectedClientTrustPolicy.swift */; };
 		F50000000000000000000002 /* PrivilegedIncidentFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50000000000000000000001 /* PrivilegedIncidentFileStore.swift */; };
 		F60000000000000000000001 /* QuarantineManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000003 /* QuarantineManager.swift */; };
+		F51700000000000000000001 /* FileIntegrityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F51700000000000000000002 /* FileIntegrityMonitor.swift */; };
 		F60000000000000000000002 /* QuarantineDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000004 /* QuarantineDatabase.swift */; };
 		F70000000000000000000001 /* ProcessTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000002 /* ProcessTree.swift */; };
 		F70000000000000000000003 /* BehaviorTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000004 /* BehaviorTracker.swift */; };
@@ -140,6 +145,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		E51705000000000000000001 /* MountedVolumeScans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MountedVolumeScans.swift; path = NickExtension/USB/MountedVolumeScans.swift; sourceTree = SOURCE_ROOT; };
+		E51710000000000000000001 /* FileScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FileScanner.swift; path = NickExtension/Scanner/FileScanner.swift; sourceTree = SOURCE_ROOT; };
+		E51710000000000000000003 /* ScanCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScanCache.swift; path = NickExtension/Scanner/ScanCache.swift; sourceTree = SOURCE_ROOT; };
+		E51710000000000000000005 /* SignatureDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SignatureDatabase.swift; path = NickExtension/Scanner/SignatureDatabase.swift; sourceTree = SOURCE_ROOT; };
 		1E8F435E967C1E411C4372EE /* NickTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NickTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		38DFE5592D83150BDECCFBB9 /* NickIntegrationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NickIntegrationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5CA9A7DC5A8387423EC9412E /* NickHelper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = NickHelper; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -175,6 +184,7 @@
 		E40000000000000000000A00 /* TCCAffectedClientTrustPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TCCAffectedClientTrustPolicy.swift; path = Shared/TCCAffectedClientTrustPolicy.swift; sourceTree = SOURCE_ROOT; };
 		F50000000000000000000001 /* PrivilegedIncidentFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PrivilegedIncidentFileStore.swift; path = Nick/Core/ThreatCorrelator/PrivilegedIncidentFileStore.swift; sourceTree = SOURCE_ROOT; };
 		F60000000000000000000003 /* QuarantineManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QuarantineManager.swift; path = NickExtension/Quarantine/QuarantineManager.swift; sourceTree = SOURCE_ROOT; };
+		F51700000000000000000002 /* FileIntegrityMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FileIntegrityMonitor.swift; path = NickExtension/FIM/FileIntegrityMonitor.swift; sourceTree = SOURCE_ROOT; };
 		F60000000000000000000004 /* QuarantineDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QuarantineDatabase.swift; path = NickExtension/Quarantine/QuarantineDatabase.swift; sourceTree = SOURCE_ROOT; };
 		F70000000000000000000002 /* ProcessTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProcessTree.swift; path = NickExtension/Forensics/ProcessTree.swift; sourceTree = SOURCE_ROOT; };
 		F70000000000000000000004 /* BehaviorTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BehaviorTracker.swift; path = NickExtension/Behavioral/BehaviorTracker.swift; sourceTree = SOURCE_ROOT; };
@@ -193,38 +203,9 @@
 		885ADC712FBFAF9F00664E7B /* Exceptions for "Nick" folder in "Nick" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				"App/Dashboard/DiagnosticsView 2.swift",
-				"Core/DeepScan/BundledHashFileScanner 2.swift",
-				"Core/Metrics/AuthLatencyWindow 2.swift",
-				"Core/ThreatCorrelator/IncidentSeenStore 2.swift",
-				"Core/ThreatCorrelator/IncidentStore 2.swift",
-				"Core/ThreatCorrelator/PrivilegedIncidentFileStore 2.swift",
 				Info.plist,
-				"Models/BehaviorIncidentPresentation 2.swift",
-				"Models/ProtectionStatus 2.swift",
 			);
 			target = A7068781809A7A01D520A3F7 /* Nick */;
-		};
-		885ADC862FBFAFA900664E7B /* Exceptions for "NickTests" folder in "NickTests" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				"App/AppDelegateTerminationPolicyTests 2.swift",
-				"BundledHashFileScannerTests 2.swift",
-				"Core/ExtensionXPCClientIncidentTests 2.swift",
-				"Core/IncidentStorePersistenceTests 2.swift",
-				"Core/PrivilegedIncidentFileStoreTests 2.swift",
-				"Core/ProtectionStatusTests 2.swift",
-				"FileIdentityAllowanceTests 2.swift",
-				"FileIntegrityPathPolicyTests 2.swift",
-				"LOLBinExecutionPolicyTests 2.swift",
-				"LOLBinTestFixtures 2.swift",
-				"QuarantineManagerFailureTests 2.swift",
-				"QuarantineManagerTestImports 2.swift",
-				"ResponsibleAppAttributionTests 2.swift",
-				"SignalTelemetryTests 2.swift",
-				"WebhookURLPolicyTests 2.swift",
-			);
-			target = F41503E0B5121344E9E560D5 /* NickTests */;
 		};
 		BB55CC11DDEEFF00AA220003 /* Exceptions for "NickNetFilter" folder in "NickNetFilter" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -271,9 +252,6 @@
 		};
 		885ADC842FBFAFA900664E7B /* NickTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				885ADC862FBFAFA900664E7B /* Exceptions for "NickTests" folder in "NickTests" target */,
-			);
 			path = NickTests;
 			sourceTree = "<group>";
 		};
@@ -380,11 +358,16 @@
 				E40000000000000000000500 /* TamperProtectionPolicy.swift */,
 				F50000000000000000000001 /* PrivilegedIncidentFileStore.swift */,
 				F60000000000000000000003 /* QuarantineManager.swift */,
+				F51700000000000000000002 /* FileIntegrityMonitor.swift */,
 				F60000000000000000000004 /* QuarantineDatabase.swift */,
 				F70000000000000000000002 /* ProcessTree.swift */,
 				F70000000000000000000004 /* BehaviorTracker.swift */,
 				F70000000000000000000006 /* RansomwareDetector.swift */,
 				F70000000000000000000008 /* UserHomeDirectoryResolver.swift */,
+				E51705000000000000000001 /* MountedVolumeScans.swift */,
+				E51710000000000000000001 /* FileScanner.swift */,
+				E51710000000000000000003 /* ScanCache.swift */,
+				E51710000000000000000005 /* SignatureDatabase.swift */,
 				A17A7E000000000000000001 /* AuthLatencyWindow.swift */,
 				A51110000000000000000001 /* RuntimeDiagnostics.swift */,
 			);
@@ -848,11 +831,16 @@
 			buildActionMask = 2147483647;
 			files = (
 				F60000000000000000000001 /* QuarantineManager.swift in Sources */,
+				F51700000000000000000001 /* FileIntegrityMonitor.swift in Sources */,
 				F60000000000000000000002 /* QuarantineDatabase.swift in Sources */,
 				F70000000000000000000001 /* ProcessTree.swift in Sources */,
 				F70000000000000000000003 /* BehaviorTracker.swift in Sources */,
 				F70000000000000000000005 /* RansomwareDetector.swift in Sources */,
 				F70000000000000000000007 /* UserHomeDirectoryResolver.swift in Sources */,
+				E51705000000000000000002 /* MountedVolumeScans.swift in Sources */,
+				E51710000000000000000002 /* FileScanner.swift in Sources */,
+				E51710000000000000000004 /* ScanCache.swift in Sources */,
+				E51710000000000000000006 /* SignatureDatabase.swift in Sources */,
 				E40000000000000000000008 /* RansomwareNotePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -957,7 +945,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 5119;
+				CURRENT_PROJECT_VERSION = 5125;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -976,7 +964,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1036,7 +1024,7 @@
 					"$(PROJECT_DIR)/Nick/Core/YARAEngine/Vendor",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				NICK_DEBUG_UPDATE_FEED_URL = "";
 				OTHER_LDFLAGS = (
 					"$(inherited)",
@@ -1083,7 +1071,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 5119;
+				CURRENT_PROJECT_VERSION = 5125;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -1100,7 +1088,7 @@
 					"$(SRCROOT)/Nick/Core/YARAEngine/Vendor/include",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1194,7 +1182,7 @@
 					"$(PROJECT_DIR)/Nick/Core/YARAEngine/Vendor",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				NICK_DEBUG_UPDATE_FEED_URL = "";
 				OTHER_LDFLAGS = (
 					"$(inherited)",
@@ -1214,7 +1202,7 @@
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_ENTITLEMENTS = NickExtension/NickExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5119;
+				CURRENT_PROJECT_VERSION = 5125;
 				DEVELOPMENT_TEAM = UXGW5V3BY6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -1242,7 +1230,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				NICK_ALLOWED_CLIENT_IDENTIFIER = com.ehsanazish.nick;
 				OTHER_LDFLAGS = (
 					"-lbsm",
@@ -1272,7 +1260,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Developer ID Application";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 5119;
+				CURRENT_PROJECT_VERSION = 5125;
 				DEVELOPMENT_TEAM = UXGW5V3BY6;
 				"DEVELOPMENT_TEAM[sdk=macosx*]" = UXGW5V3BY6;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1297,7 +1285,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				NICK_ALLOWED_CLIENT_IDENTIFIER = com.ehsanazish.nick;
 				OTHER_LDFLAGS = (
 					"-lbsm",
@@ -1373,13 +1361,13 @@
 				CODE_SIGN_ENTITLEMENTS = NickNetFilter/NickNetFilter.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5119;
+				CURRENT_PROJECT_VERSION = 5125;
 				DEVELOPMENT_TEAM = UXGW5V3BY6;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = NickNetFilter/Info.plist;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ehsanazish.nick.NickNetFilter;
 				PRODUCT_NAME = com.ehsanazish.nick.NickNetFilter;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1396,13 +1384,13 @@
 				CODE_SIGN_ENTITLEMENTS = NickNetFilter/NickNetFilter.Release.entitlements;
 				CODE_SIGN_IDENTITY = "Developer ID Application";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 5119;
+				CURRENT_PROJECT_VERSION = 5125;
 				DEVELOPMENT_TEAM = UXGW5V3BY6;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = NickNetFilter/Info.plist;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ehsanazish.nick.NickNetFilter;
 				PRODUCT_NAME = com.ehsanazish.nick.NickNetFilter;
 				PROVISIONING_PROFILE_SPECIFIER = "547cfdac-6a5f-4f1b-91df-87632ac99f54";
@@ -1420,7 +1408,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 5119;
+				CURRENT_PROJECT_VERSION = 5125;
 				DEVELOPMENT_TEAM = UXGW5V3BY6;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1432,7 +1420,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ehsanazish.nick.uninstaller;
 				PRODUCT_NAME = "Nick Uninstaller";
 				SDKROOT = macosx;
@@ -1448,7 +1436,7 @@
 				CODE_SIGN_IDENTITY = "Developer ID Application";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 5119;
+				CURRENT_PROJECT_VERSION = 5125;
 				DEVELOPMENT_TEAM = UXGW5V3BY6;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1460,7 +1448,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.1.6;
+				MARKETING_VERSION = 5.1.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ehsanazish.nick.uninstaller;
 				PRODUCT_NAME = "Nick Uninstaller";
 				PROVISIONING_PROFILE_SPECIFIER = "";

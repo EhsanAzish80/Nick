@@ -21,7 +21,7 @@ enum ESCallbackPath {
 }
 
 
-struct ProcessInstanceIdentity: Equatable, Hashable, Sendable {
+struct ProcessInstanceIdentity: Codable, Equatable, Hashable, Sendable {
     let pid: Int32
     let startSeconds: UInt64
     let startMicroseconds: UInt64
@@ -64,6 +64,51 @@ struct ProcessInstanceIdentity: Equatable, Hashable, Sendable {
 }
 
 enum RansomwareTerminationPolicy {
+    enum WriterResponse: Equatable {
+        case observed
+        case signalSent
+        case unverifiedIdentity
+        case signalFailed(Int32)
+
+        var code: String {
+            switch self {
+            case .observed: "alert-only"
+            case .signalSent: "kill-signal-sent"
+            case .unverifiedIdentity: "termination-refused"
+            case .signalFailed: "termination-failed"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .observed: "Recorded the behavior."
+            case .signalSent: "Sent SIGKILL to the verified process."
+            case .unverifiedIdentity: "Could not verify the original process. No signal was sent."
+            case .signalFailed(let error): "The termination request failed (errno \(error))."
+            }
+        }
+    }
+
+    /// Behavioral evidence authorizes a response to the writer only. No file
+    /// path is accepted here, including a shared interpreter or touched document.
+    static func containWriter(
+        pid: Int32, expected: ProcessInstanceIdentity?, auditToken: audit_token_t,
+        sendKill: (audit_token_t) -> Int32 = { token in
+            var token = token
+            return proc_signal_with_audittoken(&token, SIGKILL)
+        }
+    ) -> WriterResponse {
+        guard pid > 1, pid != getpid(), let expected, expected.pid == pid,
+              auditToken.val.5 == UInt32(pid), expected.pidVersion != 0,
+              auditToken.val.7 == UInt32(bitPattern: expected.pidVersion)
+        else { return .unverifiedIdentity }
+        // The kernel checks pidversion at signal delivery, including after an
+        // exec or PID reuse while the original ES event was waiting in a queue.
+        let error = sendKill(auditToken)
+        if error == ESRCH { return .unverifiedIdentity }
+        return error == 0 ? .signalSent : .signalFailed(error)
+    }
+
     /// Developer-ID validation is performed off the ES authorization path.
     /// A copied Team ID or self-signed certificate never reaches this exemption.
     static func shouldTerminate(
@@ -113,6 +158,23 @@ enum BrowserDownloadRenamePolicy {
 /// stream of atomic renames. Identity validation happens before this policy;
 /// a copied binary or process using one of these names does not qualify.
 enum ScopedUpdaterRenamePolicy {
+    enum StagedResourceDecision: String, CaseIterable {
+        case shapeMismatch, validationUnavailable, wrongTeam, matched
+    }
+
+    /// Diagnose the existing exception without adding another source of trust.
+    /// A missing team means validation did not produce one; it does not identify
+    /// a certificate, copy-timing, or cache failure by itself.
+    static func whatsAppStagedResourceDecision(actorIsAppleDitto: Bool,
+                                               validatedBundleTeam: String?,
+                                               source: String, destination: String) -> StagedResourceDecision {
+        guard matchesWhatsAppStagedResourceRename(actorIsAppleDitto: actorIsAppleDitto,
+            validatedBundleTeam: "57T9237FN3", source: source, destination: destination)
+        else { return .shapeMismatch }
+        guard let validatedBundleTeam else { return .validationUnavailable }
+        return validatedBundleTeam == "57T9237FN3" ? .matched : .wrongTeam
+    }
+
     static func matchesWhatsAppStagedResourceRename(actorIsAppleDitto: Bool,
                                                    validatedBundleTeam: String?,
                                                    source: String, destination: String) -> Bool {
@@ -183,6 +245,28 @@ enum ScopedUpdaterRenamePolicy {
     }
 }
 
+/// Four aggregate counters, with no PID/path keys or per-event history. This is
+/// diagnostic evidence only and never decides whether a rename is protected.
+final class UpdaterRenameDiagnostics: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts: [ScopedUpdaterRenamePolicy.StagedResourceDecision: UInt64] = [:]
+
+    func record(_ decision: ScopedUpdaterRenamePolicy.StagedResourceDecision) {
+        lock.withLock {
+            let count = counts[decision, default: 0]
+            counts[decision] = count == UInt64.max ? count : count + 1
+        }
+    }
+
+    func snapshot() -> [String: UInt64] {
+        lock.withLock {
+            Dictionary(uniqueKeysWithValues: ScopedUpdaterRenamePolicy.StagedResourceDecision.allCases.map {
+                ($0.rawValue, counts[$0, default: 0])
+            })
+        }
+    }
+}
+
 enum AppleSyncRenamePolicy {
     static func isRoutineMaintenanceRename(
         isPlatformBinary: Bool, signingID: String?, source: String, destination: String
@@ -218,6 +302,7 @@ enum AppleSyncRenamePolicy {
                 source, destination, directory: "Library/Application Support/FileProvider"
             )
         case "com.apple.geod":
+            if isSimulatorGeoServicesRefresh(source, destination, suffix: suffix) { return true }
             let src = URL(fileURLWithPath: source).pathComponents
             guard src.count == 9, src[1] == "Users", src[3...7].elementsEqual(["Library", "Containers", "com.apple.geod", "Data", "tmp"]),
                   UUID(uuidString: src[8]) != nil else { return false }
@@ -225,7 +310,8 @@ enum AppleSyncRenamePolicy {
             let expected = suffix == "styl" ? "Resources" : (["iconconfigpack", "icondatapack"].contains(suffix) ? "RegionalResources" : "")
             return !expected.isEmpty && (destination as NSString).deletingLastPathComponent == root + expected
         case "com.apple.mobileassetd":
-            return isSimulatorMaintenance(source, destination, asset: true)
+            return isHostAssetFinalization(source, destination)
+                || isSimulatorMaintenance(source, destination, asset: true)
         case "com.apple.springboard":
             return isSimulatorMaintenance(source, destination, asset: false)
         case "com.apple.parsec-fbf":
@@ -235,6 +321,19 @@ enum AppleSyncRenamePolicy {
         default:
             return false
         }
+    }
+
+    private static func isSimulatorGeoServicesRefresh(_ source: String, _ destination: String, suffix: String) -> Bool {
+        let p = ["/"] + source.split(separator: "/").map(String.init)
+        guard p.count == 11, p[1] == "Users", !p[2].isEmpty,
+              p[3...6].elementsEqual(["Library", "Developer", "CoreSimulator", "Devices"]),
+              UUID(uuidString: p[7]) != nil, p[8] == "data", p[9] == "tmp",
+              UUID(uuidString: p[10]) != nil else { return false }
+        let folder = suffix == "styl" ? "Resources"
+            : (["iconconfigpack", "icondatapack"].contains(suffix) ? "RegionalResources" : "")
+        guard !folder.isEmpty else { return false }
+        let root = "/" + p[1...8].joined(separator: "/") + "/Library/Caches/GeoServices/"
+        return (destination as NSString).deletingLastPathComponent == root + folder
     }
 
     private static func isSystemIconInstallation(_ source: String, _ destination: String) -> Bool {
@@ -267,15 +366,36 @@ enum AppleSyncRenamePolicy {
         guard destination.hasPrefix(root) else { return false }
         let p = String(destination.dropFirst(root.count)).split(separator: "/").map(String.init)
         return p.count == 3 && !p[0].isEmpty && p[0].allSatisfy(\.isNumber)
-            && p[1] == "backup" && p[2] == "ExtChatDatabase.sqlite.enc"
+            && p[1] == "backup"
+            && ["ExtChatDatabase.sqlite.enc", "BackedUpStorageDatabase.sqlite.enc"].contains(p[2])
+    }
+
+    private static func isHostAssetFinalization(_ source: String, _ destination: String) -> Bool {
+        let root = "/System/Library/AssetsV2/"
+        guard (source as NSString).deletingLastPathComponent == root + "staging",
+              destination.hasPrefix(root) else { return false }
+        let parts = destination.dropFirst(root.count).split(separator: "/").map(String.init)
+        guard parts.count == 2, parts[0].hasPrefix("com_apple_MobileAsset_"),
+              parts[0].count > "com_apple_MobileAsset_".count,
+              (parts[1] as NSString).pathExtension == "asset" else { return false }
+        let hash = (parts[1] as NSString).deletingPathExtension
+        return hash.count == 40 && hash.allSatisfy(\.isHexDigit)
+            && (source as NSString).lastPathComponent == parts[0] + "." + hash
     }
 
     private static func isSimulatorMaintenance(_ source: String, _ destination: String, asset: Bool) -> Bool {
         let p = URL(fileURLWithPath: source).pathComponents
-        guard p.count > 8, p[1] == "Users",
-              p[3...6].elementsEqual(["Library", "Developer", "CoreSimulator", "Devices"]),
-              UUID(uuidString: p[7]) != nil, p[8] == "data" else { return false }
-        let root = "/" + p[1...8].joined(separator: "/") + "/"
+        guard p.count > 7, p[1] == "Users", p[3] == "Library", p[4] == "Developer" else { return false }
+        let dataIndex: Int
+        if p.count > 8, p[5...6].elementsEqual(["CoreSimulator", "Devices"]),
+           UUID(uuidString: p[7]) != nil, p[8] == "data" {
+            dataIndex = 8
+        } else if !asset, p[5] == "XCTestDevices", UUID(uuidString: p[6]) != nil, p[7] == "data" {
+            // XCTest creates its own device root; only SpringBoard cache
+            // finalization qualifies, never generic assets or device activity.
+            dataIndex = 7
+        } else { return false }
+        let root = "/" + p[1...dataIndex].joined(separator: "/") + "/"
         guard destination.hasPrefix(root) else { return false }
         if !asset {
             let name = (destination as NSString).lastPathComponent
@@ -324,7 +444,7 @@ enum AppleSyncRenamePolicy {
                relative[1...3].elementsEqual(["wharf", "wharf", "propagate"]),
                !relative[4].isEmpty, relative[4].allSatisfy(\.isNumber),
                (destination as NSString).deletingLastPathComponent == cloud + "i",
-               ["pcm", "flat", "meta"].contains((destination as NSString).pathExtension) { return true }
+               ["pcm", "flat", "meta", "dia"].contains((destination as NSString).pathExtension) { return true }
         }
         // A downloaded item moves from CloudDocs' private staging slot to
         // the same user's iCloud provider DownloadStage, preserving its name.
@@ -442,6 +562,47 @@ enum RansomwareNotePolicy {
 /// signature of rename-based ransomware — while ignoring atomic saves,
 /// download completion, and routine format conversions.
 enum RansomwareRenamePolicy {
+    /// Gradle restores the same class name from its transaction stash after a
+    /// failed incremental compile. This classifies extension changes only:
+    /// callers still evaluate canaries and encrypted replacement evidence.
+    static func isGradleClassRollback(source: String, destination: String) -> Bool {
+        guard source.hasPrefix("/"), destination.hasPrefix("/"),
+              ESCallbackPath.normalize(source) == source,
+              ESCallbackPath.normalize(destination) == destination else { return false }
+        let src = source.split(separator: "/").map(String.init)
+        let dst = destination.split(separator: "/").map(String.init)
+        guard src.count >= 7 else { return false }
+        let build = Array(src.dropLast(5))
+        let transaction = Array(src.suffix(5))
+        guard build.last == "build", transaction[0] == "tmp",
+              transaction[2] == "compileTransaction", transaction[3] == "stash-dir",
+              dst.starts(with: build) else { return false }
+        let output = Array(dst.dropFirst(build.count))
+        guard let name = output.last, name.hasSuffix(".class"),
+              (transaction[4] as NSString).deletingPathExtension == name else { return false }
+        let suffix = (transaction[4] as NSString).pathExtension
+        guard suffix.hasPrefix("uniqueId") else { return false }
+        let number = suffix.dropFirst("uniqueId".count)
+        guard !number.isEmpty, number.count <= 10,
+              number.utf8.allSatisfy({ (48...57).contains($0) }) else { return false }
+        func compileTask(sourceSet: String, suffix: String) -> String? {
+            guard !sourceSet.isEmpty, sourceSet.count <= 64,
+                  sourceSet.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0)
+                      || (97...122).contains($0) || $0 == 95 }) else { return nil }
+            return "compile" + sourceSet.prefix(1).uppercased() + sourceSet.dropFirst() + suffix
+        }
+        if output.count >= 6, output[0] == "intermediates", output[1] == "javac",
+           output[3] == transaction[1], output[4] == "classes" {
+            return compileTask(sourceSet: output[2], suffix: "JavaWithJavac") == transaction[1]
+        }
+        if output.count >= 4, output[0] == "classes", output[1] == "java" {
+            let task = output[2] == "main" ? "compileJava"
+                : compileTask(sourceSet: output[2], suffix: "Java")
+            return task == transaction[1]
+        }
+        return false
+    }
+
     /// The extension a rename introduces, or `nil` when the rename is routine.
     static func introducedExtension(source: String, destination: String) -> String? {
         let sourceName = (source as NSString).lastPathComponent
@@ -452,6 +613,8 @@ enum RansomwareRenamePolicy {
         let destinationExtension = (destinationName as NSString).pathExtension.lowercased()
         let destinationStemExtension = ((destinationName as NSString)
             .deletingPathExtension as NSString).pathExtension.lowercased()
+        if destinationExtension == "class", sourceName.contains(".class.uniqueId"),
+           isGradleClassRollback(source: source, destination: destination) { return nil }
         // Finalising a temporary path by removing exactly one suffix is an
         // atomic-save shape even when a helper such as `mv` performs the
         // rename for the writer (`archive.tar.zst.tmp` -> `archive.tar.zst`).
@@ -494,4 +657,33 @@ enum RansomwareRenamePolicy {
         "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key",
         "zip", "gz", "tar", "dmg", "pkg", "app", "bak", "old", "orig", "backup",
     ]
+}
+
+/// A filename copied into a backup is not a deployed canary. This policy is
+/// intentionally limited to rename sources; existing write checks are unchanged.
+enum CanaryRenamePolicy {
+    /// Resolve aliases once during canary setup, never on the ES callback.
+    static func directoryAliases(for directories: [URL]) -> Set<String> {
+        Set(directories.flatMap { directory in
+            [ESCallbackPath.normalize(directory.path),
+             ESCallbackPath.normalize(directory.resolvingSymlinksInPath().path)]
+        })
+    }
+
+    static func isProtectedSource(
+        path: String,
+        registeredPaths: Set<String>,
+        protectedDirectories: Set<String>,
+        matchesManagedName: (String) -> Bool
+    ) -> Bool {
+        guard path.hasPrefix("/") else { return false }
+        let normalized = ESCallbackPath.normalize(path)
+        if registeredPaths.contains(path) || registeredPaths.contains(normalized) { return true }
+        // Preserve detection before deployment has adopted an earlier session's
+        // canaries, but only in the actual protected home directories.
+        guard protectedDirectories.contains((normalized as NSString).deletingLastPathComponent) else {
+            return false
+        }
+        return matchesManagedName(ESCallbackPath.basename(normalized))
+    }
 }

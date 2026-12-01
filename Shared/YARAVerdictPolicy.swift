@@ -92,3 +92,49 @@ enum YARAVerdictPolicy {
             && severity(metadata: metadata, tags: tags) < .critical
     }
 }
+
+/// The mail rule namespace is the path assigned by the bundled YARA compiler.
+enum EmailAttachmentPolicy {
+    static let ruleNamespace = "community/email_guard_day_one.yar"
+    static let ruleFormats: [String: Set<String>] = [
+        "nick_email_office_macro_dropper": [
+            "doc", "dot", "xls", "xlt", "ppt", "pot", "pps", "docm", "dotm",
+            "xlsm", "xltm", "xlam", "pptm", "potm", "ppsm", "sldm"
+        ],
+        "nick_email_html_smuggling": ["html", "htm", "xhtml", "svg", "mht", "mhtml"],
+        "nick_email_powershell_encoded_dropper": ["ps1", "psm1", "bat", "cmd"],
+        "nick_email_applescript_dropper": ["applescript", "scpt", "scptd", "sh", "command"],
+        "nick_email_shell_dropper": ["sh", "bash", "zsh", "command", "tool"]
+    ]
+    static let candidateExtensions = Set(ruleFormats.values.flatMap { $0 })
+    static let liveSizeLimit: Int64 = 100 * 1_024 * 1_024
+
+    static func isApplicable(_ rule: String, to path: String) -> Bool {
+        guard let extensions = ruleFormats[rule] else { return true }
+        return extensions.contains((path as NSString).pathExtension.lowercased())
+    }
+
+    private static let mailDirectories = [
+        ("Library/Mail/", "Apple Mail"),
+        ("Library/Group Containers/UBF8T346G9.Office/Outlook/", "Outlook"),
+        ("Library/Containers/com.microsoft.Outlook/", "Outlook"),
+        ("Library/Containers/com.apple.mail/", "Apple Mail"),
+        ("Library/Thunderbird/Profiles/", "Thunderbird"),
+        ("Library/Containers/com.readdle.SparkDesktop/", "Spark"),
+        ("Library/Containers/com.mimestream.Mimestream/", "Mimestream"),
+        ("Library/Containers/it.bloop.airmail2/", "Airmail")
+    ]
+
+    static func source(for path: String) -> String? {
+        guard path.hasPrefix("/Users/") else { return nil }
+        let components = path.dropFirst("/Users/".count)
+        guard let slash = components.firstIndex(of: "/") else { return nil }
+        let user = components[..<slash]
+        let relative = components[components.index(after: slash)...]
+        guard !user.isEmpty, user != ".", user != "..", user != "Shared",
+              relative.hasPrefix("Library/"),
+              !relative.split(separator: "/").contains(where: { $0 == "." || $0 == ".." })
+        else { return nil }
+        return mailDirectories.first(where: { relative.hasPrefix($0.0) })?.1
+    }
+}

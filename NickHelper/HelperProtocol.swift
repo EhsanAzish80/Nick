@@ -31,7 +31,7 @@ import Foundation
     func readProtectedPlist(atPath path: String, reply: @escaping (Data?, Error?) -> Void)
 
     /// Returns a list of listening ports with associated process names.
-    func getListeningPorts(reply: @escaping ([String: Int32]) -> Void)
+    func getListeningPorts(reply: @escaping ([String: [NSNumber]]) -> Void)
 }
 
 // MARK: - HelperPathAllowlist

@@ -76,6 +76,10 @@ private struct QuarantineRowView: View {
                     .foregroundStyle(.tertiary)
             }
 
+            if record.isIncomplete {
+                Text("The quarantine record is incomplete. Keep the file in the vault for review.")
+                    .font(.caption)
+            }
             HStack {
                 Spacer()
                 // Restore button — sends request to extension via XPC
@@ -89,7 +93,7 @@ private struct QuarantineRowView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.orange)
-                .disabled(isWorking || !xpcClient.isConnected)
+                .disabled(record.isIncomplete || isWorking || !xpcClient.isConnected)
 
                 Button("Delete Permanently", role: .destructive) {
                     showDeleteConfirmation = true

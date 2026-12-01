@@ -330,7 +330,9 @@ struct QuarantineActionSheet: View {
 
             infoRow("WHAT HAPPENED", "Nick found that “\(name)” looked harmful.")
             infoRow("WHAT NICK DID", "Moved it to Quarantine, where it can’t run or change anything.")
-            infoRow("WHAT YOU CAN DO", "Keep it there, or delete it for good. Only restore it if you’re sure it’s safe.")
+            infoRow("WHAT YOU CAN DO", record.isIncomplete
+                ? "The quarantine record is incomplete. Keep the file in the vault for review."
+                : "Keep it there, or delete it for good. Only restore it if you’re sure it’s safe.")
 
             DisclosureGroup("Technical details") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -345,7 +347,7 @@ struct QuarantineActionSheet: View {
 
             HStack(spacing: 10) {
                 Button("Restore…") { confirmsRestore = true }
-                    .disabled(working)
+                    .disabled(working || record.isIncomplete)
                 Spacer()
                 Button("Delete…", role: .destructive) { confirmsDelete = true }
                     .disabled(working)

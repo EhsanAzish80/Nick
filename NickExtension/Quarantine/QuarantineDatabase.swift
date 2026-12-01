@@ -94,7 +94,7 @@ final class QuarantineDatabase {
         sqlite3_exec(db, "ALTER TABLE quarantine ADD COLUMN \(name) \(declaration);", nil, nil, nil)
     }
 
-    func insert(record: QuarantineRecord) {
+    func insert(record: QuarantineRecord) throws {
         lock.lock(); defer { lock.unlock() }
 
         let sql = """
@@ -105,7 +105,8 @@ final class QuarantineDatabase {
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        let prepared = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepared == SQLITE_OK else { throw NSError(domain: "SQLite", code: Int(prepared)) }
         defer { sqlite3_finalize(stmt) }
 
         sqlite3_bind_text(stmt, 1, record.id.uuidString,             -1, sqliteTransient)
@@ -121,7 +122,8 @@ final class QuarantineDatabase {
         bindOptionalInteger(record.originalGroupID.map(Int64.init), to: 11, in: stmt)
         bindOptionalInteger(record.originalPermissions.map(Int64.init), to: 12, in: stmt)
         sqlite3_bind_int(stmt, 13, record.isIncomplete ? 1 : 0)
-        sqlite3_step(stmt)
+        let step = sqlite3_step(stmt)
+        guard step == SQLITE_DONE else { throw NSError(domain: "SQLite", code: Int(step)) }
     }
 
     func get(id: UUID) -> QuarantineRecord? {

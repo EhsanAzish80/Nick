@@ -57,8 +57,8 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
     func test_migrationIsIdempotentAndDoesNotReplaceExistingEvidence() throws {
         let fileURL = temporaryDirectory.appendingPathComponent("state/incidents.json")
         let store = PrivilegedIncidentFileStore(fileURL: fileURL)
-        let original = try XCTUnwrap("{\"incident\":\"original\"}".data(using: .utf8))
-        let replacement = try XCTUnwrap("{\"incident\":\"replacement\"}".data(using: .utf8))
+        let original = try payload(incidents: [["id": UUID().uuidString]])
+        let replacement = try payload(incidents: [["id": UUID().uuidString]])
 
         let first = store.migrate(payload: original)
         let repeated = store.migrate(payload: replacement)
@@ -74,7 +74,7 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
 
     func test_existingRootSettingsIgnoreASecondDefaultsMigration() throws {
         let fileURL = temporaryDirectory.appendingPathComponent("state/settings.json")
-        let store = PrivilegedIncidentFileStore(fileURL: fileURL)
+        let store = PrivilegedIncidentFileStore(fileURL: fileURL, payloadKind: .settings)
         let approved = try XCTUnwrap("{\"threshold\":3}".data(using: .utf8))
         let defaultsTampering = try XCTUnwrap("{\"threshold\":0}".data(using: .utf8))
 
@@ -104,9 +104,9 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
     func test_staleRevisionCannotOverwriteNewerEvidence() throws {
         let fileURL = temporaryDirectory.appendingPathComponent("state/incidents.json")
         let store = PrivilegedIncidentFileStore(fileURL: fileURL)
-        let firstPayload = try XCTUnwrap("{\"revision\":1}".data(using: .utf8))
-        let secondPayload = try XCTUnwrap("{\"revision\":2}".data(using: .utf8))
-        let stalePayload = try XCTUnwrap("{\"revision\":\"stale\"}".data(using: .utf8))
+        let firstPayload = try payload(incidents: [["id": UUID().uuidString]])
+        let secondPayload = try payload(incidents: [["id": UUID().uuidString]])
+        let stalePayload = try payload(incidents: [["id": UUID().uuidString]])
         let migrated = store.migrate(payload: firstPayload)
         let first = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: migrated.record)
         let replaced = store.replace(payload: secondPayload, expectedRevision: first.revision)
@@ -118,6 +118,64 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
         XCTAssertFalse(stale.accepted)
         XCTAssertEqual(authoritative, second)
         XCTAssertEqual(authoritative.payload, secondPayload)
+    }
+
+    func test_duplicateIncidentAndAlertIDsCannotReplaceOrMigrateHistory() throws {
+        let first = UUID().uuidString
+        let alertID = UUID().uuidString
+        let good = try payload(incidents: [["id": first, "alert": ["id": alertID]]])
+        for (index, other) in [
+            ["id": first.lowercased(), "alert": ["id": UUID().uuidString]] as [String: Any],
+            ["id": UUID().uuidString, "alert": ["id": alertID.lowercased()]]
+        ].enumerated() {
+            let url = temporaryDirectory.appendingPathComponent("state/attempt-\(index).json")
+            let store = PrivilegedIncidentFileStore(fileURL: url)
+            let malformed = try payload(incidents: [
+                ["id": first, "alert": ["id": alertID]], other
+            ])
+            XCTAssertTrue(IncidentStoreWritePolicy.requiresAuthorization(previousPayload: malformed, proposedPayload: good))
+            XCTAssertTrue(IncidentStoreWritePolicy.requiresAuthorization(previousPayload: good, proposedPayload: malformed))
+            XCTAssertFalse(store.migrate(payload: malformed).accepted)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+            let goodRecord = store.migrate(payload: good)
+            XCTAssertTrue(goodRecord.accepted)
+            XCTAssertFalse(store.replace(payload: malformed, expectedRevision: 1).accepted)
+            let preserved = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: store.load())
+            XCTAssertEqual(preserved.revision, 1)
+            XCTAssertEqual(preserved.payload, good)
+
+            // Simulate an existing snapshot written by an older extension.
+            let stored = try JSONEncoder().encode(PrivilegedIncidentStoreRecord(revision: 3, payload: malformed))
+            try stored.write(to: url, options: .atomic)
+            XCTAssertTrue(IncidentStoreAlertIDPolicy.alertIDs(from: stored).isEmpty)
+            XCTAssertFalse(store.migrate(payload: good).accepted)
+            XCTAssertFalse(store.replace(payload: good, expectedRevision: 3).accepted)
+            XCTAssertEqual(try Data(contentsOf: url), stored)
+        }
+    }
+
+    @MainActor
+    func test_duplicateSnapshotLeavesLiveHistoryIntactAndActivityUsesAlertEvidence() throws {
+        let alert = ThreatAlert(score: 0.9,
+            content: .init(title: "Review fixture", description: "Synthetic event",
+                           severity: .high, recommendedAction: "Review"),
+            contributingSignals: [])
+        let original = SecurityIncident(key: "fixture", alert: alert, evidence: [])
+        let reviewed = SecurityIncident(key: "other", alert: alert, evidence: [], state: .reviewed)
+        func snapshot(_ incidents: [SecurityIncident]) throws -> Data {
+            try JSONEncoder().encode(IncidentStoreSnapshot(
+                incidents: incidents, dismissalTombstones: [], expectedCooldowns: [:]
+            ))
+        }
+        let store = IncidentStore(persistOnInit: false)
+        try store.installPrivilegedSnapshot(snapshot([original])) { _, _ in }
+        XCTAssertThrowsError(try store.installPrivilegedSnapshot(snapshot([original, reviewed])) { _, _ in })
+        XCTAssertEqual(store.incidents.map(\.id), [original.id])
+        let rows = SimpleActivityFeed.alertInputs(
+            from: [alert, alert], actionable: [alert.id], incidents: [reviewed, original]
+        )
+        XCTAssertEqual(rows.map(\.id), [alert.id])
+        XCTAssertEqual(rows.first?.displayStatus, IncidentDisplayStatus(alert: alert))
     }
 
     func test_storeCreatesPrivateDirectoryAndFilePermissions() throws {
@@ -485,6 +543,18 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
 
     func test_neverAuthorizedExternalFormIsRefusedByProductionVerifier() throws {
         let rightName = "com.ehsanazish.nick.modify-protection"
+        // The production XPC entry point installs/verifies this definition
+        // before invoking the form verifier. A CI host without Nick's service
+        // can otherwise evaluate the system's fallback policy for an unknown
+        // right, which is not the production configuration under test.
+        var definition: CFDictionary?
+        let status = rightName.withCString { AuthorizationRightGet($0, &definition) }
+        guard status == errAuthorizationSuccess, let definition = definition as? [String: Any] else {
+            throw XCTSkip("Requires Nick's installed authorization right; the test never modifies authorizationdb (status \(status))")
+        }
+        guard ProtectionAuthorizationRightPolicy.isExpected(definition) else {
+            return XCTFail("Unexpected installed authorization policy: \(ProtectionAuthorizationRightPolicy.observedSummary(definition))")
+        }
         var authorization: AuthorizationRef?
         XCTAssertEqual(AuthorizationCreate(nil, nil, [], &authorization), errAuthorizationSuccess)
         let created = try XCTUnwrap(authorization)
@@ -600,7 +670,9 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
     ) throws -> Data {
         try JSONSerialization.data(withJSONObject: [
             "schemaVersion": 1,
-            "incidents": incidents,
+            "incidents": incidents.map { incident in
+                incident.merging(["alert": ["id": incident["id"] as? String ?? ""]]) { existing, _ in existing }
+            },
             "dismissalTombstones": tombstones,
             "expectedCooldowns": [:],
             "learnedReviewEntries": learnedEntries

@@ -338,7 +338,9 @@ final class SystemAuditor: MonitorProtocol {
         let someEnabled = values.contains    { $0 == "1" }
 
         let (status, currentValue, recommendation): (CheckStatus, String, String?)
-        if allEnabled {
+        if !values.allSatisfy({ $0 == "1" || $0 == "0" }) {
+            (status, currentValue, recommendation) = (.unknown, "Unknown", nil)
+        } else if allEnabled {
             (status, currentValue, recommendation) = (.pass, "Fully enabled", nil)
         } else if someEnabled {
             (status, currentValue, recommendation) = (
@@ -366,18 +368,41 @@ final class SystemAuditor: MonitorProtocol {
     }
 
     private func checkRemoteLogin() async -> SystemCheckResult {
-        let output    = (try? await runCommand("/bin/launchctl", args: ["list"])) ?? ""
-        let isEnabled = output.contains("com.openssh.sshd")
+        // The user launchd domain does not describe the system's SSH service.
+        let overrides = try? await runCommand("/bin/launchctl", args: ["print-disabled", "system"])
+        var enabled = Self.remoteLoginOverride(overrides)
+        if enabled == nil {
+            let setting = try? await runCommand("/usr/sbin/systemsetup", args: ["-getremotelogin"])
+            enabled = Self.remoteLoginSetting(setting)
+        }
 
         return SystemCheckResult(
             id: UUID(),
             check: .remoteLogin,
-            status: isEnabled ? .fail : .pass,
-            currentValue: isEnabled ? "Enabled" : "Disabled",
+            status: enabled.map { $0 ? .fail : .pass } ?? .unknown,
+            currentValue: enabled.map { $0 ? "Enabled" : "Disabled" } ?? "Unknown",
             expectedValue: "Disabled",
             description: "Remote Login enables SSH access to your Mac. Disable it unless actively needed.",
-            recommendation: isEnabled ? "Disable Remote Login in System Settings → General → Sharing." : nil
+            recommendation: enabled == true ? "Disable Remote Login in System Settings → General → Sharing." : nil
         )
+    }
+
+    nonisolated static func remoteLoginOverride(_ output: String?) -> Bool? {
+        for line in (output ?? "").split(whereSeparator: \.isNewline) {
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard fields.count == 3, fields[0] == "\"com.openssh.sshd\"", fields[1] == "=>" else { continue }
+            if fields[2] == "enabled" { return true }
+            if fields[2] == "disabled" { return false }
+        }
+        return nil
+    }
+
+    nonisolated static func remoteLoginSetting(_ output: String?) -> Bool? {
+        switch output?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "remote login: on": true
+        case "remote login: off": false
+        default: nil
+        }
     }
 
     // MARK: - Firewall Allowlist Audit
@@ -386,10 +411,13 @@ final class SystemAuditor: MonitorProtocol {
     /// whether each path exists, is signed, and lives in a standard location.
     ///
     /// - Returns: A `FirewallAllowlistResult` with per-entry findings.
-    ///            Never throws — command failures produce an empty result.
+    ///            An unavailable result preserves failures separately from an empty list.
     func checkFirewallAllowlist() async -> FirewallAllowlistResult {
         let fwPath = "/usr/libexec/ApplicationFirewall/socketfilterfw"
-        let output  = (try? await runCommand(fwPath, args: ["--listapps"])) ?? ""
+        guard let output = try? await runCommand(fwPath, args: ["--listapps"]),
+              output.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("Total number of apps = ") else {
+            return .unavailable
+        }
         let paths   = Self.parseAllowlistPaths(output)
         guard !paths.isEmpty else { return FirewallAllowlistResult(entries: []) }
 
@@ -483,42 +511,11 @@ final class SystemAuditor: MonitorProtocol {
 
     // MARK: - Private Helpers
 
-    /// Runs a system command asynchronously and returns its standard output.
-    ///
-    /// - Parameters:
-    ///   - path: Absolute path to the executable. Must be hardcoded — never user-supplied.
-    ///   - args: Arguments to pass. Must be hardcoded — never user-supplied.
-    ///
-    /// - Returns: The combined stdout output as a `String`.
-    /// - Throws: `SystemAuditorError.toolUnavailable` if the executable doesn't exist.
-    ///
-    /// - Note: `waitUntilExit()` is called on a detached thread via `terminationHandler`
-    ///         so the calling async task is never blocked.
+    /// Runs a fixed system tool and propagates launch, timeout and command failures.
     func runCommand(_ path: String, args: [String]) async throws -> String {
         guard FileManager.default.isExecutableFile(atPath: path) else {
             throw SystemAuditorError.toolUnavailable(path: path)
         }
-
-        return try await withCheckedThrowingContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = args
-
-            let outputPipe = Pipe()
-            process.standardOutput = outputPipe
-            process.standardError = Pipe() // discard stderr
-
-            process.terminationHandler = { _ in
-                let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
-                let output = String(data: data, encoding: .utf8) ?? ""
-                continuation.resume(returning: output)
-            }
-
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(throwing: error)
-            }
-        }
+        return try await ScanCommand.run(path, arguments: args)
     }
 }

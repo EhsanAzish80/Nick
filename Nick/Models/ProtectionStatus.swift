@@ -15,6 +15,7 @@ struct ProtectionStatus: Equatable, Sendable {
         case attentionNeeded = "Attention needed"
         case threatBlocked = "Threat blocked"
         case remediationNeeded = "Remediation needed"
+        case checking = "Checking protection"
         case sensorProblem = "Sensor problem"
     }
 
@@ -25,13 +26,14 @@ struct ProtectionStatus: Equatable, Sendable {
         actionableAlerts: [ThreatAlert],
         incidents: [SecurityIncident],
         auditIssueCount: Int,
-        sensorRunning: Bool
+        sensorRunning: Bool?
     ) -> ProtectionStatus {
         let representedAlertIDs = Set(incidents.map(\.alert.id))
         let incidentStatuses = incidents.filter(\.requiresAttention).map(\.displayStatus)
         let fallbackAlerts = actionableAlerts.filter { !representedAlertIDs.contains($0.id) }
         let count = incidentStatuses.filter(\.contributesToProtectionStatus).count
             + fallbackAlerts.count + max(0, auditIssueCount)
+        guard let sensorRunning else { return ProtectionStatus(state: .checking, count: count) }
         guard sensorRunning else {
             return ProtectionStatus(state: .sensorProblem, count: count)
         }
@@ -104,6 +106,11 @@ struct ProtectionStatusPresentation: Equatable, Sendable {
             countText = status.count == 1 ? "1 item" : "\(count) items"
             tone = .critical
             systemImage = "exclamationmark.triangle.fill"
+        case .checking:
+            headlineText = "Checking protection"
+            countText = nil
+            tone = .unavailable
+            systemImage = "shield"
         case .sensorProblem:
             headlineText = "Protection component unavailable"
             countText = nil

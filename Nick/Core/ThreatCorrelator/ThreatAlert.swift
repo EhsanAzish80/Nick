@@ -124,7 +124,7 @@ struct ThreatAlert: Identifiable, Sendable, Codable, Equatable {
     /// File remediation is deliberately narrower than general on-disk evidence.
     /// Behavior findings describe an execution, not suspicious contents at the
     /// executable path, and must never turn a platform binary into a Trash target.
-    var remediableFilePath: String? {
+    private var remediableFile: FileInfo? {
         for signal in contributingSignals {
             let isBehavior = signal.metadata["class"] == "behavior"
                 || signal.metadata["detectionKind"]?.hasSuffix("-behavior") == true
@@ -140,9 +140,23 @@ struct ThreatAlert: Identifiable, Sendable, Codable, Equatable {
                teamID == "APPLE_PLATFORM" {
                 continue
             }
-            return path
+            return file
         }
         return nil
+    }
+
+    var remediableFilePath: String? {
+        remediableFile.map { URL(fileURLWithPath: $0.path).standardizedFileURL.path }
+    }
+
+    /// Keep path and digest from the same signal. Older findings without a
+    /// content digest can still be reviewed or scanned again.
+    var reviewedQuarantineTarget: (path: String, sha256: String)? {
+        guard let file = remediableFile, file.path.hasPrefix("/"),
+              let digest = file.sha256Hash?.lowercased(), digest.utf8.count == 64,
+              digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+        else { return nil }
+        return (URL(fileURLWithPath: file.path).standardizedFileURL.path, digest)
     }
 
     /// Evidence protected by policy must remain visible even when consumer copy
@@ -159,6 +173,15 @@ struct ThreatAlert: Identifiable, Sendable, Codable, Equatable {
     var isUserVisibleFinding: Bool {
         hasProtectedEvidence
             || UserFacingAlertBuilder.shared.build(from: self).severity != .safe
+    }
+
+    /// Manual containment requires a critical finding and the original actor's
+    /// exact identity. Older incidents without this evidence remain reviewable.
+    var manualProcessTarget: ManualProcessTarget? {
+        guard let target = ManualProcessTarget(contributingSignals.first?.processInfo),
+              !contributingSignals.contains(where: { $0.source == .avCapture }),
+              UserFacingAlertBuilder.shared.build(from: self).severity == .critical else { return nil }
+        return target
     }
 
     /// Revalidates the evidence captured by this incident. The closures make

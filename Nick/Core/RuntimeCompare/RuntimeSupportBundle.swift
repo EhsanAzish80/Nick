@@ -69,7 +69,7 @@ enum RuntimeSupportBundleBuilder {
         return lines.joined(separator: "\n")
     }
 
-    static func writeZIP(_ files: RuntimeSupportBundleFiles, to destination: URL) throws {
+    static func writeZIP(_ files: RuntimeSupportBundleFiles, to destination: URL) async throws {
         let fm = FileManager.default
         let staging = fm.temporaryDirectory.appendingPathComponent("NickRuntimeSupport-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -77,16 +77,18 @@ enum RuntimeSupportBundleBuilder {
         try files.markdown.write(to: staging.appendingPathComponent("Runtime Comparison.md"), options: .atomic)
         try files.json.write(to: staging.appendingPathComponent("Runtime Comparison.json"), options: .atomic)
 
-        let process = Process()
-        let errorPipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = ["-c", "-k", "--sequesterRsrc", staging.path, destination.path]
-        process.standardError = errorPipe
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let message = String(data: errorPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
-            throw NSError(domain: "RuntimeSupportBundle", code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: message ?? "Could not create support bundle."])
+        // Publish the archive only after the command has completed. A timeout or
+        // nonzero exit must leave an existing export at the destination intact.
+        let replacement = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                     appropriateFor: destination, create: true)
+        defer { try? fm.removeItem(at: replacement) }
+        let archive = replacement.appendingPathComponent("export.zip")
+        _ = try await ScanCommand.run("/usr/bin/ditto",
+                                      arguments: ["-c", "-k", "--sequesterRsrc", staging.path, archive.path],
+                                      timeout: .seconds(120))
+        try Task.checkCancellation()
+        guard rename(archive.path, destination.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
     }
 }

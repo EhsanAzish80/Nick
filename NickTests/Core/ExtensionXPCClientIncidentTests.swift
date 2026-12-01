@@ -2,6 +2,61 @@ import XCTest
 @testable import Nick
 
 final class ExtensionXPCClientIncidentTests: XCTestCase {
+    @MainActor
+    func testNewFindingCommitsPendingObservationCountsInTheSameRootSnapshot() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let root = PrivilegedIncidentFileStore(fileURL: directory.appendingPathComponent("state/incidents.json"))
+        let empty = try JSONEncoder().encode(IncidentStoreSnapshot(
+            incidents: [], dismissalTombstones: [], expectedCooldowns: [:]))
+        let initial = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: root.migrate(payload: empty).record)
+        let client = ExtensionXPCClient()
+        client.configureIncidentStoreTransportForTesting(revision: initial.revision)
+        let store = IncidentStore(persistOnInit: false)
+        try store.installPrivilegedSnapshot(empty) { payload, generation in
+            client.persistIncidentStore(payload, generation: generation)
+        }
+        client.incidentStoreWriteOverride = { payload, revision, _, reply in
+            let result = root.replace(payload: payload, expectedRevision: revision)
+            reply(result.accepted, result.record)
+        }
+        client.incidentPersistenceConfirmationHandler = { store.confirmDurablePersistence(generation: $0) }
+        func observation(path: String) throws -> ThreatAlert {
+            let event = ESEvent(eventType: .authExec, processPath: path, pid: 42, parentPid: 1,
+                decision: .allow, threat: .init(threatName: "Synthetic observation", threatFamily: "test",
+                    metadata: ["reason": "process_discovery", "ruleTier": "observed", "deliveryLevel": "silent"]))
+            let finding = try XCTUnwrap(ExtensionFinding(event: event))
+            return ThreatAlert(score: finding.score,
+                content: .init(title: finding.signal.title, description: finding.signal.description,
+                    severity: finding.signal.severity, recommendedAction: finding.recommendedAction),
+                contributingSignals: [finding.signal], timestamp: finding.signal.timestamp)
+        }
+        func snapshot() throws -> IncidentStoreSnapshot {
+            let record = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: root.load())
+            return try JSONDecoder().decode(IncidentStoreSnapshot.self, from: record.payload)
+        }
+        let first = store.ingest([try observation(path: "/synthetic/first")])
+        let firstGeneration = try XCTUnwrap(first.outcomes.first?.generation)
+        let firstCommit = await client.awaitIncidentStorePersistence(generation: firstGeneration)
+        XCTAssertEqual(firstCommit?.1, true)
+        for _ in 0..<2 { _ = store.ingest([try observation(path: "/synthetic/first")]) }
+        XCTAssertEqual(store.incidents.first?.alert.occurrenceCount, 3)
+        XCTAssertEqual(try snapshot().incidents.first?.alert.occurrenceCount, 1,
+            "Live/root disagreement before the routine flush is expected, not evidence of lost events")
+        XCTAssertTrue(store.hasUnconfirmedChanges)
+        let newFinding = store.ingest([try observation(path: "/synthetic/second")])
+        guard case .persisted(let generation) = try XCTUnwrap(newFinding.outcomes.first) else {
+            return XCTFail("A genuinely new finding must request immediate persistence")
+        }
+        let committed = await client.awaitIncidentStorePersistence(generation: generation)
+        XCTAssertEqual(committed?.1, true)
+        let durable = try snapshot()
+        XCTAssertEqual(durable.incidents.count, 2)
+        XCTAssertEqual(durable.incidents.map(\.alert.occurrenceCount).sorted(), [1, 3])
+        XCTAssertFalse(store.hasUnconfirmedChanges)
+    }
+
     func testEnforcementRemainsUrgentForAnExistingIncident() {
         for metadata in [["endpointDecision": "deny"], ["response": "blocked"],
                          ["tamperDisposition": "blocked"], ["remediationStatus": "quarantined"]] {
@@ -353,6 +408,49 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
             writeInFlight: false,
             urgent: false
         ))
+    }
+
+    @MainActor
+    func testOldStatusTimeoutCannotRetireReplacementTransport() {
+        let client = ExtensionXPCClient()
+        let listener = NSXPCListener.anonymous()
+        let old = NSXPCConnection(listenerEndpoint: listener.endpoint)
+        let replacement = NSXPCConnection(listenerEndpoint: listener.endpoint)
+        let oldStatus = client.bindTransportForTesting(old)
+        client.disconnect()
+        let newStatus = client.bindTransportForTesting(replacement)
+        defer { client.disconnect() }
+
+        oldStatus(false)
+        oldStatus(true)
+        XCTAssertFalse(client.reconnectScheduledForTesting)
+        XCTAssertFalse(client.isConnected)
+        // The current owner's genuine failure must still trigger recovery.
+        newStatus(false)
+        XCTAssertTrue(client.reconnectScheduledForTesting)
+    }
+
+    @MainActor
+    func testExplicitDisconnectCancelsHeartbeatAndDisarmsQueuedLifecycleCallbacks() async throws {
+        let client = ExtensionXPCClient()
+        let listener = NSXPCListener.anonymous()
+        let transport = NSXPCConnection(listenerEndpoint: listener.endpoint)
+        let status = client.bindTransportForTesting(transport, polling: true)
+        let queuedInvalidation = try XCTUnwrap(transport.invalidationHandler)
+        let queuedInterruption = try XCTUnwrap(transport.interruptionHandler)
+        XCTAssertTrue(client.pollingHealthForTesting)
+        // No yield before teardown: this stand-in never sends a heartbeat request.
+        client.disconnect()
+        XCTAssertFalse(client.pollingHealthForTesting)
+        XCTAssertNil(transport.invalidationHandler)
+        XCTAssertNil(transport.interruptionHandler)
+        queuedInvalidation()
+        queuedInterruption()
+        status(true)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertFalse(client.isConnected)
+        XCTAssertFalse(client.reconnectScheduledForTesting)
+        XCTAssertFalse(client.pollingHealthForTesting)
     }
 
     @MainActor
@@ -764,6 +862,60 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
         XCTAssertEqual(client.ackWithoutPersistenceCount, 0)
     }
 
+    @MainActor
+    func testOrdinaryAllowedEventDoesNotScheduleSignatureInspection() async {
+        let event = ESEvent(eventType: .authOpen, processPath: "/tmp/ordinary-reader", pid: 45,
+            parentPid: 1, filePath: "/tmp/ordinary-document", decision: .allow)
+        let finding = await ExtensionFinding.resolve(event: event) { _ in
+            XCTFail("An event without denial or threat evidence must not inspect signatures")
+            return .unknown
+        }
+        XCTAssertNil(finding)
+    }
+
+    @MainActor
+    func testFindingSignatureResolutionRunsOffMainAndPreservesEvidence() async throws {
+        let event = ESEvent(eventType: .authExec, processPath: "/usr/bin/parent", pid: 42,
+            parentPid: 1, filePath: "/usr/bin/target", decision: .allow,
+            threat: .init(threatName: "Synthetic command", threatFamily: "lolbin-behavior",
+                metadata: ["execTargetPath": "/usr/bin/target", "detectionKind": "lolbin-behavior", "rule": "synthetic", "ruleTier": "review"]))
+        let expected = ExtensionFinding(event: event, signingResolver: { _ in
+            .signed(teamID: "APPLE_PLATFORM", signingID: "com.apple.target")
+        })
+        let resolved = await ExtensionFinding.resolve(event: event) { path in
+            XCTAssertFalse(Thread.isMainThread)
+            XCTAssertEqual(path, "/usr/bin/target")
+            return .signed(teamID: "APPLE_PLATFORM", signingID: "com.apple.target")
+        }
+        let finding = try XCTUnwrap(resolved)
+        XCTAssertEqual(finding.signal.id, expected?.signal.id)
+        XCTAssertEqual(finding.signal.metadata, expected?.signal.metadata)
+        XCTAssertEqual(finding.signal.processInfo?.signingStatus, expected?.signal.processInfo?.signingStatus)
+        XCTAssertEqual(finding.score, expected?.score)
+    }
+
+    @MainActor
+    func testSlowFindingResolverDoesNotBlockMainActor() async throws {
+        let started = expectation(description: "resolver working")
+        let unblock = DispatchSemaphore(value: 0)
+        let event = ESEvent(eventType: .authOpen, processPath: "/tmp/synthetic-reader", pid: 44,
+            parentPid: 1, filePath: "/tmp/synthetic", decision: .deny,
+            threat: .init(threatName: "Synthetic denial", threatFamily: "credential-access", metadata: [:]))
+        let task = Task {
+            await ExtensionFinding.resolve(event: event) { _ in
+                XCTAssertFalse(Thread.isMainThread)
+                started.fulfill()
+                _ = unblock.wait(timeout: .now() + 2)
+                return .unknown
+            }
+        }
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertTrue(Thread.isMainThread)
+        unblock.signal()
+        let finding = await task.value
+        XCTAssertNotNil(finding)
+    }
+
 }
 
 private final class LockedDataRecorder: @unchecked Sendable {
@@ -777,4 +929,5 @@ private final class LockedDataRecorder: @unchecked Sendable {
     func values() -> [Data] {
         lock.withLock { recorded }
     }
+
 }

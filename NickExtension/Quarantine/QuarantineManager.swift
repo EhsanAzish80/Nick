@@ -4,6 +4,9 @@
 
 import CryptoKit
 import Foundation
+#if NICK_UNIT_TESTS
+@testable import Nick
+#endif
 import os
 
 struct QuarantineVolumeInfo: Equatable {
@@ -42,6 +45,10 @@ final class QuarantineManager {
     private let volumeInfo: (String) -> QuarantineVolumeInfo?
     private let moveItem: (String, String) throws -> Void
     private let afterMove: (String) throws -> Void
+    private let beforeRestoreCommit: () throws -> Void
+    private let openVaultForRecovery: (String) -> Int32
+    private let vaultLock = NSLock()
+    private var checkedRecoveryMetadata = false
 
     // MARK: - Init
 
@@ -51,12 +58,17 @@ final class QuarantineManager {
         supportDir: String,
         volumeInfo: @escaping (String) -> QuarantineVolumeInfo? = QuarantineManager.volumeInfo,
         moveItem: @escaping (String, String) throws -> Void = { source, destination in
-            try FileManager.default.moveItem(atPath: source, toPath: destination)
+            // An exclusive rename either preserves the reviewed inode or fails before touching it.
+            guard renamex_np(source, destination, UInt32(RENAME_EXCL)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
         },
         afterMove: @escaping (String) throws -> Void = { _ in
             // Production quarantine needs no post-move hook; tests inject one
             // to exercise failures after the filesystem move succeeds.
-        }
+        },
+        beforeRestoreCommit: @escaping () throws -> Void = {},
+        openVaultForRecovery: @escaping (String) -> Int32 = { open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) }
     ) {
         vaultPath = (supportDir as NSString).appendingPathComponent("Quarantine")
         let dbPath = (supportDir as NSString).appendingPathComponent("quarantine.db")
@@ -65,6 +77,8 @@ final class QuarantineManager {
         self.volumeInfo = volumeInfo
         self.moveItem = moveItem
         self.afterMove = afterMove
+        self.beforeRestoreCommit = beforeRestoreCommit
+        self.openVaultForRecovery = openVaultForRecovery
 
         // Ensure vault directory exists (root-owned, 0700)
         try? FileManager.default.createDirectory(
@@ -72,6 +86,62 @@ final class QuarantineManager {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
+    }
+
+    /// A lost index can be reconstructed from the vault's own regular files. Imported
+    /// records stay incomplete when their bytes or lockdown state cannot be verified.
+    private func reconcileVaultReceipts() {
+        guard !checkedRecoveryMetadata else { return }
+        let finalized = Set(database.listAll().filter { !$0.isIncomplete }.map {
+            URL(fileURLWithPath: metadataPath(for: $0)).lastPathComponent
+        })
+        let manager = FileManager.default
+        let directory = URL(fileURLWithPath: vaultPath)
+        guard let names = try? manager.contentsOfDirectory(atPath: vaultPath) else { return }
+        for name in names where name.hasSuffix(".meta.json") && !finalized.contains(name) {
+            let metadata = directory.appendingPathComponent(name)
+            let fd = open(metadata.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { continue }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? handle.close() }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  info.st_size > 0, info.st_size <= 65536,
+                  let data = try? handle.read(upToCount: 65537), data.count == Int(info.st_size),
+                  let record = try? JSONDecoder().decode(QuarantineRecord.self, from: data) else { continue }
+            let pending = database.get(id: record.id)
+            if let pending {
+                // The receipt can reach disk just before the final index commit. Only
+                // the completed receipt for this exact reservation can finish that commit.
+                guard pending.isIncomplete, !record.isIncomplete, pending.describesSameItem(as: record) else { continue }
+            }
+            let hash = record.hash.lowercased()
+            guard hash.utf8.count == 64, hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  name == "\(hash)-\(record.id.uuidString).meta.json" || name == "\(hash).meta.json",
+                  record.originalPath.hasPrefix("/"),
+                  record.quarantinedPath == metadata.deletingPathExtension().deletingPathExtension()
+                      .appendingPathExtension("quarantine").path else { continue }
+            var vaultStat = stat()
+            guard lstat(record.quarantinedPath, &vaultStat) == 0, vaultStat.st_mode & S_IFMT == S_IFREG else { continue }
+            let verified = !record.isIncomplete && verifiedLockedFile(path: record.quarantinedPath, initial: vaultStat, hash: hash)
+            if pending != nil && !verified { continue }
+            do { try database.insert(record: verified ? record : record.markingIncomplete()) }
+            catch { Self.logger.error("Could not rebuild the quarantine index"); return }
+        }
+        checkedRecoveryMetadata = true
+    }
+
+    private func verifiedLockedFile(path: String, initial: stat, hash: String) -> Bool {
+        guard initial.st_mode & 0o7777 == 0 else { return false }
+        let fd = openVaultForRecovery(path)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        let identity = FileIdentity(stat: initial)
+        var actual = stat()
+        return fstat(fd, &actual) == 0 && actual.st_mode == initial.st_mode
+            && FileIdentity(stat: actual) == identity && sha256(fileDescriptor: fd) == hash
+            && lstat(path, &actual) == 0 && actual.st_mode == initial.st_mode
+            && FileIdentity(stat: actual) == identity
     }
 
     // MARK: - Public API
@@ -168,10 +238,16 @@ final class QuarantineManager {
             originalPermissions: UInt16(originalStat.st_mode & 0o7777)
         )
 
+        vaultLock.lock()
+        defer { vaultLock.unlock() }
         var contentChangedAfterReview = false
+        var lockedReviewedFile = false
         do {
             // Every record receives a unique vault path, so identical files never
             // overwrite earlier evidence or share a stale database reference.
+            let pending = record.markingIncomplete()
+            try database.insert(record: pending)
+            try JSONEncoder().encode(pending).write(to: URL(fileURLWithPath: metaPath), options: .atomic)
             try moveItem(canonicalOriginalPath, quarantinedPath)
 
             // The path can be replaced between scan and move. Bind the move to
@@ -198,16 +274,18 @@ final class QuarantineManager {
                 throw CocoaError(.fileReadCorruptFile)
             }
 
-            // Strip attributes while the owner can still access the file, then
-            // lock the vault copy against reading, writing, and execution.
-            stripXattrs(path: quarantinedPath)
-            try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: quarantinedPath)
+            guard fchmod(sourceFD, 0) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            lockedReviewedFile = true
 
             // Write companion metadata (allows restore even if DB is lost)
             let metaData = try JSONEncoder().encode(record)
             try metaData.write(to: URL(fileURLWithPath: metaPath), options: .atomic)
 
-            database.insert(record: record)
+            try database.insert(record: record)
+            // Only the committed vault item loses its original extended attributes.
+            stripXattrs(path: quarantinedPath)
 
             Self.logger.info("Quarantined '\(filePath)' → .\(vaultName).quarantine. (threat: \(threatName))")
             return .success(record)
@@ -231,38 +309,33 @@ final class QuarantineManager {
                         Self.logger.error("Could not remove incomplete vault copy: \(error.localizedDescription, privacy: .public)")
                     }
                 } else if fm.fileExists(atPath: canonicalOriginalPath) {
-                    let incompleteRecord = QuarantineRecord(
-                        id: record.id,
-                        originalPath: record.originalPath,
-                        quarantinedPath: record.quarantinedPath,
-                        hash: record.hash,
-                        threatName: record.threatName,
-                        severity: record.severity,
-                        quarantinedAt: record.quarantinedAt,
-                        processPath: record.processPath,
-                        pid: record.pid,
-                        originalOwnerID: record.originalOwnerID,
-                        originalGroupID: record.originalGroupID,
-                        originalPermissions: record.originalPermissions,
-                        isIncomplete: true
-                    )
-                    stripXattrs(path: quarantinedPath)
+                    let incompleteRecord = record.markingIncomplete()
                     do {
                         try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: quarantinedPath)
                         let metaData = try JSONEncoder().encode(incompleteRecord)
                         try metaData.write(to: URL(fileURLWithPath: metaPath), options: .atomic)
-                        database.insert(record: incompleteRecord)
+                        try database.insert(record: incompleteRecord)
                         Self.logger.error("Preserved incomplete quarantine record \(record.id, privacy: .public) because the original path now identifies a different file")
                     } catch {
                         Self.logger.error("Could not persist incomplete quarantine record \(record.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
                     }
                 } else {
-                    try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: quarantinedPath)
-                    try? fm.moveItem(atPath: quarantinedPath, toPath: canonicalOriginalPath)
+                    if renamex_np(quarantinedPath, canonicalOriginalPath, UInt32(RENAME_EXCL)) == 0 {
+                        // Restore only the original opened inode, never the current path occupant.
+                        if lockedReviewedFile {
+                            // A write can clear set-id bits. Rollback must never re-grant them.
+                            let mode = QuarantineRestorePolicy.restoredPermissions(record.originalPermissions)
+                            if fchmod(sourceFD, mode_t(mode)) != 0 {
+                                Self.logger.error("Could not restore original file permissions after rollback")
+                            }
+                        }
+                    } else {
+                        Self.logger.error("Rollback could not return the file. Its recovery record is retained")
+                    }
                 }
             }
-            if database.get(id: record.id) == nil {
-                try? fm.removeItem(atPath: metaPath)
+            if !fm.fileExists(atPath: quarantinedPath) {
+                removeRecordMetadata(record)
             }
             return .failure(typedFailure)
         }
@@ -276,6 +349,10 @@ final class QuarantineManager {
         let nsError = error as NSError
         let errors = errorChain(nsError)
         if let posix = errors.first(where: { $0.domain == NSPOSIXErrorDomain }) {
+            if posix.code == Int(EXDEV) {
+                return QuarantineFailure(reason: .other, errorDomain: posix.domain, errorCode: posix.code,
+                                         message: "Quarantine requires a file on the vault’s volume. The file remains on its original volume.")
+            }
             return failure(reason(forPOSIXCode: Int32(posix.code)), domain: posix.domain, code: posix.code, path: path)
         }
         let reason: QuarantineFailureReason
@@ -352,7 +429,10 @@ final class QuarantineManager {
     ///
     /// - Returns: `true` on success.
     func restore(id: UUID) -> Bool {
-        guard let record = database.get(id: id) else { return false }
+        vaultLock.lock()
+        defer { vaultLock.unlock() }
+        reconcileVaultReceipts()
+        guard let record = database.get(id: id), !record.isIncomplete else { return false }
         let fm = FileManager.default
         let vaultRoot = URL(fileURLWithPath: vaultPath).standardizedFileURL.path + "/"
         let source = URL(fileURLWithPath: record.quarantinedPath).standardizedFileURL.path
@@ -379,10 +459,10 @@ final class QuarantineManager {
 
         let sourceFD = openat(vaultFD, sourceName, O_RDONLY | O_NOFOLLOW)
         guard sourceFD >= 0 else { return false }
+        defer { close(sourceFD) }
         var sourceStat = stat()
         let sourceIsRegular = fstat(sourceFD, &sourceStat) == 0
             && sourceStat.st_mode & S_IFMT == S_IFREG
-        close(sourceFD)
         let ownerID = record.originalOwnerID ?? sourceStat.st_uid
         let groupID = record.originalGroupID ?? sourceStat.st_gid
         guard sourceIsRegular,
@@ -408,75 +488,61 @@ final class QuarantineManager {
             return false
         }
 
-        var movedToDestination = false
+        // Prepare the opened vault inode, then publish it with one exclusive
+        // rename. Every fallible metadata operation happens while the name is
+        // still inside the private vault, so rollback never touches a user path.
         do {
-            guard renameat(vaultFD, sourceName, destinationParentFD, destinationName) == 0 else {
-                throw CocoaError(.fileWriteUnknown)
+            try beforeRestoreCommit()
+            guard sha256(fileDescriptor: sourceFD) == record.hash.lowercased() else {
+                throw CocoaError(.fileReadCorruptFile)
             }
-            movedToDestination = true
-
-            // A move preserves ownership, including for legacy records. New
-            // records additionally persist the original IDs so restoration is
-            // explicit. Legacy records use the vault file's retained owner/group
-            // and a conservative non-executable 0600 mode.
-            let restoredFD = openat(
-                destinationParentFD,
-                destinationName,
-                O_RDONLY | O_NOFOLLOW
-            )
-            guard restoredFD >= 0 else { throw CocoaError(.fileReadNoPermission) }
-            defer { close(restoredFD) }
-            guard fchown(restoredFD, ownerID, groupID) == 0 else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-            // Never restore setuid or setgid. Sticky and ordinary permission
-            // bits are retained; legacy records use a non-executable fallback.
-            let restoredMode = mode_t(
-                QuarantineRestorePolicy.restoredPermissions(record.originalPermissions)
-            )
-            guard fchmod(restoredFD, restoredMode) == 0 else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-
-            // Restored threats remain marked as downloaded/untrusted so
-            // Gatekeeper and supporting apps can warn before opening them.
             let quarantineValue = "0081;\(Int(Date().timeIntervalSince1970));Nick;"
             let xattrResult = quarantineValue.withCString { value in
-                fsetxattr(
-                    restoredFD,
-                    "com.apple.quarantine",
-                    value,
-                    strlen(value),
-                    0,
-                    0
-                )
+                fsetxattr(sourceFD, "com.apple.quarantine", value, strlen(value), 0, 0)
             }
             guard xattrResult == 0 else { throw CocoaError(.fileWriteUnknown) }
 
-            let metaPath = metadataPath(for: record)
-            try? fm.removeItem(atPath: metaPath)
+            if sourceStat.st_uid != ownerID || sourceStat.st_gid != groupID {
+                guard fchown(sourceFD, ownerID, groupID) == 0 else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+            }
+            let mode = mode_t(QuarantineRestorePolicy.restoredPermissions(record.originalPermissions))
+            guard fchmod(sourceFD, mode) == 0 else { throw CocoaError(.fileWriteUnknown) }
 
-            database.delete(id: id)
-            Self.logger.info("Restored '\(record.originalPath)'")
-            return true
+            var current = stat()
+            guard fstatat(vaultFD, sourceName, &current, AT_SYMLINK_NOFOLLOW) == 0,
+                  FileIdentity(stat: current) == FileIdentity(stat: sourceStat) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            guard renameatx_np(vaultFD, sourceName, destinationParentFD, destinationName, UInt32(RENAME_EXCL)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
         } catch {
-            if movedToDestination {
-                _ = renameat(destinationParentFD, destinationName, vaultFD, sourceName)
-                let restoredVaultFD = openat(vaultFD, sourceName, O_RDONLY | O_NOFOLLOW)
-                if restoredVaultFD >= 0 {
-                    _ = fchmod(restoredVaultFD, 0o000)
-                    close(restoredVaultFD)
+            if fchmod(sourceFD, 0) != 0 {
+                Self.logger.fault("Could not relock the vault inode after a failed restore")
+            }
+            if sourceStat.st_uid != ownerID || sourceStat.st_gid != groupID {
+                if fchown(sourceFD, sourceStat.st_uid, sourceStat.st_gid) != 0 {
+                    Self.logger.fault("Could not restore the vault inode ownership")
                 }
             }
             Self.logger.error("Restore failed: \(error.localizedDescription)")
             return false
         }
+
+        removeRecordMetadata(record)
+        Self.logger.info("Restored '\(record.originalPath)'")
+        return true
     }
 
     /// Permanently deletes a quarantined file from the vault.
     ///
     /// - Returns: `true` on success.
     func deletePermanently(id: UUID) -> Bool {
+        vaultLock.lock()
+        defer { vaultLock.unlock() }
+        reconcileVaultReceipts()
         guard let record = database.get(id: id) else { return false }
         let fm = FileManager.default
 
@@ -501,6 +567,9 @@ final class QuarantineManager {
     /// no longer exists are reconciled out of the database so the UI never offers
     /// restore or delete actions that cannot succeed.
     func listQuarantined() -> [QuarantineRecord] {
+        vaultLock.lock()
+        defer { vaultLock.unlock() }
+        reconcileVaultReceipts()
         let fm = FileManager.default
         return database.listAll().filter { record in
             guard fm.fileExists(atPath: record.quarantinedPath) else {

@@ -58,6 +58,8 @@ final class DeepScanner {
     var discoveredFiles:    Int          = 0
     /// The location currently being walked, for progress text.
     var indexingLocation:   String       = ""
+    var partiallyCheckedFiles = 0
+    var wasCancelled = false
     var skippedFiles:       Int          = 0
     var timeBudgetExceeded: Bool         = false
     var bundleIntegrityFailures: [String] = []
@@ -85,15 +87,14 @@ final class DeepScanner {
     ///
     /// - Parameters:
     ///   - onlyOnPower: Pause automatically when running on battery; resume on AC.
-    ///   - scanFile: Async closure invoked for each file path. Errors are swallowed
-    ///               per file — the overall scan always continues.
+    ///   - scanFile: Returns each detector’s findings and coverage for one file.
     func start(
         onlyOnPower: Bool,
         ignoredPaths: Set<String> = [],
         approvedDevelopmentRoots: Set<String> = [],
         timeBudget: TimeInterval = 20 * 60,
         candidateFiles: [String]? = nil,
-        scanFile: @escaping @Sendable (String) async throws -> [YARAMatch],
+        scanFile: @escaping @Sendable (String) async throws -> ManualScanOutcome,
         onCompletion: (@Sendable () async -> Void)? = nil
     ) {
         guard !isScanning, !isPaused, scanTask == nil else { return }
@@ -116,6 +117,8 @@ final class DeepScanner {
         isScanning = true
         isCancelling = false
         hasCompletedScan = false
+        partiallyCheckedFiles = 0
+        wasCancelled = false
         skippedFiles = 0
         timeBudgetExceeded = false
         bundleIntegrityFailures = []
@@ -152,6 +155,8 @@ final class DeepScanner {
         results = []
         resultVerdicts = [:]
         hasCompletedScan = false
+        partiallyCheckedFiles = 0
+        wasCancelled = false
         skippedFiles = 0
         timeBudgetExceeded = false
         bundleIntegrityFailures = []
@@ -162,7 +167,7 @@ final class DeepScanner {
     private func performDeepScan(
         scanID: UUID,
         candidateFiles: [String]?,
-        scanFile: @escaping @Sendable (String) async throws -> [YARAMatch]
+        scanFile: @escaping @Sendable (String) async throws -> ManualScanOutcome
     ) async {
         let startTime = Date()
         results       = []
@@ -198,6 +203,9 @@ final class DeepScanner {
         // publishes progress, at most a few times per second.
         let workerCount = Self.workerCount()
         var completed = 0
+        var fullyChecked = 0
+        var partial = 0
+        var unchecked = 0
         var scanSignals: [ThreatSignal] = []
         var lastPublish = Date.distantPast
         let deadline = startTime.addingTimeInterval(scanTimeBudget)
@@ -235,22 +243,27 @@ final class DeepScanner {
                 if inFlight == 0 {
                     if exhausted || Task.isCancelled { break }
                     // Only the walker is running: report what it has found.
-                    publishProgress(queue: queue, completed: completed, startTime: startTime)
+                    publishProgress(queue: queue, processed: completed, checked: fullyChecked, startTime: startTime)
                     try? await Task.sleep(for: .milliseconds(50))
                     continue
                 }
 
                 guard let outcome = await group.next() else { break }
                 inFlight -= 1
-                guard !Task.isCancelled else { continue }
                 completed += 1
+                switch outcome.coverage {
+                case .checked: fullyChecked += 1
+                case .partial: partial += 1
+                case .unchecked: unchecked += 1
+                case .ineligible: break
+                }
                 scanSignals.append(contentsOf: merge(outcome, scanID: scanID))
 
                 let now = Date()
                 if now.timeIntervalSince(lastPublish) >= 0.2 {
                     lastPublish = now
                     currentFile = outcome.path
-                    publishProgress(queue: queue, completed: completed, startTime: startTime)
+                    publishProgress(queue: queue, processed: completed, checked: fullyChecked, startTime: startTime)
                     // A busy task group can keep returning already-completed work
                     // without suspending. Yield so SwiftUI renders this update.
                     await Task.yield()
@@ -267,6 +280,7 @@ final class DeepScanner {
             }
         }
         enumeration.cancel()
+        await enumeration.value
         isIndexing = false
         if let engine, let severity = scanSignals.map(\.severity).max() {
             let alert = ThreatAlert(
@@ -279,31 +293,34 @@ final class DeepScanner {
                 ),
                 contributingSignals: scanSignals
             )
-            for actionable in engine.addAlert(alert) {
+            for actionable in await engine.addAlert(alert) {
                 await NotificationManager.shared.send(for: actionable)
             }
         }
 
-        guard !Task.isCancelled else { return finishCancelledScan(scanID: scanID) }
-
         let finalState = queue.snapshot()
         totalFiles = finalState.discovered
-        skippedFiles = timeBudgetExceeded ? max(finalState.remaining, totalFiles - completed) : 0
-        Self.log.info("DeepScanner: \(self.totalFiles) files scanned")
+        scannedFiles = fullyChecked
+        partiallyCheckedFiles = partial
+        skippedFiles = unchecked + finalState.unreadableEntries + max(0, totalFiles - completed)
+        elapsedTime = Date().timeIntervalSince(startTime)
+        guard !Task.isCancelled else {
+            wasCancelled = true
+            return finishCancelledScan(scanID: scanID)
+        }
 
-        // Finalise only a scan that genuinely reached the end.
-        progress     = 1.0
-        scannedFiles = completed
+        progress = 1.0
         isScanning   = false
         isPaused     = false
         isCancelling = false
         hasCompletedScan = true
-        elapsedTime  = Date().timeIntervalSince(startTime)
         if activeScanID == scanID {
             scanTask = nil
             activeScanID = nil
         }
-        engine?.recordDeepScan(fileCount: completed)
+        if !timeBudgetExceeded, partial == 0, skippedFiles == 0 {
+            engine?.recordDeepScan(fileCount: fullyChecked)
+        }
         Self.log.info("DeepScanner: complete — \(self.threatsFound) actionable finding(s), \(self.skippedFiles) skipped")
     }
 
@@ -311,6 +328,8 @@ final class DeepScanner {
     private struct FileOutcome: Sendable {
         let path: String
         let classified: [(YARAMatch, ThreatVerdict)]
+        enum Coverage { case checked, partial, unchecked, ineligible }
+        let coverage: Coverage
         let nickBundleSignatureFailure: Bool
     }
 
@@ -323,24 +342,35 @@ final class DeepScanner {
     nonisolated private static func scan(
         _ candidate: Candidate,
         approvedDevelopmentRoots: Set<String>,
-        with scanFile: @escaping @Sendable (String) async throws -> [YARAMatch]
+        with scanFile: @escaping @Sendable (String) async throws -> ManualScanOutcome
     ) async -> FileOutcome {
         let file = candidate.path
         if candidate.kind == .nickBundleSignatureFailure {
-            return FileOutcome(path: file, classified: [], nickBundleSignatureFailure: true)
+            return FileOutcome(path: file, classified: [], coverage: .checked, nickBundleSignatureFailure: true)
         }
         // Extensionless files are sniffed here, in parallel, rather than
         // during the walk: reading a header for every cache blob serially was
         // most of the indexing time.
-        if candidate.needsContentCheck,
-           !ScanCandidatePolicy.isExecutableContent(ScanCandidatePolicy.kind(atPath: file)) {
-            return FileOutcome(path: file, classified: [], nickBundleSignatureFailure: false)
+        if candidate.needsContentCheck {
+            guard let header = RegularFilePrefixReader.read(path: file, maximumBytes: ScanCandidatePolicy.headerLength) else {
+                return FileOutcome(path: file, classified: [], coverage: .unchecked, nickBundleSignatureFailure: false)
+            }
+            guard ScanCandidatePolicy.isExecutableContent(ScanCandidatePolicy.kind(ofHeader: header)) else {
+                return FileOutcome(path: file, classified: [], coverage: .ineligible, nickBundleSignatureFailure: false)
+            }
         }
-        guard let matches = try? await scanFile(file), !matches.isEmpty else {
-            return FileOutcome(path: file, classified: [], nickBundleSignatureFailure: false)
+        guard let outcome = try? await scanFile(file) else {
+            return FileOutcome(path: file, classified: [], coverage: .unchecked, nickBundleSignatureFailure: false)
+        }
+        let coverage: FileOutcome.Coverage
+        if outcome.checkedFiles == 1 { coverage = .checked }
+        else if outcome.partiallyCheckedFiles == 1 { coverage = .partial }
+        else { coverage = .unchecked }
+        guard !outcome.matches.isEmpty else {
+            return FileOutcome(path: file, classified: [], coverage: coverage, nickBundleSignatureFailure: false)
         }
         let trust = fileTrustContext(path: file)
-        let unique = uniqueMatches(matches).filter { match in
+        let unique = uniqueMatches(outcome.matches).filter { match in
             // Exact hashes and concrete family signatures are evaluated on
             // every candidate. Broad capability strings inside Apple's
             // validated system code are neither actionable nor useful scan
@@ -357,7 +387,7 @@ final class DeepScanner {
                 approvedDevelopmentRoots: approvedDevelopmentRoots,
                 fileTrust: trust
             ))
-        }, nickBundleSignatureFailure: false)
+        }, coverage: coverage, nickBundleSignatureFailure: false)
     }
 
     struct FileTrustContext: Sendable, Equatable {
@@ -500,20 +530,20 @@ final class DeepScanner {
     /// Publishes scan progress. While locations are still being walked the
     /// total is unknown, so the percentage is withheld (`progress` stays 0 and
     /// the view shows an indeterminate state with the running counts).
-    private func publishProgress(queue: CandidateQueue, completed: Int, startTime: Date) {
+    private func publishProgress(queue: CandidateQueue, processed: Int, checked: Int, startTime: Date) {
         let state = queue.snapshot()
         let elapsed = Date().timeIntervalSince(startTime)
         discoveredFiles = state.discovered
         indexingLocation = state.location
         isIndexing = !state.finished
-        scannedFiles = completed
+        scannedFiles = checked
         elapsedTime = elapsed
         if state.finished {
             totalFiles = state.discovered
-            progress = state.discovered == 0 ? 0 : Double(completed) / Double(state.discovered)
-            estimatedRemaining = completed == 0
+            progress = state.discovered == 0 ? 0 : Double(processed) / Double(state.discovered)
+            estimatedRemaining = processed == 0
                 ? 0
-                : elapsed / Double(completed) * Double(max(0, state.discovered - completed))
+                : elapsed / Double(processed) * Double(max(0, state.discovered - processed))
         } else {
             estimatedRemaining = 0
         }
@@ -609,7 +639,13 @@ final class DeepScanner {
             // /tmp and /private/tmp are the same directory; walk it once.
             let root = canonicalPath(scanPath)
             guard walkedRoots.insert(root).inserted else { continue }
+            var attributes = stat()
+            if lstat(root, &attributes) != 0, errno == ENOENT || errno == ENOTDIR {
+                // Optional locations are common on a new account.
+                continue
+            }
             guard fm.isReadableFile(atPath: root) else {
+                queue.recordUnreadable()
                 log.warning("DeepScan: no access to \(scanPath, privacy: .public)")
                 continue
             }
@@ -620,8 +656,13 @@ final class DeepScanner {
             guard let enumerator = fm.enumerator(
                 at: URL(fileURLWithPath: root),
                 includingPropertiesForKeys: [.isExecutableKey, .isRegularFileKey, .isDirectoryKey],
-                options: []
+                options: [],
+                errorHandler: { _, _ in
+                    queue.recordUnreadable()
+                    return true
+                }
             ) else {
+                queue.recordUnreadable()
                 log.warning("DeepScan: cannot enumerate \(scanPath, privacy: .public)")
                 continue
             }
@@ -631,7 +672,10 @@ final class DeepScanner {
                 if count % 256 == 0, Task.isCancelled { return }
                 guard let res = try? url.resourceValues(
                     forKeys: [.isExecutableKey, .isRegularFileKey, .isDirectoryKey]
-                ) else { continue }
+                ) else {
+                    queue.recordUnreadable()
+                    continue
+                }
                 if res.isDirectory == true {
                     if url.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
                         let validation = cachedNickBundleValidation(
@@ -836,25 +880,7 @@ final class DeepScanner {
     /// than app identity, so a renamed malicious attachment cannot gain trust merely
     /// by being placed inside a known application's directory.
     nonisolated static func isEmailRuleApplicable(_ ruleName: String, to path: String) -> Bool {
-        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
-
-        switch ruleName {
-        case "nick_email_office_macro_dropper":
-            return [
-                "doc", "dot", "xls", "xlt", "ppt", "pot", "pps",
-                "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppsm", "sldm",
-            ].contains(ext)
-        case "nick_email_html_smuggling":
-            return ["html", "htm", "xhtml", "svg", "mht", "mhtml"].contains(ext)
-        case "nick_email_powershell_encoded_dropper":
-            return ["ps1", "psm1", "bat", "cmd"].contains(ext)
-        case "nick_email_applescript_dropper":
-            return ["applescript", "scpt", "scptd", "sh", "command"].contains(ext)
-        case "nick_email_shell_dropper":
-            return ["sh", "bash", "zsh", "command", "tool"].contains(ext)
-        default:
-            return true
-        }
+        EmailAttachmentPolicy.isApplicable(ruleName, to: path)
     }
 
     /// Maps YARA metadata to signal severity. Missing metadata defaults to Medium;
@@ -1217,6 +1243,7 @@ final class CandidateQueue: Sendable {
 
     struct Snapshot: Sendable {
         let discovered: Int
+        let unreadableEntries: Int
         let location: String
         let finished: Bool
         let remaining: Int
@@ -1226,6 +1253,7 @@ final class CandidateQueue: Sendable {
         var items: [DeepScanner.Candidate] = []
         var head = 0
         var discovered = 0
+        var unreadableEntries = 0
         var location = ""
         var finished = false
     }
@@ -1237,6 +1265,10 @@ final class CandidateQueue: Sendable {
             $0.items.append(candidate)
             $0.discovered += 1
         }
+    }
+
+    func recordUnreadable() {
+        state.withLock { $0.unreadableEntries += 1 }
     }
 
     func setLocation(_ location: String) {
@@ -1267,6 +1299,7 @@ final class CandidateQueue: Sendable {
         state.withLock {
             Snapshot(
                 discovered: $0.discovered,
+                unreadableEntries: $0.unreadableEntries,
                 location: $0.location,
                 finished: $0.finished,
                 remaining: max(0, $0.items.count - $0.head)

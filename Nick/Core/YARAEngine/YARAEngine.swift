@@ -3,6 +3,8 @@
 // Licensed under AGPL-3.0. See LICENSE for details.
 
 import Foundation
+import CryptoKit
+import Darwin
 import os
 
 // MARK: - YARAEngine
@@ -49,10 +51,20 @@ final class YARAEngine: @unchecked Sendable {
     private final class CompiledRules: @unchecked Sendable {
         let pointer: UnsafeMutablePointer<YR_RULES>
         let fileCount: Int
+        let mailRulesReady: Bool
 
         init(pointer: UnsafeMutablePointer<YR_RULES>, fileCount: Int) {
             self.pointer = pointer
             self.fileCount = fileCount
+            var mailRuleIDs = Set<String>()
+            for index in 0..<pointer.pointee.num_rules {
+                guard let rule = nick_compiled_rule(pointer, index),
+                      let namespace = nick_rule_namespace(rule),
+                      String(cString: namespace) == EmailAttachmentPolicy.ruleNamespace,
+                      let name = nick_rule_identifier(rule) else { continue }
+                mailRuleIDs.insert(String(cString: name))
+            }
+            mailRulesReady = mailRuleIDs.isSuperset(of: EmailAttachmentPolicy.ruleFormats.keys)
         }
 
         deinit { yr_rules_destroy(pointer) }
@@ -115,19 +127,10 @@ final class YARAEngine: @unchecked Sendable {
 
         scanSlots.wait()
         defer { scanSlots.signal() }
-        let scanCode = data.withUnsafeBytes { buffer -> Int32 in
-            guard let base = buffer.bindMemory(to: UInt8.self).baseAddress else { return ERROR_SUCCESS }
-            return yr_rules_scan_mem(
-                rules.pointer,
-                base,
-                buffer.count,
-                Self.scanFlags,
-                yaraMatchCallback,
-                rawPtr,
-                Self.perFileScanTimeoutSeconds
-            )
-        }
-        return try Self.result(for: scanCode, path: path, holder: holder)
+        let started = ProcessInfo.processInfo.systemUptime
+        let matches = try scanMemory(data, rules: rules.pointer, path: path,
+                                     timeout: Self.perFileScanTimeoutSeconds, holder: holder, rawPtr: rawPtr)
+        return recheckKnownRuleSource(matches, data: data, rules: rules.pointer, path: path, started: started)
     }
 
     /// Scans the file at `path` against all compiled YARA rules.
@@ -202,6 +205,10 @@ final class YARAEngine: @unchecked Sendable {
         current = try compileRulesLocked()
     }
 
+    var mailRulesReady: Bool {
+        lock.withLock { current?.mailRulesReady == true }
+    }
+
     // MARK: - Internal Helpers
 
     private func compiledRules() throws -> CompiledRules {
@@ -228,12 +235,15 @@ final class YARAEngine: @unchecked Sendable {
             throw YARAError.noRulesCompiled
         }
 
-        var yarFiles: [String] = []
+        var yarFiles: [(path: String, namespace: String)] = []
         for case let url as URL in enumerator
             where url.pathExtension == "yar" || url.pathExtension == "yara" {
-            yarFiles.append(url.path)
+            // Enumeration can expand a macOS path alias. The traversal depth
+            // still identifies the components relative to this rules directory.
+            let namespace = url.pathComponents.suffix(enumerator.level).joined(separator: "/")
+            yarFiles.append((url.path, namespace))
         }
-        yarFiles.sort()
+        yarFiles.sort { $0.namespace < $1.namespace }
 
         Self.log.info("YARA: found \(yarFiles.count) rule file(s) in \(self.rulesDirectory, privacy: .private)")
         guard !yarFiles.isEmpty else {
@@ -244,11 +254,9 @@ final class YARAEngine: @unchecked Sendable {
         defer { yr_compiler_destroy(compiler) }
 
         var compiled = 0
-        for fullPath in yarFiles {
+        for (fullPath, namespace) in yarFiles {
             // A per-file namespace keeps identically named rules from
             // different sources from colliding.
-            let namespace = String(fullPath.dropFirst(rulesDirectory.count))
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard Self.validate(ruleFile: fullPath, namespace: namespace) else {
                 Self.log.error("YARA rule file skipped (does not compile): \(fullPath, privacy: .public)")
                 continue
@@ -319,34 +327,77 @@ final class YARAEngine: @unchecked Sendable {
 
     /// Synchronous scan — runs on a detached task thread or a dispatch queue.
     private func scanFileSync(at path: String) throws -> [YARAMatch] {
-        let rules = try compiledRules()
+        let fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { throw YARAError.fileNotReadable(path: path) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        return try scanOpenedFile(handle, reportingPath: path)
+    }
 
-        // SECURITY: Validate that the file exists and is readable before
-        // handing the path to libyara. This prevents misleading errors from
-        // the C layer and catches permissions failures early.
-        guard FileManager.default.isReadableFile(atPath: path) else {
+    /// Retain the opened file even if its directory entry changes. A bounded
+    /// snapshot supplies both verdicts; larger files receive only the raw scan.
+    func scanOpenedFile(_ handle: FileHandle, reportingPath path: String) throws -> [YARAMatch] {
+        var status = stat()
+        let fd = handle.fileDescriptor
+        guard fstat(fd, &status) == 0, (status.st_mode & S_IFMT) == S_IFREG else {
             throw YARAError.fileNotReadable(path: path)
         }
-
-        // Allocate the results holder on the heap so a stable pointer can be
-        // passed through the C callback's user_data parameter.
+        let rules = try compiledRules()
         let holder = ScanResultsHolder(filePath: path)
         let rawPtr = Unmanaged.passRetained(holder).toOpaque()
         defer { Unmanaged<ScanResultsHolder>.fromOpaque(rawPtr).release() }
-
         scanSlots.wait()
         defer { scanSlots.signal() }
-        let scanCode = path.withCString { cPath in
-            yr_rules_scan_file(
-                rules.pointer,
-                cPath,
-                Self.scanFlags,
-                yaraMatchCallback,              // non-capturing C callback
-                rawPtr,                         // user_data → holder
-                Self.perFileScanTimeoutSeconds  // 10-second timeout
-            )
+
+        let started = ProcessInfo.processInfo.systemUptime
+        if status.st_size >= KnownYARASourceEvidence.sourceLength,
+           status.st_size <= KnownYARASourceEvidence.maximumBytes,
+           let bytes = try? handle.read(upToCount: Int(status.st_size) + 1),
+           bytes.count == status.st_size {
+            let matches = try scanMemory(bytes, rules: rules.pointer, path: path,
+                                         timeout: Self.perFileScanTimeoutSeconds, holder: holder, rawPtr: rawPtr)
+            return recheckKnownRuleSource(matches, data: bytes, rules: rules.pointer, path: path, started: started)
         }
-        return try Self.result(for: scanCode, path: path, holder: holder)
+
+        // A short read or growth invalidates the size estimate. libyara maps
+        // the same descriptor from offset zero and retains its original verdict.
+        let code = yr_rules_scan_fd(rules.pointer, fd, Self.scanFlags, yaraMatchCallback,
+                                    rawPtr, Self.perFileScanTimeoutSeconds)
+        if code == ERROR_COULD_NOT_OPEN_FILE || code == ERROR_COULD_NOT_MAP_FILE || code == ERROR_COULD_NOT_READ_FILE {
+            throw YARAError.fileNotReadable(path: path)
+        }
+        return try Self.result(for: code, path: path, holder: holder)
+    }
+
+    private func scanMemory(_ data: Data, rules: UnsafeMutablePointer<YR_RULES>, path: String,
+                            timeout: Int32, holder: ScanResultsHolder, rawPtr: UnsafeMutableRawPointer) throws -> [YARAMatch] {
+        let code = data.withUnsafeBytes { buffer -> Int32 in
+            guard let base = buffer.bindMemory(to: UInt8.self).baseAddress else { return ERROR_SUCCESS }
+            return yr_rules_scan_mem(rules, base, buffer.count, Self.scanFlags,
+                                     yaraMatchCallback, rawPtr, timeout)
+        }
+        return try Self.result(for: code, path: path, holder: holder)
+    }
+
+    /// Only reconsider the affected heuristic. Original signature/family matches
+    /// survive even when their bytes occur inside the known source. No archive
+    /// is extracted and no path, extension, signer or outer-file hash is trusted.
+    private func recheckKnownRuleSource(_ matches: [YARAMatch], data: Data,
+                                       rules: UnsafeMutablePointer<YR_RULES>, path: String,
+                                       started: TimeInterval) -> [YARAMatch] {
+        guard matches.contains(where: KnownYARASourceEvidence.isAffected),
+              ProcessInfo.processInfo.systemUptime - started < Double(Self.perFileScanTimeoutSeconds - 1),
+              let masked = KnownYARASourceEvidence.maskedCopy(data) else { return matches }
+        let remaining = Int32(Double(Self.perFileScanTimeoutSeconds) - (ProcessInfo.processInfo.systemUptime - started))
+        guard remaining >= 1 else { return matches }
+        let holder = ScanResultsHolder(filePath: path)
+        let rawPtr = Unmanaged.passRetained(holder).toOpaque()
+        defer { Unmanaged<ScanResultsHolder>.fromOpaque(rawPtr).release() }
+        guard let rechecked = try? scanMemory(masked, rules: rules, path: path, timeout: remaining,
+                                             holder: holder, rawPtr: rawPtr) else { return matches }
+        return matches.filter { match in
+            !KnownYARASourceEvidence.isAffected(match) || rechecked.contains { $0.ruleName == match.ruleName }
+        }
     }
 
     private static func result(for scanCode: Int32, path: String, holder: ScanResultsHolder) throws -> [YARAMatch] {
@@ -437,9 +488,54 @@ private let yaraMatchCallback: YR_CALLBACK_FUNC = { _, message, messageData, use
         ruleName: ruleName,
         tags: tags,
         filePath: holder.filePath,
-        metadata: metadata
+        metadata: metadata,
+        ruleNamespace: nick_rule_namespace(rulePtr).map { String(cString: $0) }
     )
     holder.matches.append(match)
 
     return Int32(CALLBACK_CONTINUE)
+}
+
+
+/// Content provenance for the exact rule source implicated in #168, not a file
+/// allowlist. The source's bytes alone have no executed harvesting behavior.
+/// Removing only this verified span lets a separate payload in the same buffer
+/// keep matching. Modified/unknown source and exhausted bounds retain findings.
+enum KnownYARASourceEvidence {
+    static let maximumBytes = 16 * 1_024 * 1_024
+    static let maximumCandidates = 64
+    static let maximumCopies = 8
+    fileprivate static let sourceLength = 4_390
+    private static let sourceDigest = "b9580fa55be3fc7c6054bf0f49466a5b24fd22f65730ac605e4b6e29568cfeb5"
+    private static let marker = Data("// Nick YARA Rules — macOS credential-access behaviour".utf8)
+
+    static func isAffected(_ match: YARAMatch) -> Bool {
+        match.ruleName == "macos_stealer_credential_harvest"
+            && YARAVerdictPolicy.ruleClass(ruleName: match.ruleName, metadata: match.metadata) == .behavior
+    }
+
+    static func maskedCopy(_ data: Data) -> Data? {
+        guard data.count <= maximumBytes, data.count >= sourceLength else { return nil }
+        var cursor = data.startIndex
+        var candidates = 0
+        var ranges: [Range<Data.Index>] = []
+        while cursor < data.endIndex,
+              let found = data.range(of: marker, in: cursor..<data.endIndex) {
+            candidates += 1
+            guard candidates <= maximumCandidates else { return nil }
+            cursor = found.upperBound
+            guard data.endIndex - found.lowerBound >= sourceLength else { continue }
+            let range = found.lowerBound..<(found.lowerBound + sourceLength)
+            let digest = SHA256.hash(data: data[range]).map { String(format: "%02x", $0) }.joined()
+            if digest == sourceDigest {
+                guard ranges.count < maximumCopies else { return nil }
+                ranges.append(range)
+                cursor = range.upperBound
+            }
+        }
+        guard !ranges.isEmpty else { return nil }
+        var copy = data
+        for range in ranges { copy.resetBytes(in: range) }
+        return copy
+    }
 }

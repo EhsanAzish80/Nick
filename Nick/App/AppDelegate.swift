@@ -27,7 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Single SecurityEngine instance shared across all scenes. This must stay
     /// lazy: uninstall maintenance mode starts the app delegate but must never
     /// construct scanners, monitors, or persistence stores.
-    lazy var engine = SecurityEngine()
+    lazy var engine = SecurityEngine(endpointAvailability: { [weak self] in
+        self?.xpcClient.endpointAvailability ?? .unavailable
+    })
 
     /// XPC client that bridges the container app to NickExtension.
     lazy var xpcClient = ExtensionXPCClient()
@@ -36,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Private
 
     private var statusItem: NSStatusItem?
+    private var lastMenuBarAppearance: (state: MenuBarAttentionState, updateBadge: Bool)?
     private let mainWindowDelegate = MainWindowDelegate()
     private var coordinator: MonitorCoordinator?
     private var endpointExtensionManager: ExtensionManager?
@@ -101,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// action so the status-bar click can ask SwiftUI to (re)create the window when it
     /// has been fully closed rather than just hidden.
     var openMainWindowAction: (() -> Void)?
+    var activationDiagnostics = WindowActivationDiagnostics.shared
 
     // MARK: - NSApplicationDelegate
 
@@ -120,6 +124,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if isRunningTests {
             return
         }
+
+        activationDiagnostics.startObserving()
+        activationDiagnostics.begin(.launch)
 
         // Register defaults so first-run behaviour matches configured behaviour.
         // Must run before any code that reads these keys.
@@ -623,6 +630,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Re-opening (e.g., dock icon click when LSUIElement is temporarily .regular) should surface the window.
     func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        activationDiagnostics.begin(.dockOpen)
         openMainWindow()
         return true
     }
@@ -630,6 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Status Item Setup
 
     private func setupStatusItem() {
+        lastMenuBarAppearance = nil
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = statusItem?.button else { return }
         button.image = statusImage(color: .systemOrange, description: "Nick is starting")
@@ -654,6 +663,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let state = engine.hasCompletedFirstScan
             ? engine.menuBarAttentionState
             : MenuBarAttentionState.review
+        if let lastMenuBarAppearance, lastMenuBarAppearance.state == state,
+           lastMenuBarAppearance.updateBadge == updateBadgeVisible { return }
+        lastMenuBarAppearance = (state, updateBadgeVisible)
 
         switch state {
         case .protected:
@@ -701,6 +713,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleStatusItemClick(_: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else { return }
+        activationDiagnostics.begin(.statusClick)
         if event.type == .rightMouseUp {
             showContextMenu()
         } else {
@@ -752,16 +765,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             if let window = NSApp.nickMainWindow {
                 window.delegate = self.mainWindowDelegate
+                self.activationDiagnostics.record(.delegateAttached, window: window)
             }
         }
     }
 
     @objc func openMainWindow() {
+        activationDiagnostics.begin(.openRequested)
         // Step 1 — policy + activate IMMEDIATELY, while the menu-bar click event is
         // still the current event. macOS grants activate() requests from user-event
         // context far more reliably than from a deferred block where the event is gone.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        activationDiagnostics.record(.activationRequested)
 
         // Show the existing window right away, still inside the click's event.
         if let window = NSApp.nickMainWindow {
@@ -769,25 +785,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.delegate = mainWindowDelegate
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
+            activationDiagnostics.record(.existingWindowShown, window: window)
+        } else {
+            // Only recreate a genuinely missing scene. Opening an existing
+            // SwiftUI scene again can restart view lifecycle/activation work.
+            openMainWindowAction?()
+            activationDiagnostics.record(.sceneRequested)
         }
-
-        // Step 2 — if SwiftUI gave us an openWindow action use it; this handles the
-        // rare case where SwiftUI fully released the NSWindow (e.g. after a scene reset).
-        openMainWindowAction?()
 
         // Step 3 — defer window ordering.  canBecomeMain returns false while the app
         // is still resolving the .accessory → .regular transition, so filter by class
         // instead of canBecomeMain to reliably locate the window.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self else { return }
-            if let window = NSApp.nickMainWindow {
+            if let window = NSApp.nickMainWindow, window.isVisible, !window.isMiniaturized {
+                self.activationDiagnostics.record(.focusRepairBefore, window: window)
+                // This is focus repair, not another show request. Respect a
+                // close/hide/minimize that happened after the original click.
                 window.delegate = self.mainWindowDelegate
                 window.makeKeyAndOrderFront(nil) // raise + key focus
                 window.orderFrontRegardless()    // force above any other app's windows
                 NSApp.activate()                 // re-activate after ordering so the OS
                                                  // delivers keyboard focus to this window
+                self.activationDiagnostics.record(.focusRepairAfter, window: window)
+            } else {
+                self.activationDiagnostics.record(.focusRepairSkipped)
             }
         }
+    }
+
+    /// Notification activation shares the menu-bar/Dock window path, including
+    /// deminiaturization and SwiftUI scene recreation, before navigation is posted.
+    func openAlert(_ alertID: UUID?, notificationCenter: NotificationCenter = .default) {
+        activationDiagnostics.begin(.notificationOpen)
+        openMainWindow()
+        let userInfo: [AnyHashable: Any]? = alertID.map { ["alertID": $0] }
+        notificationCenter.post(name: .nickNavigateToAlert, object: nil, userInfo: userInfo)
     }
 
     /// Opens the SwiftUI Settings scene via the `openSettings` environment action injected
@@ -1078,9 +1111,18 @@ private final class SystemExtensionRemovalRequest: NSObject,
 /// The window is brought back by clicking the menu bar icon (or ⌘Q to quit fully).
 @MainActor
 final class MainWindowDelegate: NSObject, NSWindowDelegate {
+    private let diagnostics: WindowActivationDiagnostics
+
+    init(diagnostics: WindowActivationDiagnostics? = nil) {
+        self.diagnostics = diagnostics ?? .shared
+        super.init()
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        diagnostics.begin(.explicitCloseBefore, window: sender)
         sender.orderOut(nil)
         NSApp.setActivationPolicy(.accessory)
+        diagnostics.record(.explicitCloseAfter, window: sender)
         return false
     }
 }
