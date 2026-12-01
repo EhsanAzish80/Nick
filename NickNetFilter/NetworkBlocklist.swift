@@ -31,7 +31,11 @@ final class NetworkBlocklist: @unchecked Sendable {
     private var snapshot: NetworkIndicatorSnapshot?
     private var retryReload = false
     private var lastReloadCheck = Date.distantPast
-    private var loadedBundleModificationDate: Date?
+    private struct BundleRevision: Equatable {
+        let current: Date?
+        let watermark: Date?
+    }
+    private var loadedBundleRevision: BundleRevision?
     private let lock = NSLock()
 
     // MARK: - Init
@@ -51,12 +55,12 @@ final class NetworkBlocklist: @unchecked Sendable {
     private func reload() {
         // Capture the file revision BEFORE reading it. A replacement during
         // loading will be noticed on the following check.
-        let modificationDate = Self.currentBundleModificationDate()
+        let revision = Self.bundleRevision()
         let candidate = loadSignedRules()
         lock.withLock {
             snapshot = NetworkIndicatorSnapshot.select(candidate: candidate, previous: snapshot, at: Date())
             retryReload = candidate == nil
-            loadedBundleModificationDate = modificationDate
+            loadedBundleRevision = revision
         }
     }
 
@@ -68,15 +72,17 @@ final class NetworkBlocklist: @unchecked Sendable {
         }
         guard shouldCheck,
               lock.withLock({ retryReload || (snapshot?.isUsable(at: Date()) == false) })
-                || Self.currentBundleModificationDate() != lock.withLock({ loadedBundleModificationDate })
+                || Self.bundleRevision() != lock.withLock({ loadedBundleRevision })
         else { return }
         reload()
     }
 
-    private static func currentBundleModificationDate() -> Date? {
-        let url = ThreatIntelligenceBundleTrustAnchor.productionDirectory
-            .appendingPathComponent("current.json")
-        return try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    private static func bundleRevision() -> BundleRevision {
+        func modified(_ name: String) -> Date? {
+            let url = ThreatIntelligenceBundleTrustAnchor.productionDirectory.appendingPathComponent(name)
+            return try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        }
+        return BundleRevision(current: modified("current.json"), watermark: modified("highest-version"))
     }
 
     /// Load a verified candidate without mutating the in-use table.

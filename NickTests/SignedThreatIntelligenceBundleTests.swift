@@ -98,6 +98,56 @@ final class SignedThreatIntelligenceBundleTests: XCTestCase {
         XCTAssertTrue(loaded.1.usingLastKnownGood)
     }
 
+    func testCorruptCurrentCannotReplaceVerifiedFallbackOnNextPromotion() throws {
+        let fixture = try Fixture()
+        let store = fixture.store(enabled: true)
+        for version in 1...2 { _ = try store.stageAndPromote(try fixture.data(version: version)) { _ in true } }
+        let current = fixture.directory.appendingPathComponent("current.json")
+        try fixture.data(version: 3, tamper: true).write(to: current)
+        _ = try store.stageAndPromote(try fixture.data(version: 4)) { _ in true }
+        try Data("damaged".utf8).write(to: current)
+        let fallback = try XCTUnwrap(fixture.store(enabled: false).loadBestAvailable())
+        XCTAssertTrue(fallback.1.usingLastKnownGood)
+        XCTAssertEqual(fallback.0.version, 1)
+    }
+
+    func testInterruptedPromotionOnEitherSideOfCommitRecoversOnReopen() throws {
+        let fixture = try Fixture()
+        let store = fixture.store(enabled: true)
+        let first = try fixture.data(version: 1)
+        _ = try store.stageAndPromote(first) { _ in true }
+        try first.write(to: fixture.directory.appendingPathComponent("last-known-good.json"))
+        let pending = fixture.directory.appendingPathComponent("pending-current.json")
+        try fixture.data(version: 2).write(to: pending)
+        XCTAssertEqual(fixture.store(enabled: false).loadBestAvailable()?.0.version, 1)
+
+        // An interruption after the watermark rename leaves the new bytes in pending.
+        try Data("2".utf8).write(to: fixture.directory.appendingPathComponent("highest-version"), options: .atomic)
+        let reopened = fixture.store(enabled: true)
+        let recovered = try XCTUnwrap(reopened.loadBestAvailable())
+        XCTAssertEqual(recovered.0.version, 2)
+        XCTAssertFalse(recovered.1.usingLastKnownGood)
+        XCTAssertThrowsError(try reopened.stageAndPromote(first) { _ in true })
+        _ = try reopened.stageAndPromote(try fixture.data(version: 3)) { _ in true }
+        try Data().write(to: fixture.directory.appendingPathComponent("current.json"))
+        XCTAssertEqual(reopened.loadBestAvailable()?.0.version, 2)
+    }
+
+    func testWatermarkWriteFailureLeavesPriorFeedReadableAndUpdateRetryable() throws {
+        let fixture = try Fixture()
+        let store = fixture.store(enabled: true)
+        _ = try store.stageAndPromote(try fixture.data(version: 1)) { _ in true }
+        let marker = fixture.directory.appendingPathComponent("highest-version")
+        try FileManager.default.removeItem(at: marker)
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+        let replacement = try fixture.data(version: 2)
+        XCTAssertThrowsError(try store.stageAndPromote(replacement) { _ in true })
+        XCTAssertEqual(fixture.store(enabled: false).loadBestAvailable()?.0.version, 1)
+        XCTAssertThrowsError(try store.stageAndPromote(try fixture.data(version: 1)) { _ in true })
+        try FileManager.default.removeItem(at: marker)
+        XCTAssertEqual(try store.stageAndPromote(replacement) { _ in true }.version, 2)
+    }
+
     func test_updatesRemainOffWithoutExplicitFeatureFlag() throws {
         let fixture = try Fixture()
         let store = fixture.store(enabled: false)
