@@ -436,6 +436,21 @@ class CorpusAndStrictModeTests(unittest.TestCase):
         self.assertEqual(result["alerted"], "1")
         self.assertEqual(result["percentage"], "50.00%")
 
+    def test_external_hash_manifest_reads_combined_catalog_when_available(self):
+        with tempfile.TemporaryDirectory(prefix="nick-catalog-replay-") as directory:
+            root = Path(directory)
+            digest = "a" * 64
+            manifest = root / "independent.json"
+            manifest.write_text(json.dumps({"source": "independent fixtures", "hashes": [digest]}))
+            database = root / "signatures.db"
+            with sqlite3.connect(database) as connection:
+                connection.execute("CREATE TABLE signatures (hash TEXT PRIMARY KEY)")
+                connection.execute("CREATE TABLE signed_signatures (hash TEXT PRIMARY KEY)")
+                connection.execute("CREATE VIEW effective_signatures AS SELECT hash FROM signatures "
+                                   "UNION ALL SELECT hash FROM signed_signatures")
+                connection.execute("INSERT INTO signed_signatures VALUES (?)", (digest,))
+            self.assertEqual(MODULE.replay_hash_manifest(manifest, database)["alerted"], "1")
+
     def test_eset_manifest_is_refused_as_measurement_set(self):
         with tempfile.TemporaryDirectory(prefix="nick-hash-replay-") as directory:
             manifest = Path(directory) / "manifest.json"

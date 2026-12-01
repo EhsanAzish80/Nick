@@ -1,7 +1,66 @@
+import SQLite3
 import XCTest
 @testable import Nick
 
 final class BundledHashCatalogTests: XCTestCase {
+    func testSignedSnapshotIsAtomicRetryableAndWithdrawsOnlyItsOwnHashes() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("hashes.sqlite").path
+        let catalogURL = directory.appendingPathComponent("catalog.json")
+        let a = String(repeating: "a", count: 64)
+        let b = String(repeating: "b", count: 64)
+        let c = String(repeating: "c", count: 64)
+        let d = String(repeating: "d", count: 64)
+        let catalog = BundledHashCatalog(version: 1, retrievedAt: "2026-01-01T00:00:00Z",
+                                         entries: [.init(hash: b, name: "bundled", family: "fixture", severity: "high")])
+        try JSONEncoder().encode(catalog).write(to: catalogURL)
+        let database = SignatureDatabase(path: path, bundledCatalogURL: catalogURL)
+        database.upsert(hash: a, name: "local", family: "fixture", severity: "high")
+        func entry(_ hash: String) -> ThreatIntelligenceBundlePayload.HashEntry {
+            .init(sha256: hash, name: "signed", family: "fixture", severity: "high")
+        }
+        var connection: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &connection), SQLITE_OK)
+        defer { sqlite3_close(connection) }
+        let legacy = "INSERT INTO signatures VALUES ('\(d)','legacy','fixture','high','date','known-id')"
+        XCTAssertEqual(sqlite3_exec(connection, legacy, nil, nil, nil), SQLITE_OK)
+        XCTAssertNotNil(database.lookup(hash: d))
+        try database.applySignedHashes([entry(a), entry(b), entry(c)], version: 1)
+        XCTAssertEqual(database.lookup(hash: b)?.name, "signed")
+        XCTAssertNil(database.lookup(hash: d))
+        XCTAssertEqual(database.count, 3)
+
+        let canaries = [a, b, c].enumerated().map { index, hash in
+            ThreatIntelligenceBundlePayload.HashEntry(sha256: hash, name: "canary", family: "fixture",
+                                                      severity: "high", identifier: "NICK_CANARY_\(index)")
+        }
+        try database.applySignedHashes(canaries, version: 2)
+        XCTAssertEqual(database.lookup(hash: a)?.name, "local")
+        XCTAssertEqual(database.lookup(hash: b)?.name, "bundled")
+        XCTAssertEqual(database.lookup(hash: c)?.isTestIndicator, true)
+
+        let failCommit = """
+            CREATE TRIGGER reject_generation BEFORE INSERT ON metadata
+            WHEN NEW.key='signed_snapshot_version'
+            BEGIN SELECT RAISE(ABORT, 'injected storage error'); END;
+            """
+        XCTAssertEqual(sqlite3_exec(connection, failCommit, nil, nil, nil), SQLITE_OK)
+        XCTAssertThrowsError(try database.applySignedHashes([], version: 3))
+        XCTAssertEqual(database.lookup(hash: c)?.name, "canary")
+        let reopened = SignatureDatabase(path: path, bundledCatalogURL: catalogURL)
+        XCTAssertEqual(reopened.lookup(hash: c)?.name, "canary")
+        XCTAssertEqual(sqlite3_exec(connection, "DROP TRIGGER reject_generation;", nil, nil, nil), SQLITE_OK)
+        try reopened.applySignedHashes([], version: 3)
+        XCTAssertNil(reopened.lookup(hash: c))
+        XCTAssertEqual(reopened.lookup(hash: a)?.name, "local")
+        XCTAssertEqual(reopened.lookup(hash: b)?.name, "bundled")
+        XCTAssertEqual(reopened.count, 2)
+        XCTAssertThrowsError(try reopened.applySignedHashes([entry(c)], version: 1))
+        XCTAssertNil(database.lookup(hash: c))
+    }
+
     func test_catalogValidationNormalizesValidEntry() throws {
         let validHash = String(repeating: "A", count: 64)
         let catalog = BundledHashCatalog(version: 2, retrievedAt: "2026-10-09T00:00:00Z", entries: [

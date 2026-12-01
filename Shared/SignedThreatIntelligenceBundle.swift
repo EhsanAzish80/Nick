@@ -423,6 +423,7 @@ final class SignedThreatIntelligenceBundleStore: @unchecked Sendable {
 
     func stageAndPromote(
         _ data: Data,
+        allowIdenticalRetry: Bool = false,
         publishGate: (ThreatIntelligenceBundlePayload) -> Bool
     ) throws -> Provenance {
         try lock.withLock {
@@ -449,6 +450,14 @@ final class SignedThreatIntelligenceBundleStore: @unchecked Sendable {
             let fallback = verifiedFile(lastKnownGoodURL, allowExpired: true)
             let floor = [watermark, oldCurrent?.payload.version, fallback?.payload.version]
                 .compactMap { $0 }.max()
+            // A failed consumer (e.g. a full SQLite volume) can retry the exact
+            // already-committed bytes without accepting a replacement or rollback.
+            if allowIdenticalRetry, let oldCurrent, oldCurrent.payload.version == floor,
+               oldCurrent.payload.version == watermark, oldCurrent.payload.expiresAt > now(),
+               oldCurrent.bytes == data {
+                guard publishGate(oldCurrent.payload) else { throw ThreatIntelligenceBundleValidationError.gateRejected }
+                return provenance(for: oldCurrent.payload, fallback: false)
+            }
             let payload = try validator.validate(bundle, now: now(), highestAcceptedVersion: floor)
             guard publishGate(payload) else { throw ThreatIntelligenceBundleValidationError.gateRejected }
 

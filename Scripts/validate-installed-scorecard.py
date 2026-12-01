@@ -820,8 +820,12 @@ def replay_hash_manifest(path: Path, database_path: Path = SIGNATURE_DB) -> dict
         raise ValueError(f"installed signature database not found: {database_path}")
     placeholders = ",".join("?" for _ in hashes)
     with sqlite3.connect(f"file:{database_path}?mode=ro", uri=True) as database:
+        current_view = database.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='view' AND name='effective_signatures'"
+        ).fetchone()
+        catalog = "effective_signatures" if current_view else "signatures"
         rows = database.execute(
-            f"SELECT hash FROM signatures WHERE hash IN ({placeholders})", sorted(hashes)
+            f"SELECT hash FROM {catalog} WHERE hash IN ({placeholders})", sorted(hashes)
         )
         alerted = {str(row[0]).lower() for row in rows}
     percent = 100.0 * len(alerted) / len(hashes)

@@ -193,8 +193,12 @@ let signedIntelligenceStore = SignedThreatIntelligenceBundleStore(
     publicKey: ThreatIntelligenceBundleTrustAnchor.productionPublicKey,
     updatesEnabled: ThreatIntelligenceBundleTrustAnchor.updatesEnabled
 )
-let signedRules = signedIntelligenceStore.loadBestAvailable()?.0.rules ?? []
-let strictBlockingPolicy = StrictBlockingPolicy(signedRules: signedRules)
+let strictBlockingPolicy: StrictBlockingPolicy = {
+    guard let payload = signedIntelligenceStore.loadBestAvailable()?.0 else { return StrictBlockingPolicy() }
+    do { try signatureDB.applySignedHashes(payload.hashes, version: payload.version) }
+    catch { logger.error("Could not apply signed hash snapshot at startup: \(error.localizedDescription)") }
+    return StrictBlockingPolicy(signedRules: payload.rules)
+}()
 let fileScanner = FileScanner(
     signatureDB: signatureDB,
     cache: scanCache,
@@ -261,24 +265,27 @@ xpcServer.securitySettingsDidChange = { record in
     strictBlockingPolicy.update(settingsRecord: record)
     scanCache.invalidateAll()
 }
+let intelligenceInstallLock = NSLock()
 xpcServer.threatIntelligenceBundleInstaller = { data in
-    do {
-        _ = try signedIntelligenceStore.stageAndPromote(data) { payload in
-            payload.hashes.count <= 100_000
-                && payload.domains.count <= 100_000
-                && payload.ipAddresses.count <= 100_000
-                && payload.rules.count <= 10_000
-        }
-        signatureDB.reloadSignedThreatBundle()
-        if let payload = signedIntelligenceStore.loadBestAvailable()?.0 {
+    intelligenceInstallLock.withLock {
+        do {
+            let installed = try signedIntelligenceStore.stageAndPromote(data, allowIdenticalRetry: true) { payload in
+                payload.hashes.count <= 100_000
+                    && payload.domains.count <= 100_000
+                    && payload.ipAddresses.count <= 100_000
+                    && payload.rules.count <= 10_000
+            }
+            guard let payload = signedIntelligenceStore.loadBestAvailable()?.0,
+                  payload.version == installed.version else { return .unavailable }
+            try signatureDB.applySignedHashes(payload.hashes, version: payload.version)
             strictBlockingPolicy.update(signedRules: payload.rules)
+            scanCache.invalidateAll()
+            writeExtensionHealth()
+            return .installed
+        } catch {
+            logger.error("Could not apply threat-intelligence bundle: \(error.localizedDescription, privacy: .public)")
+            return ThreatBundleInstallResultCode(error: error)
         }
-        scanCache.invalidateAll()
-        writeExtensionHealth()
-        return ThreatBundleInstallResultCode.installed
-    } catch {
-        logger.error("Rejected threat-intelligence bundle: \(error.localizedDescription, privacy: .public)")
-        return ThreatBundleInstallResultCode(error: error)
     }
 }
 

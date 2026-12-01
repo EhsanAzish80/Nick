@@ -313,17 +313,8 @@ final class FileScanner {
         )
     }
 
-    /// Whether any curated hashes are loaded. Refreshed at most once a minute
-    /// so the AUTH path never runs a COUNT query.
-    var hasSignatures: Bool {
-        signatureCountLock.withLock {
-            if Date().timeIntervalSince(signatureCountCheckedAt) > 60 {
-                cachedHasSignatures = signatureDB.count > 0
-                signatureCountCheckedAt = Date()
-            }
-            return cachedHasSignatures
-        }
-    }
+    /// Published after each catalog commit so AUTH callbacks never wait for SQLite.
+    var hasSignatures: Bool { signatureDB.hasSignatures }
 
     func allowsEnforcement(of entry: ScanCache.Entry?) -> Bool {
         guard let entry, strictBlockingPolicy.allowsAnyBlocking else {
@@ -347,10 +338,6 @@ final class FileScanner {
     func allowsStrictRule(_ identifier: String) -> Bool {
         strictBlockingPolicy.allowsRule(identifier)
     }
-
-    private let signatureCountLock = NSLock()
-    private var cachedHasSignatures = false
-    private var signatureCountCheckedAt = Date.distantPast
 
     /// Narrow drop-zone check used only by the AUTH_CREATE observation
     /// heuristic, where a broad definition would report routine app writes.

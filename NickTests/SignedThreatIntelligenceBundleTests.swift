@@ -23,6 +23,18 @@ final class SignedThreatIntelligenceBundleTests: XCTestCase {
         XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
     }
 
+    func testIdenticalConsumerRetryCannotReplaceAnAlreadyCommittedGeneration() throws {
+        let fixture = try Fixture()
+        let store = fixture.store(enabled: true)
+        let original = try fixture.data(version: 1)
+        _ = try store.stageAndPromote(original) { _ in true }
+        XCTAssertEqual(try store.stageAndPromote(original, allowIdenticalRetry: true) { _ in true }.version, 1)
+        XCTAssertThrowsError(try store.stageAndPromote(original, allowIdenticalRetry: true) { _ in false })
+        let different = try fixture.data(version: 1, domains: ["different.test"])
+        XCTAssertThrowsError(try store.stageAndPromote(different, allowIdenticalRetry: true) { _ in true })
+        XCTAssertEqual(store.loadBestAvailable()?.0.domains, ["example.test"])
+    }
+
     func test_invalidSignatureMalformedExpiryAndRollbackLeaveCurrentUntouched() throws {
         let fixture = try Fixture()
         let store = fixture.store(enabled: true)
