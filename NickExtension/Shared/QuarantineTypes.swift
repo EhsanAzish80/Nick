@@ -272,12 +272,40 @@ enum QuarantineRestorePolicy {
 /// Summary of every action taken in response to a detected threat.
 /// Serialised as JSON and passed over XPC.
 public struct RemediationReport: Codable, Sendable {
+    public struct WriterContainment: Codable, Sendable {
+        public let eventID: UUID
+        public let pid: Int32
+        public let response: String
+    }
+
     public let timestamp: Date
     public let threatPath: String
     public let threatName: String
-    /// `nil` when quarantine failed. The original file remains in place.
+    /// Present only when a file was successfully quarantined.
     public let quarantineRecord: QuarantineRecord?
     public let actions: [RemediationAction]
+    public var writer: WriterContainment? = nil
+
+    /// Persist the behavioral finding before acting. The only containment
+    /// capability supplied to this path accepts the identity of the writer.
+    static func respondToBehavior(
+        _ event: ESEvent, expectedWriter: ProcessInstanceIdentity?, requested: Bool,
+        recordDetection: (ESEvent) -> Void, blockingEnabled: () -> Bool,
+        signalWriter: (Int32, ProcessInstanceIdentity?) -> RansomwareTerminationPolicy.WriterResponse
+    ) -> (response: RansomwareTerminationPolicy.WriterResponse, report: Self?) {
+        recordDetection(event)
+        guard requested else { return (.observed, nil) }
+        let response = blockingEnabled() ? signalWriter(event.pid, expectedWriter) : .observed
+        let actions: [RemediationAction] = response == .observed ? [] : [
+            .init(type: .killProcess, target: "PID \(event.pid)", success: response == .signalSent, detail: response.detail)
+        ]
+        let report = Self(
+            timestamp: Date(), threatPath: event.processPath, threatName: "Ransomware response",
+            quarantineRecord: nil, actions: actions,
+            writer: WriterContainment(eventID: event.id, pid: event.pid, response: response.code)
+        )
+        return (response, report)
+    }
 }
 
 // MARK: - RemediationAction

@@ -1549,7 +1549,7 @@ public final class ExtensionXPCClient: NSObject {
     nonisolated static func isEnforcementEvidence(_ metadata: [String: String]) -> Bool {
         metadata["endpointDecision"] == "deny"
             || metadata["tamperDisposition"] == "blocked"
-            || ["blocked", "denied", "auth-deny", "killed", "quarantined"].contains(metadata["response"] ?? "")
+            || ["blocked", "denied", "auth-deny", "killed", "kill-signal-sent", "quarantined"].contains(metadata["response"] ?? "")
             || metadata["remediationStatus"] != nil
     }
 
@@ -2171,9 +2171,31 @@ struct ExtensionFinding: Sendable {
     }
 
     init(report: RemediationReport) {
-        let stableID = Self.stableUUID(
-            "\(report.timestamp.timeIntervalSince1970)|\(report.threatPath)|\(report.threatName)"
-        )
+        let stableID = Self.stableUUID(report.writer.map { "writer-containment|\($0.eventID.uuidString)" }
+            ?? "\(report.timestamp.timeIntervalSince1970)|\(report.threatPath)|\(report.threatName)")
+        if let writer = report.writer {
+            let action = report.actions.first { $0.type == .killProcess }
+            let sent = writer.response == "kill-signal-sent" && action?.success == true
+            let observed = writer.response == "alert-only" && action == nil
+            let failure = writer.response == "termination-refused" ? "termination-refused" : "termination-failed"
+            let detail = sent ? "Nick sent a termination signal to the process that changed the files."
+                : observed ? "Nick recorded the behavior. Process containment was disabled."
+                : "Nick could not signal the original process. Review the recorded behavior."
+            signal = ThreatSignal(
+                id: stableID, source: .endpointSecurity, severity: sent || observed ? .info : .high,
+                timestamp: report.timestamp, title: report.threatName, description: detail,
+                context: ThreatSignalContext(metadata: [
+                    "reason": "ransomware_writer_containment", "rule": "ransomware_writer_containment",
+                    "ruleTier": sent || observed ? "observed" : "protected", "class": "behavior",
+                    "response": sent ? "kill-signal-sent" : (observed ? "alert-only" : failure),
+                    "responseDetail": action?.detail ?? detail, "behaviorEventID": writer.eventID.uuidString,
+                    "actorPID": String(writer.pid), "actorPath": report.threatPath
+                ])
+            )
+            score = sent || observed ? 0.15 : 0.9
+            recommendedAction = "Review the related ransomware alert and the affected files."
+            return
+        }
         let succeeded = report.quarantineSucceeded
         let quarantineFailureReason = report.actions.first {
             $0.type == .quarantineFile && !$0.success

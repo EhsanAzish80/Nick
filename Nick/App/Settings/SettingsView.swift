@@ -1183,7 +1183,7 @@ struct SettingsView: View {
             LabeledTile(
                 icon: "hand.raised.slash.fill", tint: .orange,
                 title: "Emergency stop blocking",
-                subtitle: "Immediately allow all Endpoint Security authorization requests while keeping detection and reporting active."
+                subtitle: "Allow Endpoint Security requests and pause automatic ransomware containment. Nick continues to detect and report activity."
             ) {
                 Toggle("", isOn: Binding(
                     get: { engine.blockingKillSwitch },
