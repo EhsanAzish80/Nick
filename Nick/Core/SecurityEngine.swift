@@ -118,7 +118,7 @@ private struct PendingIncidentAction {
     let id: UUID
     let action: IncidentActionKind
     let alertID: UUID
-    let mutation: (ThreatAlert) -> Void
+    let mutation: (ThreatAlert, SuppressionRule?) -> Void
 }
 
 extension ThreatAlert {
@@ -932,7 +932,7 @@ final class SecurityEngine {
             )
         }
         configureIncidentStore()
-        let result = incidentStore.ingest(candidates)
+        let result = await incidentStore.ingestValidatingPreferences(candidates)
         alerts = result.visibleAlerts
         rebuildUserFacingAlerts()
         return result.newlyActionable
@@ -965,7 +965,7 @@ final class SecurityEngine {
             topFeatures: [(signal.title, Double(signal.severity.rawValue) / 4.0)]
         )
         configureIncidentStore()
-        let result = incidentStore.ingest([alert])
+        let result = await incidentStore.ingestValidatingPreferences([alert])
         alerts = result.visibleAlerts
         rebuildUserFacingAlerts()
 #if DEBUG
@@ -1004,9 +1004,9 @@ final class SecurityEngine {
     /// the existing incident rather than creating another card.
     @MainActor
     @discardableResult
-    func addAlert(_ alert: ThreatAlert) -> [ThreatAlert] {
+    func addAlert(_ alert: ThreatAlert) async -> [ThreatAlert] {
         configureIncidentStore()
-        let result = incidentStore.ingest([alert])
+        let result = await incidentStore.ingestValidatingPreferences([alert])
         alerts = result.visibleAlerts
         rebuildUserFacingAlerts()
         return result.newlyActionable
@@ -1014,9 +1014,9 @@ final class SecurityEngine {
 
     /// Merges new alerts from the real-time pipeline by stable incident identity.
     /// Alerts whose `deduplicationKey` has been previously dismissed are silently dropped.
-    func mergeAlerts(_ newAlerts: [ThreatAlert]) {
+    func mergeAlerts(_ newAlerts: [ThreatAlert]) async {
         configureIncidentStore()
-        alerts = incidentStore.ingest(newAlerts).visibleAlerts
+        alerts = await incidentStore.ingestValidatingPreferences(newAlerts).visibleAlerts
         rebuildUserFacingAlerts()
     }
 
@@ -1093,7 +1093,7 @@ final class SecurityEngine {
     /// Removes a single alert by ID and persists its `deduplicationKey` so it
     /// is suppressed on future scans until that dismissal is reset.
     func dismissAlert(_ id: UUID) {
-        performAuthenticatedIncidentAction(.dismissed, alertID: id) { [weak self] alert in
+        performAuthenticatedIncidentAction(.dismissed, alertID: id) { [weak self] alert, _ in
             SignalTelemetry.shared.record(signals: alert.contributingSignals, verdict: .falsePositive)
             self?.incidentStore.performAuthenticatedUserAction(.dismissed, alertID: id)
         }
@@ -1103,7 +1103,7 @@ final class SecurityEngine {
     /// incident action path. Merely opening or closing the detail never calls
     /// this method.
     func markAlertReviewed(_ id: UUID) {
-        performAuthenticatedIncidentAction(.reviewed, alertID: id) { [weak self] _ in
+        performAuthenticatedIncidentAction(.reviewed, alertID: id) { [weak self] _, _ in
             self?.incidentStore.performAuthenticatedUserAction(.reviewed, alertID: id)
         }
     }
@@ -1111,7 +1111,7 @@ final class SecurityEngine {
     /// Hides the current alert without classifying it as a false positive or
     /// suppressing future detections of the same pattern.
     func hideAlert(_ id: UUID) {
-        performAuthenticatedIncidentAction(.hidden, alertID: id) { [weak self] _ in
+        performAuthenticatedIncidentAction(.hidden, alertID: id) { [weak self] _, _ in
             self?.incidentStore.performAuthenticatedUserAction(.hidden, alertID: id)
         }
     }
@@ -1120,7 +1120,7 @@ final class SecurityEngine {
     /// detections cannot be muted; reviewable shell-profile and SSH-key changes
     /// may be acknowledged so normal developer workflows do not alert repeatedly.
     func allowAlertOnce(_ id: UUID) {
-        performAuthenticatedIncidentAction(.allowedOnce, alertID: id) { [weak self] alert in
+        performAuthenticatedIncidentAction(.allowedOnce, alertID: id) { [weak self] alert, _ in
             SignalTelemetry.shared.record(signals: alert.contributingSignals, verdict: .falsePositive)
             self?.incidentStore.performAuthenticatedUserAction(.allowedOnce, alertID: id)
         }
@@ -1132,13 +1132,13 @@ final class SecurityEngine {
     func alwaysAllowBehavior(from alertID: UUID) {
         // Adding a settings preference requires the existing reducing-action
         // authorization even when the incident itself is only marked reviewed.
-        performAuthenticatedIncidentAction(.alwaysAllowed, alertID: alertID) { [weak self] alert in
+        performAuthenticatedIncidentAction(.alwaysAllowed, alertID: alertID) { [weak self] alert, preference in
             if alert.hasProtectedEvidence {
                 guard let self else { return }
                 guard let current = self.alerts.first(where: { $0.id == alertID }),
                       let approvedContext = SuppressionRule.protectedNotificationFingerprint(for: alert),
                       SuppressionRule.protectedNotificationFingerprint(for: current) == approvedContext,
-                      let preference = self.incidentStore.protectedNotificationPreference(for: current) else {
+                      let preference, preference.protectedNotificationContext == approvedContext else {
                     self.incidentActionRetryMessage = "Nick could not verify an eligible exact notification preference. Protection and alerts are unchanged."
                     return
                 }
@@ -1193,7 +1193,7 @@ final class SecurityEngine {
     /// `deduplicationKey` to `dismissedAlertKeys`.  The same threat pattern will
     /// reappear in the alert list if the binary is re-run.
     func resolveAlert(_ id: UUID) {
-        performAuthenticatedIncidentAction(.resolved, alertID: id) { [weak self] alert in
+        performAuthenticatedIncidentAction(.resolved, alertID: id) { [weak self] alert, _ in
             SignalTelemetry.shared.record(signals: alert.contributingSignals, verdict: .truePositive)
             self?.incidentStore.performAuthenticatedUserAction(.resolved, alertID: id)
         }
@@ -1224,7 +1224,7 @@ final class SecurityEngine {
     private func performAuthenticatedIncidentAction(
         _ action: IncidentActionKind,
         alertID: UUID,
-        mutation: @escaping (ThreatAlert) -> Void
+        mutation: @escaping (ThreatAlert, SuppressionRule?) -> Void
     ) {
         guard alerts.contains(where: { $0.id == alertID }) else { return }
         pendingIncidentAction = PendingIncidentAction(
@@ -1274,10 +1274,19 @@ final class SecurityEngine {
                 }
                 return
             }
+            var preference: SuppressionRule?
+            if request.action == .alwaysAllowed, alert.hasProtectedEvidence,
+               let current = self.alerts.first(where: { $0.id == request.alertID }),
+               let context = SuppressionRule.protectedNotificationFingerprint(for: alert),
+               SuppressionRule.protectedNotificationFingerprint(for: current) == context {
+                // Keep one-use authorization data out of shared state across this await.
+                preference = await self.incidentStore.protectedNotificationPreference(for: alert)
+                guard self.pendingIncidentAction?.id == request.id else { return }
+            }
             self.nextIncidentStoreAuthorization = approval.authorizationExternalForm
             self.nextSecuritySettingsAuthorization = approval.authorizationExternalForm
             self.incidentActionRetryMessage = nil
-            request.mutation(alert)
+            request.mutation(alert, preference)
             // A guarded mutation may decide it cannot safely change state.
             // Do not let that approval authorize a later, unrelated write.
             self.nextIncidentStoreAuthorization = nil

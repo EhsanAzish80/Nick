@@ -279,7 +279,7 @@ final class DeepScanner {
                 ),
                 contributingSignals: scanSignals
             )
-            for actionable in engine.addAlert(alert) {
+            for actionable in await engine.addAlert(alert) {
                 await NotificationManager.shared.send(for: actionable)
             }
         }
