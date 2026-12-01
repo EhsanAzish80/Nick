@@ -30,6 +30,10 @@ enum ExtensionDiskWriteBudget {
 /// app's incident model. All access is serialized and revisions prevent an
 /// older asynchronous app write from replacing newer evidence.
 final class PrivilegedIncidentFileStore: @unchecked Sendable {
+    enum PayloadKind {
+        case incidents, settings
+    }
+
     enum StoreError: Error {
         case invalidRecord
         case payloadTooLarge
@@ -38,6 +42,7 @@ final class PrivilegedIncidentFileStore: @unchecked Sendable {
 
     static let maximumPayloadBytes = 16 * 1_024 * 1_024
 
+    private let payloadKind: PayloadKind
     private let fileURL: URL
     private let directoryURL: URL
     private let queue = DispatchQueue(label: "com.ehsanazish.nick.incident-store")
@@ -48,9 +53,11 @@ final class PrivilegedIncidentFileStore: @unchecked Sendable {
         fileURL: URL = URL(
             fileURLWithPath: "/Library/Application Support/com.ehsanazish.nick/state/incidents.json"
         ),
+        payloadKind: PayloadKind = .incidents,
         fileManager: FileManager = .default,
         writeObserver: ((String, Int) -> Void)? = nil
     ) {
+        self.payloadKind = payloadKind
         self.fileURL = fileURL
         self.directoryURL = fileURL.deletingLastPathComponent()
         self.fileManager = fileManager
@@ -106,8 +113,11 @@ final class PrivilegedIncidentFileStore: @unchecked Sendable {
 
     private func validate(payload: Data) throws {
         guard payload.count <= Self.maximumPayloadBytes else { throw StoreError.payloadTooLarge }
-        guard (try? JSONSerialization.jsonObject(with: payload)) != nil else {
-            throw StoreError.invalidRecord
+        let object = try JSONSerialization.jsonObject(with: payload)
+        if payloadKind == .incidents {
+            guard let snapshot = object as? [String: Any], IncidentIdentityIndex(snapshot) != nil else {
+                throw StoreError.invalidRecord
+            }
         }
     }
 

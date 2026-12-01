@@ -85,6 +85,7 @@ final class ESXPCServer: NSObject {
     })
     private let settingsStore = PrivilegedIncidentFileStore(
         fileURL: URL(fileURLWithPath: "/Library/Application Support/com.ehsanazish.nick/state/settings.json"),
+        payloadKind: .settings,
         writeObserver: { writer, bytes in
             EndpointSecurityClient.healthMetrics.recordDiskWrite(writer: writer, bytes: bytes)
         }

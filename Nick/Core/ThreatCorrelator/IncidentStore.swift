@@ -248,6 +248,12 @@ struct IncidentStoreSnapshot: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         incidents = try container.decode([SecurityIncident].self, forKey: .incidents)
+        guard Set(incidents.map(\.id)).count == incidents.count,
+              Set(incidents.map(\.alert.id)).count == incidents.count else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .incidents, in: container, debugDescription: "Duplicate incident or alert identity"
+            )
+        }
         dismissalTombstones = try container.decode([IncidentDismissalTombstone].self, forKey: .dismissalTombstones)
         expectedCooldowns = try container.decode([String: TimeInterval].self, forKey: .expectedCooldowns)
         evictedIncidentCount = max(0, try container.decodeIfPresent(Int.self, forKey: .evictedIncidentCount) ?? 0)
