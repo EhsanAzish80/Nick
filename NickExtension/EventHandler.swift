@@ -94,6 +94,8 @@ final class ESEventHandler {
     private var recentKeychainCommands: [String: CredentialAccessPolicy.RecentHiddenPrompt] = [:]
     private let keychainTransferFallback = KeychainTransferFallbackTracker()
     private let credentialObservationGate = CredentialObservationGate()
+    private let updaterRenameDiagnostics = UpdaterRenameDiagnostics()
+    var updaterRenameDiagnosticSnapshot: [String: UInt64] { updaterRenameDiagnostics.snapshot() }
     var credentialObservationDiagnostics: [String: Any] {
         ["admission": credentialObservationGate.snapshot(), "keychainCorrelation": keychainTransferFallback.diagnosticSnapshot(),
          "attribution": SecCodeResponsibleProcessIdentityResolver.shared.diagnosticSnapshot()]
@@ -1151,11 +1153,13 @@ final class ESEventHandler {
                 if renameActorIsPlatform, renameSigningID == "com.apple.ditto",
                    let appRange = notifyDestPath.range(of: "/WhatsApp.app/Contents/") {
                     let stagedApp = String(notifyDestPath[..<appRange.lowerBound]) + "/WhatsApp.app"
-                    if ScopedUpdaterRenamePolicy.matchesWhatsAppStagedResourceRename(
+                    let decision = ScopedUpdaterRenamePolicy.whatsAppStagedResourceDecision(
                         actorIsAppleDitto: true,
                         validatedBundleTeam: DeveloperIDTrustValidator.shared.validatedDistributionTeam(path: stagedApp),
                         source: notifySrcPath, destination: notifyDestPath
-                    ) { return }
+                    )
+                    self.updaterRenameDiagnostics.record(decision)
+                    if decision == .matched { return }
                 }
                 if renameActorIsPlatform, renameSigningID == "com.apple.ditto",
                    let updater = SecCodeResponsibleProcessIdentityResolver.shared.identity(pid: parentPid, pathHint: nil),
