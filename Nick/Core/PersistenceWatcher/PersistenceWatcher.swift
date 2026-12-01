@@ -272,25 +272,8 @@ final class PersistenceWatcher: MonitorProtocol {
     /// - Parameter script: A hardcoded AppleScript literal — never pass user input here.
     /// - Returns: Trimmed stdout, or throws if the process cannot be launched.
     private func runAppleScript(_ script: String) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            process.arguments = ["-e", script]
-            let outputPipe = Pipe()
-            let errorPipe  = Pipe()
-            process.standardOutput = outputPipe
-            process.standardError  = errorPipe
-            process.terminationHandler = { _ in
-                let data   = outputPipe.fileHandleForReading.readDataToEndOfFile()
-                let output = String(data: data, encoding: .utf8) ?? ""
-                continuation.resume(returning: output.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(throwing: error)
-            }
-        }
+        try await ScanCommand.run("/usr/bin/osascript", arguments: ["-e", script])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func scanCrontabs() async -> [PersistenceItem] {

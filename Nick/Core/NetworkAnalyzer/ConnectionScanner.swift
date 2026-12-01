@@ -85,26 +85,7 @@ struct ConnectionScanner {
     // MARK: - Private Helpers
 
     private func runLsof(path: String) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = ["-i", "-n", "-P", "-F", "pcn"]  // machine-readable output
-
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = Pipe()
-
-            process.terminationHandler = { _ in
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                continuation.resume(returning: String(data: data, encoding: .utf8) ?? "")
-            }
-
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(throwing: error)
-            }
-        }
+        try await ScanCommand.run(path, arguments: ["-i", "-n", "-P", "-F", "pcn"])
     }
 
     /// Parses the `-F pcn` (field-format) output from `lsof`.

@@ -125,7 +125,7 @@ final class NetworkInspector {
     private func discoverHosts() async -> [(String, String?)] {
         // Parse `arp -a` output — works on macOS without sandbox restrictions
         // since Nick runs with `ENABLE_APP_SANDBOX = NO`.
-        let output = await runCommand("/usr/sbin/arp", args: ["-a"])
+        let output = (try? await ScanCommand.run("/usr/sbin/arp", arguments: ["-a"])) ?? ""
         var hosts: [(String, String?)] = []
 
         // ARP output format: "hostname (IP) at MAC on interface"
@@ -249,29 +249,6 @@ final class NetworkInspector {
             }
             connection.start(queue: .global(qos: .utility))
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) { finish(false) }
-        }
-    }
-
-    // MARK: - Private: Shell Helpers
-
-    private func runCommand(_ path: String, args: [String]) async -> String {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: path)
-                process.arguments = args
-                let pipe = Pipe()
-                process.standardOutput = pipe
-                process.standardError = Pipe()
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    continuation.resume(returning: String(data: data, encoding: .utf8) ?? "")
-                } catch {
-                    continuation.resume(returning: "")
-                }
-            }
         }
     }
 }

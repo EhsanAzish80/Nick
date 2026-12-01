@@ -78,6 +78,19 @@ final class SystemAuditorTests: XCTestCase {
         XCTAssertNil(SystemAuditor.parseFirewallStealthState(from: "unexpected tool output"))
     }
 
+    func testRemoteLoginRequiresAnExplicitSystemResult() {
+        XCTAssertNil(SystemAuditor.remoteLoginOverride(nil))
+        XCTAssertNil(SystemAuditor.remoteLoginOverride("disabled services = {\n}"))
+        XCTAssertEqual(SystemAuditor.remoteLoginOverride("\"com.openssh.sshd\" => disabled"), false)
+        XCTAssertEqual(SystemAuditor.remoteLoginOverride("\"com.openssh.sshd\" => enabled"), true)
+        XCTAssertNil(SystemAuditor.remoteLoginSetting("You need administrator access to run this tool"))
+        XCTAssertNil(SystemAuditor.remoteLoginSetting(nil))
+        XCTAssertEqual(SystemAuditor.remoteLoginSetting("Remote Login: On"), true)
+        XCTAssertEqual(SystemAuditor.remoteLoginSetting("Remote Login: Off"), false)
+        XCTAssertFalse(FirewallAllowlistResult.unavailable.isAvailable)
+        XCTAssertTrue(FirewallAllowlistResult(entries: []).isAvailable)
+    }
+
     // MARK: - SystemCheckResult
 
     func test_systemCheckResult_impliedSeverity_failOnCriticalCheckIsCritical() {
