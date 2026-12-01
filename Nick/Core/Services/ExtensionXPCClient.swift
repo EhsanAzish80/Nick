@@ -403,13 +403,14 @@ public final class ExtensionXPCClient: NSObject {
         onError: (@Sendable (Error) -> Void)? = nil
     ) -> NickExtensionXPCProtocol? {
         guard let connection else { return nil }
-        let handler: @Sendable (Error) -> Void = { [weak self, weak connection] error in
+        let retireIfCurrent: @MainActor @Sendable () -> Void = { [weak self, weak connection] in
+            guard let self, let connection, self.connection === connection else { return }
+            self.failIncidentWriteWaitersOnConnectionLoss()
+            self.scheduleReconnect()
+        }
+        let handler: @Sendable (Error) -> Void = { error in
             onError?(error)
-            Task { @MainActor [weak self, weak connection] in
-                guard let self, let connection, self.connection === connection else { return }
-                self.failIncidentWriteWaitersOnConnectionLoss()
-                self.scheduleReconnect()
-            }
+            Task { @MainActor in retireIfCurrent() }
         }
         return connection.remoteObjectProxyWithErrorHandler(handler) as? NickExtensionXPCProtocol
     }
