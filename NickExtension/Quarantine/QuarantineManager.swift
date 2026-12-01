@@ -4,6 +4,9 @@
 
 import CryptoKit
 import Foundation
+#if NICK_UNIT_TESTS
+@testable import Nick
+#endif
 import os
 
 struct QuarantineVolumeInfo: Equatable {

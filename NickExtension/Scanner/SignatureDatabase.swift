@@ -3,6 +3,9 @@
 // Licensed under AGPL-3.0. See LICENSE for details.
 
 import Foundation
+#if NICK_UNIT_TESTS
+@testable import Nick
+#endif
 import SQLite3
 import os
 
