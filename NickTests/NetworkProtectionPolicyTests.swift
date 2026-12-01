@@ -1164,6 +1164,17 @@ final class UnifiedSourceFindingTests: XCTestCase {
 final class ScamGuardianTests: XCTestCase {
     private let guardian = ScamGuardian()
 
+    func testBuiltInValidationCarriesTestEvidenceOnlyForItsKnownDestination() {
+        let host = ScamGuardian.validationDomain
+        for destination in [host, "check." + host] {
+            XCTAssertNotNil(ScamGuardian.builtInTestIdentifier(normalizedHost: destination, reason: .knownThreat, signedMatch: nil))
+        }
+        XCTAssertNil(ScamGuardian.builtInTestIdentifier(normalizedHost: "different.invalid", reason: .knownThreat, signedMatch: nil))
+        XCTAssertNil(ScamGuardian.builtInTestIdentifier(normalizedHost: host, reason: .connectionRate, signedMatch: nil))
+        let signed = NetworkIndicatorSnapshot.Match(identifier: nil, provenance: .init(version: 1, issuedAt: .now, expiresAt: .distantFuture))
+        XCTAssertNil(ScamGuardian.builtInTestIdentifier(normalizedHost: host, reason: .knownThreat, signedMatch: signed))
+    }
+
     func test_exactAndSubdomainPhishingMatches() {
         XCTAssertTrue(guardian.isSuspicious(host: "nick-scam-test.invalid"))
         XCTAssertTrue(guardian.isSuspicious(host: "apple-id-login.com"))

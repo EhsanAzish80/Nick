@@ -197,21 +197,24 @@ final class FilterDataProvider: NEFilterDataProvider {
         )
         guard shouldRecord else { return }
 
+        let builtInTest = ScamGuardian.builtInTestIdentifier(normalizedHost: normalizedHost,
+                                                             reason: reason, signedMatch: signedMatch)
+        let isTest = signedMatch?.isTestIndicator == true || builtInTest != nil
         let event = NetworkBlockEvent(
             timestamp: now,
             host: normalizedHost,
             appIdentifier: appID == "unknown" ? nil : appID,
             decision: .observed,
             reason: reason.rawValue,
-            reasonTitle: signedMatch?.isTestIndicator == true
+            reasonTitle: isTest
                 ? "Nick test indicator"
                 : reason.userTitle,
             port: port >= 0 ? port : nil,
             sourceVersion: signedMatch?.provenance.version,
             sourceIssuedAt: signedMatch?.provenance.issuedAt,
             sourceExpiresAt: signedMatch?.provenance.expiresAt,
-            isTestIndicator: signedMatch?.isTestIndicator == true,
-            indicatorIdentifier: signedMatch?.identifier,
+            isTestIndicator: isTest,
+            indicatorIdentifier: signedMatch?.identifier ?? builtInTest,
             sourcePID: sourceIdentity?.pid,
             sourcePIDVersion: sourceIdentity?.pidVersion
         )
