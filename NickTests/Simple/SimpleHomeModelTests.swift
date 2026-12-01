@@ -61,6 +61,31 @@ final class SimpleHomeModelTests: XCTestCase {
         XCTAssertFalse(hero.body.contains("before it could do anything"))
     }
 
+    func testRecentQuarantineButtonsTargetTheDisplayedRecordAcrossProtectionStates() throws {
+        let record = quarantine("example.app", hoursAgo: 1)
+        let incident = try XCTUnwrap(HomeIncident.latest(presentedAlerts: [], quarantine: [record], seen: [], now: now))
+        for state: ProtectionStatus.State in [.protected, .sensorProblem, .threatBlocked] {
+            let hero = HomeHero.make(presentation: presentation(state), incident: incident,
+                issues: [AttentionIssue(kind: .realTimeProtection, count: 1)], websitesProtected: true,
+                lastCheck: nil, hadRecentWarnings: false, now: now)
+            XCTAssertEqual(hero.primaryAction, .review(incident))
+            XCTAssertEqual(hero.secondaryAction, .confirmDelete(incident))
+        }
+    }
+
+    func testStartupAndBlockedHistoryButtonsHaveDestinationsAndExplanations() {
+        for state: ProtectionStatus.State in [.checking, .sensorProblem, .threatBlocked] {
+            let hero = HomeHero.make(presentation: presentation(state), incident: nil, issues: [],
+                websitesProtected: false, lastCheck: nil, hadRecentWarnings: false, now: now)
+            XCTAssertEqual(hero.primaryAction, state == .threatBlocked ? .viewActivity : .viewProtection)
+            guard case .explain(let detail) = hero.secondaryAction else {
+                XCTFail("Expected an explanation for \(state)")
+                continue
+            }
+            XCTAssertFalse(detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
     func test_incidentsExpireAfterADayAndOnceSeen() {
         let old = quarantine("old.app", hoursAgo: 30)
         XCTAssertNil(HomeIncident.latest(presentedAlerts: [], quarantine: [old], seen: [], now: now))

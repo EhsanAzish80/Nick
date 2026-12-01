@@ -29,6 +29,7 @@ struct SimpleHomeView: View {
     @State private var presentedAlert: ThreatAlert?
     @State private var presentedQuarantine: QuarantineRecord?
     @State private var showsWhy = false
+    @State private var explanation = ""
     @State private var confirmsDelete = false
     @State private var deletionCandidate: HomeIncident?
     @State private var deleteFailed = false
@@ -131,12 +132,12 @@ struct SimpleHomeView: View {
                     breathes: heroBreathes(hero),
                     completionBounce: completionBounce,
                     isBackgroundChecking: engine.isScanning && !userStartedCheck,
-                    primaryDisabled: hero.state == .protected && engine.isScanning,
-                    primary: { performPrimary(hero: hero, status: status.state, issues: issues, incident: incident) },
-                    secondary: { performSecondary(hero: hero, incident: incident) }
+                    primaryDisabled: hero.primaryAction == .quickCheck && engine.isScanning,
+                    primary: { perform(hero.primaryAction) },
+                    secondary: { perform(hero.secondaryAction) }
                 )
                 .popover(isPresented: $showsWhy, arrowEdge: .bottom) {
-                    whyPopover(for: issues)
+                    whyPopover
                 }
                 .homeFadeUp(visible: entranceVisible, index: 0, reduceMotion: reduceMotion)
 
@@ -293,11 +294,11 @@ struct SimpleHomeView: View {
         .homeFadeUp(visible: entranceVisible, index: cards.count + 2, reduceMotion: reduceMotion)
     }
 
-    private func whyPopover(for issues: [AttentionIssue]) -> some View {
+    private var whyPopover: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Why this matters")
                 .font(.headline)
-            Text(issues.first?.whyItMatters ?? "")
+            Text(explanation)
                 .font(.system(size: 13))
                 .foregroundStyle(Color.nickSecondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -308,52 +309,42 @@ struct SimpleHomeView: View {
 
     // MARK: Actions
 
-    private func performPrimary(hero: HomeHero, status: ProtectionStatus.State, issues: [AttentionIssue], incident: HomeIncident?) {
-        switch hero.state {
-        case .protected:
-            // Run the Quick Check in place so the hero ring can show progress.
+    private func perform(_ action: HomeHero.Action) {
+        switch action {
+        case .quickCheck:
             guard !engine.isScanning else { return }
             userStartedCheck = true
             engine.runFullScan()
-        case .attention:
-            if status == .checking || (status == .sensorProblem && issues.isEmpty) {
-                selection = .protection
-                return
-            }
-            guard let fix = issues.first?.simpleFix else { return }
-            switch fix {
-            case .openURL(let string):
-                if let url = URL(string: string) { openURL(url) }
-            case .showActivity:
-                selection = .activity
-            case .showProtection:
-                selection = .protection
-            }
-        case .blocked:
-            guard let incident else { return }
-            markSeen(incident)
+        case .scanFile:
+            chooseFileToScan()
+        case .viewProtection, .fix(.showProtection):
+            selection = .protection
+        case .viewActivity, .fix(.showActivity):
+            selection = .activity
+        case .fix(.openURL(let string)):
+            if let url = URL(string: string) { openURL(url) }
+        case .review(let incident):
             switch incident.source {
             case .alert(let id):
-                presentedAlert = engine.alerts.first { $0.id == id }
+                guard let alert = engine.alerts.first(where: { $0.id == id }) else {
+                    selection = .activity
+                    return
+                }
+                presentedAlert = alert
             case .quarantine(let id):
-                presentedQuarantine = xpcClient.quarantineRecords.first { $0.id == id }
+                guard let record = xpcClient.quarantineRecords.first(where: { $0.id == id }) else {
+                    selection = .activity
+                    return
+                }
+                presentedQuarantine = record
             }
-        }
-    }
-
-    private func performSecondary(hero: HomeHero, incident: HomeIncident?) {
-        switch hero.state {
-        case .protected:
-            chooseFileToScan()
-        case .attention:
+            markSeen(incident)
+        case .confirmDelete(let incident):
+            deletionCandidate = incident
+            confirmsDelete = true
+        case .explain(let detail):
+            explanation = detail
             showsWhy = true
-        case .blocked:
-            if incident?.wasQuarantined == true {
-                deletionCandidate = incident
-                confirmsDelete = true
-            } else {
-                selection = .activity
-            }
         }
     }
 

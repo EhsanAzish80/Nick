@@ -252,8 +252,29 @@ struct HomeHero: Equatable {
     let eyebrow: String
     let title: String
     let body: String
-    let primaryTitle: String
-    let secondaryTitle: String
+    enum Action: Equatable {
+        case quickCheck, scanFile, viewActivity, viewProtection
+        case review(HomeIncident), confirmDelete(HomeIncident)
+        case fix(AttentionIssue.Fix), explain(String)
+
+        var title: String {
+            switch self {
+            case .quickCheck: "Run Quick Check"
+            case .scanFile: "Scan a File…"
+            case .viewActivity: "View Activity"
+            case .viewProtection: "View Protection"
+            case .review: "See What Happened"
+            case .confirmDelete: "Delete It"
+            case .fix: "Fix It"
+            case .explain: "Why This Matters"
+            }
+        }
+    }
+
+    let primaryAction: Action
+    let secondaryAction: Action
+    var primaryTitle: String { primaryAction.title }
+    var secondaryTitle: String { secondaryAction.title }
     let meta: String
 
     static func make(
@@ -274,7 +295,8 @@ struct HomeHero: Equatable {
         if presentation.state == .checking {
             return HomeHero(state: state, eyebrow: "PROTECTION", title: presentation.displayText,
                             body: "Nick is waiting for its security extension to report in.",
-                            primaryTitle: "View Protection", secondaryTitle: "Why This Matters",
+                            primaryAction: .viewProtection,
+                            secondaryAction: .explain("Nick checks that real-time protection is running before it shows your Mac as protected."),
                             meta: lastCheckText(lastCheck, now: now))
         }
         if let incident {
@@ -283,8 +305,8 @@ struct HomeHero: Equatable {
                 eyebrow: presentation.headlineText.uppercased(),
                 title: presentation.displayText,
                 body: incident.body,
-                primaryTitle: "See What Happened",
-                secondaryTitle: incident.wasQuarantined ? "Delete It" : "View Activity",
+                primaryAction: .review(incident),
+                secondaryAction: incident.wasQuarantined ? .confirmDelete(incident) : .viewActivity,
                 meta: HomeFormatting.dayAndTime(incident.date, now: now)
             )
         }
@@ -296,8 +318,8 @@ struct HomeHero: Equatable {
                 eyebrow: presentation.headlineText.uppercased(),
                 title: presentation.displayText,
                 body: first.simpleBody + more,
-                primaryTitle: "Fix It",
-                secondaryTitle: "Why This Matters",
+                primaryAction: .fix(first.simpleFix),
+                secondaryAction: .explain(first.whyItMatters),
                 meta: lastCheckText(lastCheck, now: now)
             )
         }
@@ -310,8 +332,10 @@ struct HomeHero: Equatable {
                 eyebrow: presentation.headlineText.uppercased(),
                 title: presentation.displayText,
                 body: body,
-                primaryTitle: presentation.state == .sensorProblem ? "View Protection" : "View Activity",
-                secondaryTitle: "Why This Matters",
+                primaryAction: presentation.state == .sensorProblem ? .viewProtection : .viewActivity,
+                secondaryAction: .explain(presentation.state == .sensorProblem
+                    ? AttentionIssue(kind: .realTimeProtection, count: 1).whyItMatters
+                    : "Activity shows what Nick recorded and which items still need your review."),
                 meta: lastCheckText(lastCheck, now: now)
             )
         }
@@ -326,8 +350,8 @@ struct HomeHero: Equatable {
             eyebrow: presentation.headlineText.uppercased(),
             title: presentation.displayText,
             body: "Nick is checking \(covered) in the background. \(quiet)",
-            primaryTitle: "Run Quick Check",
-            secondaryTitle: "Scan a File…",
+            primaryAction: .quickCheck,
+            secondaryAction: .scanFile,
             meta: lastCheckText(lastCheck, now: now)
         )
     }
