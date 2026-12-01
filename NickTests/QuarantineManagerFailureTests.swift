@@ -10,7 +10,7 @@ import XCTest
 final class QuarantineManagerFailureTests: XCTestCase {
     func test_restoreCollisionKeepsConcurrentFileAndLockedVaultEntryThenRetries() throws {
         let original = Data("harmless restore fixture".utf8)
-        let fixture = try Fixture(contents: original)
+        let fixture = try Fixture(contents: original, filename: "restore-fixture.txt")
         defer { fixture.cleanup() }
         let replacement = Data("created by another writer".utf8)
         var collide = true
@@ -24,11 +24,11 @@ final class QuarantineManagerFailureTests: XCTestCase {
             filePath: fixture.file.path, hash: fixture.hash, threatName: "unit fixture",
             severity: "low", processPath: "", pid: 0
         ).get()
-        // The unprivileged test host needs read access to open the same inode
-        // the root extension can open while locked at 000.
-        XCTAssertEqual(chmod(record.quarantinedPath, 0o400), 0)
+        // The extension runs as root. Its unprivileged Xcode test host needs
+        // both read access to open the inode and write permission for fsetxattr.
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
         XCTAssertFalse(manager.restore(id: record.id))
-        XCTAssertFalse(collide, "The destination must appear after the preflight check")
+        guard !collide else { return XCTFail("Restore stopped before the destination collision") }
         XCTAssertEqual(try Data(contentsOf: fixture.file), replacement)
         XCTAssertEqual(manager.listQuarantined().map(\.id), [record.id])
         var vaultStat = stat()
@@ -36,7 +36,7 @@ final class QuarantineManagerFailureTests: XCTestCase {
         XCTAssertEqual(vaultStat.st_mode & 0o7777, 0)
 
         try FileManager.default.removeItem(at: fixture.file)
-        XCTAssertEqual(chmod(record.quarantinedPath, 0o400), 0)
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
         XCTAssertTrue(manager.restore(id: record.id))
         XCTAssertEqual(try Data(contentsOf: fixture.file), original)
         XCTAssertGreaterThan(getxattr(fixture.file.path, "com.apple.quarantine", nil, 0, 0, 0), 0)
@@ -202,11 +202,11 @@ private final class Fixture {
     let file: URL
     let hash: String
 
-    init(contents: Data? = nil) throws {
+    init(contents: Data? = nil, filename: String = "eicar.com") throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("NickQuarantineManagerTests-\(UUID().uuidString)")
         support = root.appendingPathComponent("support")
-        file = root.appendingPathComponent("eicar.com")
+        file = root.appendingPathComponent(filename)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         let data = contents ?? Data("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*".utf8)
         try data.write(to: file)
