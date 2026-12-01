@@ -2,6 +2,61 @@ import XCTest
 @testable import Nick
 
 final class ExtensionXPCClientIncidentTests: XCTestCase {
+    @MainActor
+    func testNewFindingCommitsPendingObservationCountsInTheSameRootSnapshot() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let root = PrivilegedIncidentFileStore(fileURL: directory.appendingPathComponent("state/incidents.json"))
+        let empty = try JSONEncoder().encode(IncidentStoreSnapshot(
+            incidents: [], dismissalTombstones: [], expectedCooldowns: [:]))
+        let initial = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: root.migrate(payload: empty).record)
+        let client = ExtensionXPCClient()
+        client.configureIncidentStoreTransportForTesting(revision: initial.revision)
+        let store = IncidentStore(persistOnInit: false)
+        try store.installPrivilegedSnapshot(empty) { payload, generation in
+            client.persistIncidentStore(payload, generation: generation)
+        }
+        client.incidentStoreWriteOverride = { payload, revision, _, reply in
+            let result = root.replace(payload: payload, expectedRevision: revision)
+            reply(result.accepted, result.record)
+        }
+        client.incidentPersistenceConfirmationHandler = { store.confirmDurablePersistence(generation: $0) }
+        func observation(path: String) throws -> ThreatAlert {
+            let event = ESEvent(eventType: .authExec, processPath: path, pid: 42, parentPid: 1,
+                decision: .allow, threat: .init(threatName: "Synthetic observation", threatFamily: "test",
+                    metadata: ["reason": "process_discovery", "ruleTier": "observed", "deliveryLevel": "silent"]))
+            let finding = try XCTUnwrap(ExtensionFinding(event: event))
+            return ThreatAlert(score: finding.score,
+                content: .init(title: finding.signal.title, description: finding.signal.description,
+                    severity: finding.signal.severity, recommendedAction: finding.recommendedAction),
+                contributingSignals: [finding.signal], timestamp: finding.signal.timestamp)
+        }
+        func snapshot() throws -> IncidentStoreSnapshot {
+            let record = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: root.load())
+            return try JSONDecoder().decode(IncidentStoreSnapshot.self, from: record.payload)
+        }
+        let first = store.ingest([try observation(path: "/synthetic/first")])
+        let firstGeneration = try XCTUnwrap(first.outcomes.first?.generation)
+        let firstCommit = await client.awaitIncidentStorePersistence(generation: firstGeneration)
+        XCTAssertEqual(firstCommit?.1, true)
+        for _ in 0..<2 { _ = store.ingest([try observation(path: "/synthetic/first")]) }
+        XCTAssertEqual(store.incidents.first?.alert.occurrenceCount, 3)
+        XCTAssertEqual(try snapshot().incidents.first?.alert.occurrenceCount, 1,
+            "Live/root disagreement before the routine flush is expected, not evidence of lost events")
+        XCTAssertTrue(store.hasUnconfirmedChanges)
+        let newFinding = store.ingest([try observation(path: "/synthetic/second")])
+        guard case .persisted(let generation) = try XCTUnwrap(newFinding.outcomes.first) else {
+            return XCTFail("A genuinely new finding must request immediate persistence")
+        }
+        let committed = await client.awaitIncidentStorePersistence(generation: generation)
+        XCTAssertEqual(committed?.1, true)
+        let durable = try snapshot()
+        XCTAssertEqual(durable.incidents.count, 2)
+        XCTAssertEqual(durable.incidents.map(\.alert.occurrenceCount).sorted(), [1, 3])
+        XCTAssertFalse(store.hasUnconfirmedChanges)
+    }
+
     func testEnforcementRemainsUrgentForAnExistingIncident() {
         for metadata in [["endpointDecision": "deny"], ["response": "blocked"],
                          ["tamperDisposition": "blocked"], ["remediationStatus": "quarantined"]] {

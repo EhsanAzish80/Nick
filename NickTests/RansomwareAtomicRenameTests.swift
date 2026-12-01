@@ -3,6 +3,60 @@ import Darwin
 @testable import Nick
 
 final class RansomwareAtomicRenameTests: XCTestCase {
+    func testGradleClassRollbackDoesNotIntroduceAClassExtension() {
+        let build = "/Users/test/project/android/app/build/"
+        let cases = [
+            ("compileDebugJavaWithJavac", "intermediates/javac/debug/compileDebugJavaWithJavac/classes/example/MainActivity$1.class"),
+            ("compileJava", "classes/java/main/example/MainActivity$1.class"),
+            ("compileTestJava", "classes/java/test/example/MainActivity$1.class")
+        ]
+        for (task, output) in cases {
+            let source = build + "tmp/\(task)/compileTransaction/stash-dir/MainActivity$1.class.uniqueId7"
+            XCTAssertNil(RansomwareRenamePolicy.introducedExtension(source: source, destination: build + output), task)
+        }
+        let tracker = BehaviorTracker()
+        let detector = RansomwareDetector(behaviorTracker: tracker)
+        for index in 0..<16 {
+            let name = "Model\(index).class"
+            let source = build + "tmp/compileJava/compileTransaction/stash-dir/\(name).uniqueId\(index)"
+            let destination = build + "classes/java/main/example/" + name
+            tracker.recordRename(pid: 42, processGroupID: 42, processPath: "/unvalidated/java",
+                source: source, destination: destination)
+            XCTAssertNil(detector.evaluateRename(pid: 42, processPath: "/unvalidated/java",
+                source: source, destination: destination, actorIsPlatformBinary: false))
+        }
+        XCTAssertNil(tracker.extensionChangeBurst(pid: 42))
+    }
+
+    func testGradleRollbackShapeDoesNotExemptUnrelatedRenamesOrEncryptedReplacements() {
+        let build = "/Users/test/project/build/"
+        let source = build + "tmp/compileDebugJavaWithJavac/compileTransaction/stash-dir/Model.class.uniqueId7"
+        let destination = build + "intermediates/javac/debug/compileDebugJavaWithJavac/classes/example/Model.class"
+        for (src, dst) in [
+            (source, destination.replacingOccurrences(of: "/project/", with: "/other/")),
+            (source, destination.replacingOccurrences(of: "example/Model", with: "example/Other")),
+            (source, destination.replacingOccurrences(of: "javac/debug/", with: "javac/release/")),
+            (source.replacingOccurrences(of: "uniqueId7", with: "uniqueId"), destination),
+            (source.replacingOccurrences(of: "uniqueId7", with: "uniqueIdX"), destination),
+            (source.replacingOccurrences(of: "stash-dir", with: "ordinary"), destination),
+            (source, "/Users/test/Documents/Model.class"),
+            ("/Users/test/Documents/input.bin", destination),
+            (source, destination + ".locked")
+        ] {
+            XCTAssertNotNil(RansomwareRenamePolicy.introducedExtension(source: src, destination: dst), "\(src) -> \(dst)")
+        }
+        let tracker = BehaviorTracker()
+        for index in 0..<8 {
+            tracker.recordRename(pid: 42, processGroupID: 42, processPath: "/unvalidated/java",
+                source: source.replacingOccurrences(of: "Model.class", with: "Model\(index).class"),
+                destination: destination.replacingOccurrences(of: "Model.class", with: "Model\(index).class"),
+                replacementEvidence: .init(sourceIsHighEntropyWithoutKnownMagic: true, destinationExisted: true,
+                    destinationWasHighEntropyWithoutKnownMagic: false))
+        }
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 42)?.newExtension, "encrypted replacement")
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 42)?.fileCount, 8)
+    }
+
     func testBusyRoutineRenameWindowStillDetectsSubsequentRansomware() {
         let tracker = BehaviorTracker()
         for index in 0..<5_000 {
@@ -640,6 +694,28 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         XCTAssertFalse(routine(source.replacingOccurrences(of: "253802939", with: "not-a-slot"), destination))
         XCTAssertFalse(routine(source.replacingOccurrences(of: "EC428E58-1A69-4DFA-A6EA-AF1072C33F5A", with: "invalid"), destination))
         XCTAssertFalse(routine("/Users/test/Documents/file", destination))
+    }
+
+    func testWhatsAppStagingDiagnosticsPreserveExistingExceptionDecisions() {
+        let root = "/Users/test/Library/Caches/net.whatsapp.WhatsApp/org.sparkle-project.Sparkle/Installation/slot/WhatsApp.app/Contents/Resources/Model.momd/"
+        let diagnostics = UpdaterRenameDiagnostics()
+        for team in [nil, "OTHERTEAM", "57T9237FN3"] as [String?] {
+            for apple in [false, true] {
+                for destination in [root + "Model.mom", root + "Model.mom.locked", "/Users/test/Documents/Model.mom"] {
+                    let decision = ScopedUpdaterRenamePolicy.whatsAppStagedResourceDecision(
+                        actorIsAppleDitto: apple, validatedBundleTeam: team,
+                        source: root + ".BC.T_input", destination: destination)
+                    XCTAssertEqual(decision == .matched,
+                        ScopedUpdaterRenamePolicy.matchesWhatsAppStagedResourceRename(
+                            actorIsAppleDitto: apple, validatedBundleTeam: team,
+                            source: root + ".BC.T_input", destination: destination))
+                    diagnostics.record(decision)
+                }
+            }
+        }
+        XCTAssertEqual(diagnostics.snapshot(), ["matched": 1, "wrongTeam": 1,
+            "validationUnavailable": 1, "shapeMismatch": 15])
+        XCTAssertEqual(UpdaterRenameDiagnostics().snapshot().values.reduce(0, +), 0)
     }
 
     func testReportedWhatsAppFrameworkModelStagingRequiresValidatedTeam() {

@@ -7,6 +7,111 @@ import XCTest
 @testable import Nick
 
 final class MainWindowLocatorTests: XCTestCase {
+    @MainActor
+    func testDisabledActivationRecorderDoesNotSampleOrEmit() {
+        let recorder = WindowActivationDiagnostics(enabled: false,
+            state: { _ in XCTFail("Disabled recorder must not sample AppKit"); return .init() },
+            sink: { _ in XCTFail("Disabled recorder must not emit") })
+        recorder.startObserving()
+        recorder.begin(.openRequested)
+        recorder.record(.windowOcclusion)
+        recorder.stopObserving()
+        XCTAssertEqual(recorder.recordedCount, 0)
+    }
+
+    @MainActor
+    func testActivationCaptureExpiresRearmsAndEndsWithCapacityMarker() {
+        var now: TimeInterval = 10
+        var entries: [WindowActivationDiagnostics.Entry] = []
+        let recorder = WindowActivationDiagnostics(enabled: true, capacity: 3,
+            clock: { now }, state: { _ in .init() }, sink: { entries.append($0) })
+        recorder.record(.windowOcclusion)
+        XCTAssertTrue(entries.isEmpty)
+        recorder.begin(.openRequested)
+        now = 15.1
+        recorder.record(.appHidden)
+        XCTAssertEqual(entries.count, 1, "Expired capture must not log background transitions")
+        recorder.begin(.explicitCloseBefore)
+        recorder.record(.explicitCloseAfter)
+        for _ in 0..<100 { recorder.begin(.openRequested) }
+        XCTAssertEqual(entries.map(\.sequence), [1, 2, 3])
+        XCTAssertEqual(entries.map(\.event), [.openRequested, .explicitCloseBefore, .capacityReached])
+        XCTAssertEqual(entries.map(\.uptime), [10, 15.1, 15.1])
+    }
+
+    @MainActor
+    func testActivationRecorderHasAnAbsoluteLifetimeBound() {
+        var emitted = 0
+        var last: WindowActivationDiagnostics.Event?
+        let recorder = WindowActivationDiagnostics(enabled: true, capacity: 100_000,
+            state: { _ in .init() }, sink: { emitted += 1; last = $0.event })
+        for _ in 0..<2_000 { recorder.begin(.openRequested) }
+        XCTAssertEqual(emitted, 256)
+        XCTAssertEqual(last, .capacityReached)
+    }
+
+    @MainActor
+    func testActivationObserverFiltersUnrelatedWindowsAndStops() {
+        let center = NotificationCenter()
+        let main = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+        main.identifier = .init("main")
+        let settings = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+        settings.identifier = .init("settings")
+        var events: [WindowActivationDiagnostics.Event] = []
+        let recorder = WindowActivationDiagnostics(enabled: true, center: center,
+            state: { _ in .init() }, sink: { events.append($0.event) })
+        recorder.startObserving()
+        recorder.startObserving()
+        defer { recorder.stopObserving() }
+        recorder.begin(.openRequested)
+        center.post(name: NSWindow.didChangeOcclusionStateNotification, object: settings)
+        center.post(name: NSWindow.didChangeOcclusionStateNotification, object: main)
+        XCTAssertEqual(events, [.openRequested, .windowOcclusion])
+        recorder.stopObserving()
+        center.post(name: NSWindow.willCloseNotification, object: main)
+        XCTAssertEqual(events.count, 2)
+    }
+
+    @MainActor
+    func testActivationSnapshotOmitsWindowTitleAndOtherStrings() throws {
+        let window = NSWindow(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+        window.identifier = .init("main")
+        window.title = "PRIVATE-filename-token-marker"
+        window.hidesOnDeactivate = true
+        var entry: WindowActivationDiagnostics.Entry?
+        let recorder = WindowActivationDiagnostics(enabled: true, sink: { entry = $0 })
+        recorder.begin(.openRequested, window: window)
+        let captured = try XCTUnwrap(entry)
+        XCTAssertTrue(captured.state.hidesOnDeactivate)
+        XCTAssertEqual(captured.state.windowRole, 1)
+        let bytes = try JSONEncoder().encode(captured)
+        XCTAssertLessThan(bytes.count, 1_024, "Scalar event payload must remain small")
+        let text = String(decoding: bytes, as: UTF8.self)
+        XCTAssertFalse(text.contains(window.title))
+        XCTAssertFalse(text.contains("/Users/"))
+    }
+
+    @MainActor
+    func testEnabledDiagnosticsRecordRealDockOpenAndCloseWithoutUndoingClose() async {
+        await withMainWindow { window, delegate in
+            var entries: [WindowActivationDiagnostics.Entry] = []
+            let recorder = WindowActivationDiagnostics(enabled: true, sink: { entries.append($0) })
+            delegate.activationDiagnostics = recorder
+            window.orderOut(nil)
+            XCTAssertTrue(delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false))
+            XCTAssertTrue(window.isVisible)
+            XCTAssertFalse(MainWindowDelegate(diagnostics: recorder).windowShouldClose(window))
+            try? await Task.sleep(for: .milliseconds(200))
+            XCTAssertFalse(window.isVisible)
+            XCTAssertEqual(entries.first?.event, .dockOpen)
+            XCTAssertEqual(entries.first(where: { $0.event == .existingWindowShown })?.state.visible, true)
+            XCTAssertEqual(entries.first(where: { $0.event == .explicitCloseAfter })?.state.visible, false)
+            XCTAssertEqual(entries.first(where: { $0.event == .explicitCloseAfter })?.state.policy,
+                           NSApplication.ActivationPolicy.accessory.rawValue)
+            XCTAssertEqual(entries.last?.event, .focusRepairSkipped)
+        }
+    }
+
     func test_matchesTheMainSceneIdentifier() {
         XCTAssertTrue(MainWindowLocator.isMainIdentifier("main"))
         XCTAssertTrue(MainWindowLocator.isMainIdentifier("main-AppWindow-1"))
@@ -28,7 +133,7 @@ final class MainWindowLocatorTests: XCTestCase {
             delegate.openMainWindowAction = { sceneRequests += 1 }
             delegate.openMainWindow()
             XCTAssertTrue(window.isVisible)
-            XCTAssertEqual(sceneRequests, 1)
+            XCTAssertEqual(sceneRequests, 0, "An existing window must not be recreated")
         }
     }
 
@@ -64,8 +169,36 @@ final class MainWindowLocatorTests: XCTestCase {
             var sceneRequests = 0
             delegate.openMainWindowAction = { sceneRequests += 1 }
             delegate.openAlert(alertID, notificationCenter: center)
-            XCTAssertEqual(sceneRequests, 1)
+            XCTAssertEqual(sceneRequests, 0, "An existing window must not be recreated")
             await fulfillment(of: [navigated], timeout: 1)
+        }
+    }
+
+    @MainActor
+    func testCloseAfterMenuClickIsNotUndoneByDeferredFocusRepair() async {
+        await withMainWindow { window, delegate in
+            delegate.openMainWindow()
+            XCTAssertTrue(window.isVisible)
+            XCTAssertFalse(window.delegate?.windowShouldClose?(window) ?? true)
+            XCTAssertFalse(window.isVisible)
+            try? await Task.sleep(for: .milliseconds(200))
+            XCTAssertFalse(window.isVisible, "A focus callback must not reopen a window the user closed")
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+        }
+    }
+
+    @MainActor
+    func testRepeatedMenuClicksFocusOneExistingWindowWithoutSceneRecreation() async {
+        await withMainWindow { window, delegate in
+            var recreated = 0
+            delegate.openMainWindowAction = { recreated += 1 }
+            let windowNumber = window.windowNumber
+            for _ in 0..<3 { delegate.openMainWindow() }
+            try? await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(recreated, 0)
+            XCTAssertEqual(window.windowNumber, windowNumber)
+            XCTAssertTrue(window.isVisible)
+            XCTAssertEqual(NSApp.activationPolicy(), .regular)
         }
     }
 

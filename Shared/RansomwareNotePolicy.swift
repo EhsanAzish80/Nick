@@ -113,6 +113,23 @@ enum BrowserDownloadRenamePolicy {
 /// stream of atomic renames. Identity validation happens before this policy;
 /// a copied binary or process using one of these names does not qualify.
 enum ScopedUpdaterRenamePolicy {
+    enum StagedResourceDecision: String, CaseIterable {
+        case shapeMismatch, validationUnavailable, wrongTeam, matched
+    }
+
+    /// Diagnose the existing exception without adding another source of trust.
+    /// A missing team means validation did not produce one; it does not identify
+    /// a certificate, copy-timing, or cache failure by itself.
+    static func whatsAppStagedResourceDecision(actorIsAppleDitto: Bool,
+                                               validatedBundleTeam: String?,
+                                               source: String, destination: String) -> StagedResourceDecision {
+        guard matchesWhatsAppStagedResourceRename(actorIsAppleDitto: actorIsAppleDitto,
+            validatedBundleTeam: "57T9237FN3", source: source, destination: destination)
+        else { return .shapeMismatch }
+        guard let validatedBundleTeam else { return .validationUnavailable }
+        return validatedBundleTeam == "57T9237FN3" ? .matched : .wrongTeam
+    }
+
     static func matchesWhatsAppStagedResourceRename(actorIsAppleDitto: Bool,
                                                    validatedBundleTeam: String?,
                                                    source: String, destination: String) -> Bool {
@@ -179,6 +196,28 @@ enum ScopedUpdaterRenamePolicy {
                 URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
                     .hasPrefix(root)
             }
+        }
+    }
+}
+
+/// Four aggregate counters, with no PID/path keys or per-event history. This is
+/// diagnostic evidence only and never decides whether a rename is protected.
+final class UpdaterRenameDiagnostics: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts: [ScopedUpdaterRenamePolicy.StagedResourceDecision: UInt64] = [:]
+
+    func record(_ decision: ScopedUpdaterRenamePolicy.StagedResourceDecision) {
+        lock.withLock {
+            let count = counts[decision, default: 0]
+            counts[decision] = count == UInt64.max ? count : count + 1
+        }
+    }
+
+    func snapshot() -> [String: UInt64] {
+        lock.withLock {
+            Dictionary(uniqueKeysWithValues: ScopedUpdaterRenamePolicy.StagedResourceDecision.allCases.map {
+                ($0.rawValue, counts[$0, default: 0])
+            })
         }
     }
 }
@@ -478,6 +517,47 @@ enum RansomwareNotePolicy {
 /// signature of rename-based ransomware — while ignoring atomic saves,
 /// download completion, and routine format conversions.
 enum RansomwareRenamePolicy {
+    /// Gradle restores the same class name from its transaction stash after a
+    /// failed incremental compile. This classifies extension changes only:
+    /// callers still evaluate canaries and encrypted replacement evidence.
+    static func isGradleClassRollback(source: String, destination: String) -> Bool {
+        guard source.hasPrefix("/"), destination.hasPrefix("/"),
+              ESCallbackPath.normalize(source) == source,
+              ESCallbackPath.normalize(destination) == destination else { return false }
+        let src = source.split(separator: "/").map(String.init)
+        let dst = destination.split(separator: "/").map(String.init)
+        guard src.count >= 7 else { return false }
+        let build = Array(src.dropLast(5))
+        let transaction = Array(src.suffix(5))
+        guard build.last == "build", transaction[0] == "tmp",
+              transaction[2] == "compileTransaction", transaction[3] == "stash-dir",
+              dst.starts(with: build) else { return false }
+        let output = Array(dst.dropFirst(build.count))
+        guard let name = output.last, name.hasSuffix(".class"),
+              (transaction[4] as NSString).deletingPathExtension == name else { return false }
+        let suffix = (transaction[4] as NSString).pathExtension
+        guard suffix.hasPrefix("uniqueId") else { return false }
+        let number = suffix.dropFirst("uniqueId".count)
+        guard !number.isEmpty, number.count <= 10,
+              number.utf8.allSatisfy({ (48...57).contains($0) }) else { return false }
+        func compileTask(sourceSet: String, suffix: String) -> String? {
+            guard !sourceSet.isEmpty, sourceSet.count <= 64,
+                  sourceSet.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0)
+                      || (97...122).contains($0) || $0 == 95 }) else { return nil }
+            return "compile" + sourceSet.prefix(1).uppercased() + sourceSet.dropFirst() + suffix
+        }
+        if output.count >= 6, output[0] == "intermediates", output[1] == "javac",
+           output[3] == transaction[1], output[4] == "classes" {
+            return compileTask(sourceSet: output[2], suffix: "JavaWithJavac") == transaction[1]
+        }
+        if output.count >= 4, output[0] == "classes", output[1] == "java" {
+            let task = output[2] == "main" ? "compileJava"
+                : compileTask(sourceSet: output[2], suffix: "Java")
+            return task == transaction[1]
+        }
+        return false
+    }
+
     /// The extension a rename introduces, or `nil` when the rename is routine.
     static func introducedExtension(source: String, destination: String) -> String? {
         let sourceName = (source as NSString).lastPathComponent
@@ -488,6 +568,8 @@ enum RansomwareRenamePolicy {
         let destinationExtension = (destinationName as NSString).pathExtension.lowercased()
         let destinationStemExtension = ((destinationName as NSString)
             .deletingPathExtension as NSString).pathExtension.lowercased()
+        if destinationExtension == "class", sourceName.contains(".class.uniqueId"),
+           isGradleClassRollback(source: source, destination: destination) { return nil }
         // Finalising a temporary path by removing exactly one suffix is an
         // atomic-save shape even when a helper such as `mv` performs the
         // rename for the writer (`archive.tar.zst.tmp` -> `archive.tar.zst`).
