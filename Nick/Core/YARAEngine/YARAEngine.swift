@@ -348,6 +348,9 @@ final class YARAEngine: @unchecked Sendable {
         // the same descriptor from offset zero and retains its original verdict.
         let code = yr_rules_scan_fd(rules.pointer, fd, Self.scanFlags, yaraMatchCallback,
                                     rawPtr, Self.perFileScanTimeoutSeconds)
+        if code == ERROR_COULD_NOT_OPEN_FILE || code == ERROR_COULD_NOT_MAP_FILE || code == ERROR_COULD_NOT_READ_FILE {
+            throw YARAError.fileNotReadable(path: path)
+        }
         return try Self.result(for: code, path: path, holder: holder)
     }
 
