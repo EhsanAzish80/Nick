@@ -25,8 +25,8 @@ let scanCache    = ScanCache()
 /// build number, so this preserves correct update attribution across that
 /// one-time schema transition.
 let previousExtensionHealth: [String: Any]? = {
-    guard let data = RegularFilePrefixReader.read(path: healthPath, maximumBytes: 64 * 1_024),
-          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    guard let data = RegularFilePrefixReader.read(path: healthPath, maximumBytes: ExtensionHealthPublication.maximumStoredBytes),
+          let object = try? ExtensionHealthPublication.decode(data)
     else { return nil }
     return object
 }()
@@ -138,7 +138,7 @@ func writeExtensionHealth() {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o755]
         )
-        let data = try JSONSerialization.data(withJSONObject: health, options: [.sortedKeys])
+        let data = try ExtensionHealthPublication.encode(health)
         try data.write(to: URL(fileURLWithPath: healthPath), options: .atomic)
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o600],

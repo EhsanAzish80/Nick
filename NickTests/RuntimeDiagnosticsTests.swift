@@ -140,3 +140,107 @@ final class RuntimeDiagnosticsTests: XCTestCase {
     }
 
 }
+
+final class ExtensionHealthPublicationTests: XCTestCase {
+    private func syntheticHealth() throws -> [String: Any] {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("Validation/fixtures/extension-health-synthetic.json"))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    func testMeasuredShapeRoundTripsAllCountersHistoriesAndNulls() throws {
+        let original = try syntheticHealth()
+        let packed = try ExtensionHealthPublication.encode(original)
+        let restored = try ExtensionHealthPublication.decode(packed)
+        XCTAssertTrue(NSDictionary(dictionary: original).isEqual(to: restored))
+        let xpc = try ExtensionHealthPublication.expandedJSON(packed)
+        XCTAssertTrue(NSDictionary(dictionary: original).isEqual(to: try XCTUnwrap(JSONSerialization.jsonObject(with: xpc) as? [String: Any])))
+        let disk = try XCTUnwrap(JSONSerialization.jsonObject(with: packed) as? [String: Any])
+        XCTAssertEqual(disk["active"] as? Bool, original["active"] as? Bool)
+        XCTAssertEqual(disk["updatedAt"] as? Double, original["updatedAt"] as? Double)
+        XCTAssertEqual(disk["version"] as? String, original["version"] as? String)
+        XCTAssertNotNil(disk["pendingAuthDiagnostics"])
+        XCTAssertNotNil(disk["diskWriteBytesByWriter"])
+    }
+
+    func testLegacySmallRecordAndUnsignedCountersRemainReadable() throws {
+        let health: [String: Any] = ["active": true, "version": "5999", "updatedAt": 1_800_000_000.5,
+                                   "fault": NSNull(), "counter": UInt64.max]
+        let legacy = try JSONSerialization.data(withJSONObject: health, options: [.sortedKeys])
+        XCTAssertTrue(NSDictionary(dictionary: health).isEqual(to: try ExtensionHealthPublication.decode(legacy)))
+        XCTAssertEqual(try ExtensionHealthPublication.encode(health), legacy)
+    }
+
+    func testCorruptUnsupportedOversizedAndMismatchedEnvelopeFails() throws {
+        let packed = try ExtensionHealthPublication.encode(syntheticHealth())
+        let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: packed) as? [String: Any])
+        XCTAssertEqual(envelope["_nickHealthFormat"] as? String, "zlib-json-v1")
+        for (key, value) in [("_nickHealthFormat", "unsupported" as Any),
+                             ("_nickHealthPayload", "not-base64" as Any),
+                             ("_nickHealthExpandedBytes", ExtensionHealthPublication.maximumExpandedBytes + 1 as Any),
+                             ("_nickHealthExpandedBytes", 1 as Any),
+                             ("active", !(envelope["active"] as? Bool ?? false) as Any)] {
+            var bad = envelope; bad[key] = value
+            XCTAssertThrowsError(try ExtensionHealthPublication.decode(JSONSerialization.data(withJSONObject: bad)))
+        }
+        XCTAssertThrowsError(try ExtensionHealthPublication.decode(Data(packed.prefix(packed.count / 2))))
+        XCTAssertThrowsError(try ExtensionHealthPublication.decode(Data(repeating: 32, count: ExtensionHealthPublication.maximumStoredBytes + 1)))
+        XCTAssertThrowsError(try ExtensionHealthPublication.encode(["_nickHealthFormat": "collision"]))
+    }
+
+    func testObservedShapeHealthWriteProjectionFallsBelowThirtyMiB() throws {
+        let health = try syntheticHealth()
+        let raw = try JSONSerialization.data(withJSONObject: health, options: [.sortedKeys])
+        let packed = try ExtensionHealthPublication.encode(health)
+        XCTAssertGreaterThan(raw.count, 20 * 1_024)
+        XCTAssertLessThan(packed.count, raw.count * 2 / 3)
+        let daily: (Int) -> UInt64 = { bytes in
+            ExtensionDiskWriteBudget.projectedDailyBytes(healthRecordBytes: bytes, heartbeatInterval: 30,
+                incidentSnapshotBytes: 0, incidentWritesPerDay: 0, endpointJournalBytesPerDay: 0,
+                endpointCompactionBytesPerDay: 0)
+        }
+        XCTAssertGreaterThan(daily(raw.count), ExtensionDiskWriteBudget.dailyTargetBytes)
+        XCTAssertLessThan(daily(packed.count), 30 * 1_024 * 1_024)
+        print("Health publication synthetic shape: raw=\(raw.count), stored=\(packed.count), health-only bytes/day=\(daily(packed.count)); total budget remains independently measured")
+    }
+
+    func testFourPublicationFilesPreserveFreshnessAndActualSerializedByteAccounting() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("NickHealth169-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("health.json")
+        var health = try syntheticHealth(), written = 0, rawWritten = 0
+        for tick in 0..<4 {
+            health["updatedAt"] = 1_800_000_000.0 + Double(tick * 30)
+            let bytes = try ExtensionHealthPublication.encode(health)
+            try bytes.write(to: file, options: .atomic)
+            written += bytes.count
+            rawWritten += try JSONSerialization.data(withJSONObject: health, options: [.sortedKeys]).count
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int, bytes.count)
+            let restored = try ExtensionHealthPublication.decode(Data(contentsOf: file))
+            XCTAssertEqual(restored["updatedAt"] as? Double, health["updatedAt"] as? Double)
+            XCTAssertTrue(NSDictionary(dictionary: health).isEqual(to: restored))
+        }
+        XCTAssertLessThan(written, rawWritten * 2 / 3)
+        print("Four actual disposable health writes: \(written) serialized bytes versus \(rawWritten) legacy bytes; virtual 30-second ticks, no sleep or installed-workload claim")
+    }
+
+    func testRawFileDiagnosticReaderExpandsSameSnapshot() throws {
+        let health = try syntheticHealth()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("NickHealthReader169-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try ExtensionHealthPublication.encode(health).write(to: file)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let task = Process(), output = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        task.arguments = ["-B", root.appendingPathComponent("Scripts/diagnostics/read-extension-health.py").path, file.path]
+        task.standardOutput = output
+        try task.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        XCTAssertEqual(task.terminationStatus, 0)
+        let result = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertTrue(NSDictionary(dictionary: health).isEqual(to: result))
+    }
+
+}
