@@ -20,9 +20,16 @@ monotonically increasing macOS bundle build number.
 - Compress bounded extension-health history losslessly to reduce routine writes, retaining legacy readers and restart recovery.
 - Improve updater, notification-persistence and termination-report diagnostics.
 
+- Restore Email Guard review findings for matching supported attachments; verify all five bundled mail rules before showing active coverage and report the 100 MiB real-time limit.
+- Preserve and recover quarantine records after storage failures or interrupted commits; verify reviewed file content before quarantine and restore.
+- Recheck current policy before automatic remediation and bind cached decisions to the current signed hash catalog.
+- Apply signed hash generations atomically, allow retry after storage failure and withdraw replaced indicators while preserving independent sources.
+- Preserve detector findings and show incomplete manual-scan coverage. Distinguish unavailable, empty and missing files in integrity and persistence reporting.
+- Report actual storage cleanup outcomes and clearly label built-in network test observations.
+
 ### Validation and limits
 
-- The combined private candidate passed 1,162 local Xcode tests; six final hardening regressions also passed.
+- The final combined candidate passed 1,237 Xcode tests with zero failures or skips. All 50 scorecard-reader tests passed.
 - Installed checks confirmed normal menu-bar opening, active protection and no new WhatsApp cookie denial during reopening.
 - Historical intermittent GUI stalls, kernel terminations and full Backblaze/Time Machine workload resolution remain under investigation. Short captures do not establish a whole-day write budget.
 
