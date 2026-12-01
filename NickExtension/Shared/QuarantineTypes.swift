@@ -225,6 +225,15 @@ public struct QuarantineRecord: Codable, Sendable, Identifiable {
         self.isIncomplete = isIncomplete
     }
 
+    /// The SQLite timestamp is stored at whole-second precision; the sidecar retains subsecond time.
+    func describesSameItem(as other: Self) -> Bool {
+        id == other.id && originalPath == other.originalPath && quarantinedPath == other.quarantinedPath
+            && hash == other.hash && threatName == other.threatName && severity == other.severity
+            && floor(quarantinedAt.timeIntervalSince1970) == floor(other.quarantinedAt.timeIntervalSince1970)
+            && processPath == other.processPath && pid == other.pid && originalOwnerID == other.originalOwnerID
+            && originalGroupID == other.originalGroupID && originalPermissions == other.originalPermissions
+    }
+
     func markingIncomplete() -> Self {
         Self(id: id, originalPath: originalPath, quarantinedPath: quarantinedPath, hash: hash,
              threatName: threatName, severity: severity, quarantinedAt: quarantinedAt,

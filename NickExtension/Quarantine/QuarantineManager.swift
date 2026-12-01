@@ -46,6 +46,7 @@ final class QuarantineManager {
     private let moveItem: (String, String) throws -> Void
     private let afterMove: (String) throws -> Void
     private let beforeRestoreCommit: () throws -> Void
+    private let openVaultForRecovery: (String) -> Int32
     private let vaultLock = NSLock()
     private var checkedRecoveryMetadata = false
 
@@ -66,7 +67,8 @@ final class QuarantineManager {
             // Production quarantine needs no post-move hook; tests inject one
             // to exercise failures after the filesystem move succeeds.
         },
-        beforeRestoreCommit: @escaping () throws -> Void = {}
+        beforeRestoreCommit: @escaping () throws -> Void = {},
+        openVaultForRecovery: @escaping (String) -> Int32 = { open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) }
     ) {
         vaultPath = (supportDir as NSString).appendingPathComponent("Quarantine")
         let dbPath = (supportDir as NSString).appendingPathComponent("quarantine.db")
@@ -76,6 +78,7 @@ final class QuarantineManager {
         self.moveItem = moveItem
         self.afterMove = afterMove
         self.beforeRestoreCommit = beforeRestoreCommit
+        self.openVaultForRecovery = openVaultForRecovery
 
         // Ensure vault directory exists (root-owned, 0700)
         try? FileManager.default.createDirectory(
@@ -87,13 +90,15 @@ final class QuarantineManager {
 
     /// A lost index can be reconstructed from the vault's own regular files. Imported
     /// records stay incomplete when their bytes or lockdown state cannot be verified.
-    private func recoverUnindexedRecords() {
+    private func reconcileVaultReceipts() {
         guard !checkedRecoveryMetadata else { return }
-        let indexed = Set(database.listAll().map { URL(fileURLWithPath: metadataPath(for: $0)).lastPathComponent })
+        let finalized = Set(database.listAll().filter { !$0.isIncomplete }.map {
+            URL(fileURLWithPath: metadataPath(for: $0)).lastPathComponent
+        })
         let manager = FileManager.default
         let directory = URL(fileURLWithPath: vaultPath)
         guard let names = try? manager.contentsOfDirectory(atPath: vaultPath) else { return }
-        for name in names where name.hasSuffix(".meta.json") && !indexed.contains(name) {
+        for name in names where name.hasSuffix(".meta.json") && !finalized.contains(name) {
             let metadata = directory.appendingPathComponent(name)
             let fd = open(metadata.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
             guard fd >= 0 else { continue }
@@ -103,8 +108,13 @@ final class QuarantineManager {
             guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
                   info.st_size > 0, info.st_size <= 65536,
                   let data = try? handle.read(upToCount: 65537), data.count == Int(info.st_size),
-                  let record = try? JSONDecoder().decode(QuarantineRecord.self, from: data),
-                  database.get(id: record.id) == nil else { continue }
+                  let record = try? JSONDecoder().decode(QuarantineRecord.self, from: data) else { continue }
+            let pending = database.get(id: record.id)
+            if let pending {
+                // The receipt can reach disk just before the final index commit. Only
+                // the completed receipt for this exact reservation can finish that commit.
+                guard pending.isIncomplete, !record.isIncomplete, pending.describesSameItem(as: record) else { continue }
+            }
             let hash = record.hash.lowercased()
             guard hash.utf8.count == 64, hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
                   name == "\(hash)-\(record.id.uuidString).meta.json" || name == "\(hash).meta.json",
@@ -113,13 +123,25 @@ final class QuarantineManager {
                       .appendingPathExtension("quarantine").path else { continue }
             var vaultStat = stat()
             guard lstat(record.quarantinedPath, &vaultStat) == 0, vaultStat.st_mode & S_IFMT == S_IFREG else { continue }
-            let vaultFD = open(record.quarantinedPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-            let verified = vaultFD >= 0 && vaultStat.st_mode & 0o7777 == 0 && sha256(fileDescriptor: vaultFD) == hash
-            if vaultFD >= 0 { close(vaultFD) }
+            let verified = !record.isIncomplete && verifiedLockedFile(path: record.quarantinedPath, initial: vaultStat, hash: hash)
+            if pending != nil && !verified { continue }
             do { try database.insert(record: verified ? record : record.markingIncomplete()) }
             catch { Self.logger.error("Could not rebuild the quarantine index"); return }
         }
         checkedRecoveryMetadata = true
+    }
+
+    private func verifiedLockedFile(path: String, initial: stat, hash: String) -> Bool {
+        guard initial.st_mode & 0o7777 == 0 else { return false }
+        let fd = openVaultForRecovery(path)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        let identity = FileIdentity(stat: initial)
+        var actual = stat()
+        return fstat(fd, &actual) == 0 && actual.st_mode == initial.st_mode
+            && FileIdentity(stat: actual) == identity && sha256(fileDescriptor: fd) == hash
+            && lstat(path, &actual) == 0 && actual.st_mode == initial.st_mode
+            && FileIdentity(stat: actual) == identity
     }
 
     // MARK: - Public API
@@ -409,7 +431,7 @@ final class QuarantineManager {
     func restore(id: UUID) -> Bool {
         vaultLock.lock()
         defer { vaultLock.unlock() }
-        recoverUnindexedRecords()
+        reconcileVaultReceipts()
         guard let record = database.get(id: id), !record.isIncomplete else { return false }
         let fm = FileManager.default
         let vaultRoot = URL(fileURLWithPath: vaultPath).standardizedFileURL.path + "/"
@@ -520,7 +542,7 @@ final class QuarantineManager {
     func deletePermanently(id: UUID) -> Bool {
         vaultLock.lock()
         defer { vaultLock.unlock() }
-        recoverUnindexedRecords()
+        reconcileVaultReceipts()
         guard let record = database.get(id: id) else { return false }
         let fm = FileManager.default
 
@@ -547,7 +569,7 @@ final class QuarantineManager {
     func listQuarantined() -> [QuarantineRecord] {
         vaultLock.lock()
         defer { vaultLock.unlock() }
-        recoverUnindexedRecords()
+        reconcileVaultReceipts()
         let fm = FileManager.default
         return database.listAll().filter { record in
             guard fm.fileExists(atPath: record.quarantinedPath) else {

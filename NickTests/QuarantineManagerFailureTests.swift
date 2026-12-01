@@ -67,6 +67,59 @@ final class QuarantineManagerFailureTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.file.path))
     }
 
+    func testRestartFinishesIndexedReservationWithVerifiedCompletedReceipt() throws {
+        let fixture = try Fixture(contents: Data("reviewed fixture".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        // The unprivileged test host can retain this same inode open across the vault lockdown.
+        let opened = open(fixture.file.path, O_RDONLY)
+        XCTAssertGreaterThanOrEqual(opened, 0)
+        defer { close(opened) }
+        let manager = QuarantineManager(supportDir: fixture.support.path)
+        let record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash,
+                                            threatName: "fixture", severity: "low", processPath: "", pid: 0).get()
+        let db = QuarantineDatabase(dbPath: fixture.support.appendingPathComponent("quarantine.db").path)
+        try db.insert(record: record.markingIncomplete())
+        let restarted = QuarantineManager(supportDir: fixture.support.path, openVaultForRecovery: { _ in dup(opened) })
+        let recovered = try XCTUnwrap(restarted.listQuarantined().first)
+        XCTAssertFalse(recovered.isIncomplete)
+        XCTAssertTrue(recovered.describesSameItem(as: record))
+        XCTAssertFalse(try XCTUnwrap(db.get(id: record.id)).isIncomplete)
+    }
+
+    func testRestartKeepsReservationHeldWithMissingIncompleteInconsistentOrUnverifiedReceipt() throws {
+        let fixture = try Fixture(contents: Data("reviewed fixture".utf8), filename: "note.txt")
+        defer { fixture.cleanup() }
+        let opened = open(fixture.file.path, O_RDONLY)
+        XCTAssertGreaterThanOrEqual(opened, 0)
+        defer { close(opened) }
+        let manager = QuarantineManager(supportDir: fixture.support.path)
+        let record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash,
+                                            threatName: "fixture", severity: "low", processPath: "", pid: 0).get()
+        let db = QuarantineDatabase(dbPath: fixture.support.appendingPathComponent("quarantine.db").path)
+        try db.insert(record: record.markingIncomplete())
+        let receipt = URL(fileURLWithPath: record.quarantinedPath).deletingPathExtension().appendingPathExtension("meta.json")
+        let completed = try Data(contentsOf: receipt)
+        func assertHeld() throws {
+            let restarted = QuarantineManager(supportDir: fixture.support.path, openVaultForRecovery: { _ in dup(opened) })
+            XCTAssertTrue(try XCTUnwrap(restarted.listQuarantined().first).isIncomplete)
+            XCTAssertFalse(restarted.restore(id: record.id))
+        }
+        try FileManager.default.removeItem(at: receipt)
+        try assertHeld()
+        try JSONEncoder().encode(record.markingIncomplete()).write(to: receipt)
+        try assertHeld()
+        var changed = try XCTUnwrap(JSONSerialization.jsonObject(with: completed) as? [String: Any])
+        changed["originalPath"] = fixture.root.appendingPathComponent("other.txt").path
+        try JSONSerialization.data(withJSONObject: changed).write(to: receipt)
+        try assertHeld()
+        try completed.write(to: receipt)
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        try assertHeld()
+        try Data("different bytes".utf8).write(to: URL(fileURLWithPath: record.quarantinedPath))
+        XCTAssertEqual(chmod(record.quarantinedPath, 0), 0)
+        try assertHeld()
+    }
+
     func test_restoreCollisionKeepsConcurrentFileAndLockedVaultEntryThenRetries() throws {
         let original = Data("harmless restore fixture".utf8)
         let fixture = try Fixture(contents: original, filename: "restore-fixture.txt")
