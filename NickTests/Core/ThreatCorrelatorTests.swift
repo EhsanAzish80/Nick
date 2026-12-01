@@ -2270,6 +2270,19 @@ final class ProtectedNotificationPreferenceTests: XCTestCase {
         XCTAssertEqual(result.visibleAlerts.count, 1)
     }
 
+    func testSevenDayExpiryUsesOneClockReadingWhenTimeAdvances() throws {
+        var time = Date(timeIntervalSince1970: 1_800_000_000)
+        let s = store(now: {
+            defer { time = time.addingTimeInterval(0.01) }
+            return time
+        })
+        let first = alert()
+        let preference = try XCTUnwrap(s.protectedNotificationPreference(for: first))
+        XCTAssertEqual(preference.expiresAt, preference.createdAt.addingTimeInterval(7 * 86_400))
+        s.configure(trustedProcessList: TrustedProcessList(), suppressionRules: [preference])
+        XCTAssertTrue(s.ingest([first]).newlyActionable.isEmpty)
+    }
+
     func testExactPreferenceQuietsOnlyNotificationAndRetainsAuditAndCount() throws {
         let s = store(); let first = alert(); _ = s.ingest([first])
         let preference = try XCTUnwrap(s.protectedNotificationPreference(for: first))

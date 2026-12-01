@@ -1198,9 +1198,10 @@ final class IncidentStore {
         guard let context = SuppressionRule.protectedNotificationFingerprint(for: alert),
               validatesNotificationActors(alert), let process = alert.contributingSignals.first?.processInfo,
               case .signed(let team, let signing?) = process.signingStatus else { return nil }
+        let createdAt = now()
         var preference = SuppressionRule(type: .signedProcess, value: team + "|" + signing,
             note: "Quiet matching notifications only; protection and audit history remain on",
-            createdAt: now(), expiresAt: now().addingTimeInterval(7 * 86_400))
+            createdAt: createdAt, expiresAt: createdAt.addingTimeInterval(7 * 86_400))
         preference.protectedNotificationContext = context
         return preference
     }
