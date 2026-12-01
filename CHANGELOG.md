@@ -8,6 +8,24 @@ monotonically increasing macOS bundle build number.
 
 ## [Unreleased]
 
+## [5.1.7] - 2026-12-01
+
+### Fixed
+
+- Reduce repeated activity rendering and focus the existing main window when opening Nick from the menu bar.
+- Scope rename classifications to verified simulator caches, cloud staging, system assets and Gradle restore transactions; preserve unrelated ransomware checks.
+- Match deployed canaries by exact path so backup copies do not trigger live-canary alerts.
+- Correct a rule-source archive heuristic while retaining raw matches, unrelated signatures and mixed-payload detection.
+- Add exact, time-limited notification preferences for eligible protected observations without changing enforcement or stored evidence.
+- Compress bounded extension-health history losslessly to reduce routine writes, retaining legacy readers and restart recovery.
+- Improve updater, notification-persistence and termination-report diagnostics.
+
+### Validation and limits
+
+- The combined private candidate passed 1,162 local Xcode tests; six final hardening regressions also passed.
+- Installed checks confirmed normal menu-bar opening, active protection and no new WhatsApp cookie denial during reopening.
+- Historical intermittent GUI stalls, kernel terminations and full Backblaze/Time Machine workload resolution remain under investigation. Short captures do not establish a whole-day write budget.
+
 ## [5.1.6] - 2026-11-22
 
 ### Fixed
