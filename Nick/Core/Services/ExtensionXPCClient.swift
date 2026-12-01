@@ -329,76 +329,71 @@ public final class ExtensionXPCClient: NSObject {
         conn.exportedInterface = NSXPCInterface(with: NickAppXPCProtocol.self)
         conn.exportedObject    = self
 
-        conn.invalidationHandler = { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                Self.logger.warning("XPC connection to extension invalidated")
-                self.isConnected = false
-                self.connection = nil
-                self.failIncidentWriteWaitersOnConnectionLoss()
-                self.recordAppObservedProtectionGap(reason: "Endpoint Security connection invalidated")
-                self.scheduleReconnect()
-            }
-        }
-        conn.interruptionHandler = { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                Self.logger.warning("XPC connection to extension interrupted — extension may have crashed")
-                self.isConnected = false
-                self.recordAppObservedProtectionGap(reason: "Endpoint Security connection interrupted")
-                self.scheduleReconnect()
-            }
-        }
-
+        let statusCompletion = MainActorOneShot<Bool>(completion: bindConnection(conn))
         conn.resume()
-        connection = conn
-        isConnected = false
-        Self.logger.info("XPC connection to NickExtension opened; verifying ES client status")
 
-        // Opening an NSXPCConnection does not prove the service exists or that
-        // its Endpoint Security client started successfully. Only promote the
-        // connection after the extension answers its status request.
-        let errorHandler: @Sendable (Error) -> Void = { [weak self] error in
+        // The transport error, timeout and reply all complete the same request.
+        let errorHandler: @Sendable (Error) -> Void = { error in
             Self.logger.warning("Extension status verification failed: \(error.localizedDescription)")
-            Task { @MainActor [weak self] in
-                self?.scheduleReconnect()
-            }
+            statusCompletion.resolve(false)
         }
         guard let proxy = conn.remoteObjectProxyWithErrorHandler(errorHandler)
             as? NickExtensionXPCProtocol else {
-            scheduleReconnect()
+            statusCompletion.resolve(false)
             return
-        }
-        let statusCompletion = OneShotReply<Bool> { [weak self] active in
-            Task { @MainActor [weak self] in
-                self?.isConnected = active
-                Self.logger.info("Verified extension status: isActive=\(active)")
-                if active {
-                    self?.reconnectAttempt = 0
-                    self?.reconnectTask?.cancel()
-                    self?.reconnectTask = nil
-                    self?.drainAppObservedProtectionGaps()
-                    self?.startHealthRefresh()
-                    self?.loadPersistedEvents()
-                    self?.loadPendingFIMViolations()
-                    if self?.incidentBootstrapCompleted == true {
-                        self?.drainIncidentStoreWrites()
-                        self?.flushSecuritySettingsIfNeeded()
-                    } else {
-                        self?.bootstrapIncidentStore(
-                            legacyPayload: self?.bootstrapLegacyPayload,
-                            completion: self?.bootstrapCompletion
-                        )
-                    }
-                } else {
-                    self?.scheduleReconnect()
-                }
-            }
         }
         let statusReply: @Sendable (Bool) -> Void = { statusCompletion.resolve($0) }
         proxy.getStatus(reply: statusReply)
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
             statusCompletion.resolve(false)
+        }
+    }
+
+    /// Every callback belongs to one transport. Queued callbacks can outlive
+    /// invalidation and arrive after a replacement has already connected.
+    private func bindConnection(_ conn: NSXPCConnection) -> @MainActor (Bool) -> Void {
+        connection = conn
+        isConnected = false
+        Self.logger.info("XPC connection to NickExtension opened; verifying ES client status")
+        conn.invalidationHandler = { [weak self, weak conn] in
+            Task { @MainActor [weak self, weak conn] in
+                guard let self, let conn, self.connection === conn else { return }
+                Self.logger.warning("XPC connection to extension invalidated")
+                self.failIncidentWriteWaitersOnConnectionLoss()
+                self.recordAppObservedProtectionGap(reason: "Endpoint Security connection invalidated")
+                self.scheduleReconnect()
+            }
+        }
+        conn.interruptionHandler = { [weak self, weak conn] in
+            Task { @MainActor [weak self, weak conn] in
+                guard let self, let conn, self.connection === conn else { return }
+                Self.logger.warning("XPC connection to extension interrupted — extension may have crashed")
+                self.recordAppObservedProtectionGap(reason: "Endpoint Security connection interrupted")
+                self.scheduleReconnect()
+            }
+        }
+        return { [weak self, weak conn] active in
+            guard let self, let conn, self.connection === conn else { return }
+            self.isConnected = active
+            Self.logger.info("Verified extension status: isActive=\(active)")
+            guard active else {
+                self.scheduleReconnect()
+                return
+            }
+            self.reconnectAttempt = 0
+            self.reconnectTask?.cancel()
+            self.reconnectTask = nil
+            self.drainAppObservedProtectionGaps()
+            self.startHealthRefresh()
+            self.loadPersistedEvents()
+            self.loadPendingFIMViolations()
+            if self.incidentBootstrapCompleted {
+                self.drainIncidentStoreWrites()
+                self.flushSecuritySettingsIfNeeded()
+            } else {
+                self.bootstrapIncidentStore(legacyPayload: self.bootstrapLegacyPayload,
+                                            completion: self.bootstrapCompletion)
+            }
         }
     }
 
@@ -408,11 +403,12 @@ public final class ExtensionXPCClient: NSObject {
         onError: (@Sendable (Error) -> Void)? = nil
     ) -> NickExtensionXPCProtocol? {
         guard let connection else { return nil }
-        let handler: @Sendable (Error) -> Void = { [weak self] error in
+        let handler: @Sendable (Error) -> Void = { [weak self, weak connection] error in
             onError?(error)
-            Task { @MainActor [weak self] in
-                self?.failIncidentWriteWaitersOnConnectionLoss()
-                self?.scheduleReconnect()
+            Task { @MainActor [weak self, weak connection] in
+                guard let self, let connection, self.connection === connection else { return }
+                self.failIncidentWriteWaitersOnConnectionLoss()
+                self.scheduleReconnect()
             }
         }
         return connection.remoteObjectProxyWithErrorHandler(handler) as? NickExtensionXPCProtocol
@@ -816,9 +812,21 @@ public final class ExtensionXPCClient: NSObject {
         }
     }
 
-    private func scheduleReconnect() {
+    private func retireTransport() {
         hasCheckedEndpointHealth = true
         extensionHealth = nil
+        isConnected = false
+        healthRefreshTask?.cancel()
+        healthRefreshTask = nil
+        let retiring = connection
+        connection = nil
+        retiring?.invalidationHandler = nil
+        retiring?.interruptionHandler = nil
+        retiring?.invalidate()
+    }
+
+    private func scheduleReconnect() {
+        retireTransport()
         guard reconnectTask == nil else { return }
         guard incidentBootstrapCompleted || reconnectAttempt < 12 else {
             Self.logger.error("Incident-store bootstrap failed after repeated XPC reconnects")
@@ -828,14 +836,6 @@ public final class ExtensionXPCClient: NSObject {
 
         reconnectAttempt += 1
         let delayNanoseconds = UInt64(min(reconnectAttempt, 4)) * 500_000_000
-        isConnected = false
-        healthRefreshTask?.cancel()
-        healthRefreshTask = nil
-        connection?.invalidationHandler = nil
-        connection?.interruptionHandler = nil
-        connection?.invalidate()
-        connection = nil
-
         reconnectTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: delayNanoseconds)
             guard let self, !Task.isCancelled else { return }
@@ -865,12 +865,12 @@ public final class ExtensionXPCClient: NSObject {
         legacyPayload: Data?,
         completion: (@MainActor @Sendable (PrivilegedIncidentStoreRecord?, Bool) -> Void)?
     ) {
-        guard let proxy = extensionProxy() else {
+        guard let connection, let proxy = extensionProxy() else {
             scheduleReconnect()
             return
         }
-        let completion = MainActorOneShot<Data> { [weak self] data in
-            guard let self else { return }
+        let completion = MainActorOneShot<Data> { [weak self, weak connection] data in
+            guard let self, let connection, self.connection === connection else { return }
             if let record = try? JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: data) {
                 self.incidentRevision = record.revision
                 self.finishIncidentBootstrap(record: record, migrated: false)
@@ -888,12 +888,12 @@ public final class ExtensionXPCClient: NSObject {
     }
 
     private func migrateLegacyIncidentStore(_ payload: Data) {
-        guard let proxy = extensionProxy() else {
+        guard let connection, let proxy = extensionProxy() else {
             scheduleReconnect()
             return
         }
-        let completion = MainActorOneShot<(Bool, Data)> { [weak self] result in
-            guard let self else { return }
+        let completion = MainActorOneShot<(Bool, Data)> { [weak self, weak connection] result in
+            guard let self, let connection, self.connection === connection else { return }
             let record = try? JSONDecoder().decode(
                 PrivilegedIncidentStoreRecord.self,
                 from: result.1
@@ -1306,13 +1306,9 @@ public final class ExtensionXPCClient: NSObject {
 
     /// Closes the XPC connection.
     public func disconnect() {
-        hasCheckedEndpointHealth = true
-        extensionHealth = nil
         reconnectTask?.cancel()
         reconnectTask = nil
-        connection?.invalidate()
-        connection  = nil
-        isConnected = false
+        retireTransport()
         failIncidentWriteWaitersOnConnectionLoss()
         incidentBootstrapCompleted = false
         bootstrapLegacyPayload = nil
@@ -1776,6 +1772,15 @@ public final class ExtensionXPCClient: NSObject {
     }
 
 #if DEBUG
+    /// Wire lifecycle callbacks without resuming the test connection or sending XPC.
+    func bindTransportForTesting(_ transport: NSXPCConnection, polling: Bool = false) -> @MainActor (Bool) -> Void {
+        let status = bindConnection(transport)
+        if polling { startHealthRefresh() }
+        return status
+    }
+
+    var pollingHealthForTesting: Bool { healthRefreshTask != nil }
+
     var reconnectScheduledForTesting: Bool { reconnectTask != nil }
 
     /// Reproduces a post-bootstrap interruption without requiring a live
@@ -2372,9 +2377,11 @@ extension ExtensionXPCClient: NickAppXPCProtocol {
     }
 
     public nonisolated func reportStatusChange(_ isActive: Bool) {
-        Task { @MainActor [weak self] in
+        guard let sender = NSXPCConnection.current() else { return }
+        Task { @MainActor [weak self, weak sender] in
+            guard let self, let sender, self.connection === sender else { return }
             Self.logger.info("Extension status changed: isActive=\(isActive)")
-            self?.isConnected = isActive
+            self.isConnected = isActive
         }
     }
 

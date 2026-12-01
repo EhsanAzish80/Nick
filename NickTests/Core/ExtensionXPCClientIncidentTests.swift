@@ -411,6 +411,49 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
     }
 
     @MainActor
+    func testOldStatusTimeoutCannotRetireReplacementTransport() {
+        let client = ExtensionXPCClient()
+        let listener = NSXPCListener.anonymous()
+        let old = NSXPCConnection(listenerEndpoint: listener.endpoint)
+        let replacement = NSXPCConnection(listenerEndpoint: listener.endpoint)
+        let oldStatus = client.bindTransportForTesting(old)
+        client.disconnect()
+        let newStatus = client.bindTransportForTesting(replacement)
+        defer { client.disconnect() }
+
+        oldStatus(false)
+        oldStatus(true)
+        XCTAssertFalse(client.reconnectScheduledForTesting)
+        XCTAssertFalse(client.isConnected)
+        // The current owner's genuine failure must still trigger recovery.
+        newStatus(false)
+        XCTAssertTrue(client.reconnectScheduledForTesting)
+    }
+
+    @MainActor
+    func testExplicitDisconnectCancelsHeartbeatAndDisarmsQueuedLifecycleCallbacks() async throws {
+        let client = ExtensionXPCClient()
+        let listener = NSXPCListener.anonymous()
+        let transport = NSXPCConnection(listenerEndpoint: listener.endpoint)
+        let status = client.bindTransportForTesting(transport, polling: true)
+        let queuedInvalidation = try XCTUnwrap(transport.invalidationHandler)
+        let queuedInterruption = try XCTUnwrap(transport.interruptionHandler)
+        XCTAssertTrue(client.pollingHealthForTesting)
+        // No yield before teardown: this stand-in never sends a heartbeat request.
+        client.disconnect()
+        XCTAssertFalse(client.pollingHealthForTesting)
+        XCTAssertNil(transport.invalidationHandler)
+        XCTAssertNil(transport.interruptionHandler)
+        queuedInvalidation()
+        queuedInterruption()
+        status(true)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertFalse(client.isConnected)
+        XCTAssertFalse(client.reconnectScheduledForTesting)
+        XCTAssertFalse(client.pollingHealthForTesting)
+    }
+
+    @MainActor
     func test_establishedConnectionLossSchedulesReconnectAfterBootstrap() {
         let client = ExtensionXPCClient()
 
