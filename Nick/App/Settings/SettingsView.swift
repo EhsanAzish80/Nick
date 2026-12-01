@@ -635,7 +635,7 @@ struct SettingsView: View {
             LabeledTile(
                 icon: "exclamationmark.octagon.fill", tint: .red,
                 title: "Emergency disable",
-                subtitle: "Immediately stop network filtering if a site or app cannot connect."
+                subtitle: "Turn off Nick’s network monitor immediately."
             ) {
                 Button("Disable Now", role: .destructive) {
                     Task { await networkProtection.emergencyDisable() }
@@ -646,7 +646,7 @@ struct SettingsView: View {
         } header: {
             Text("Network Protection")
         } footer: {
-            Text("Allowed websites and apps always take priority. Nick interrupts only verified signed blocklist matches; heuristic findings remain review-only. Nick never stores page contents or browsing history.")
+            Text("Nick allows connections and records suspicious destinations for review. Allowed websites and apps take priority. Page contents and browsing history stay private.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
         }
