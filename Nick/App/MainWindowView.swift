@@ -85,10 +85,12 @@ struct MainWindowView: View {
                 }
             }
             .task {
+                WindowActivationDiagnostics.shared.record(.viewTaskBeforeActivation)
                 // Switch to .regular before calling requestAuthorization — macOS
                 // silently drops the dialog for .accessory-policy apps.
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate()
+                WindowActivationDiagnostics.shared.record(.viewTaskAfterActivation)
                 let settings = await UNUserNotificationCenter.current().notificationSettings()
                 if settings.authorizationStatus == .denied {
                     notificationsDenied = true
@@ -142,6 +144,7 @@ struct MainWindowView: View {
         .tint(Color.nickAccent)
         .preferredColorScheme(resolvedColorScheme)
         .onAppear {
+            WindowActivationDiagnostics.shared.record(.viewAppeared)
             NSApp.setActivationPolicy(.regular)
             (NSApp.delegate as? AppDelegate)?.openSettingsAction = {
                 selectedSection = .settings
@@ -151,9 +154,9 @@ struct MainWindowView: View {
                 openWindow(id: "main")
             }
         }
-        .onDisappear {
-            NSApp.setActivationPolicy(.accessory)
-        }
+        // View disappearance is not a window close (SwiftUI can replace this
+        // hierarchy while its window remains visible). MainWindowDelegate owns
+        // the explicit close-to-menu-bar transition.
         .onReceive(NotificationCenter.default.publisher(for: .nickScanFileRequest)) { note in
             // Store the URL on the engine so the scanner view can pick it up
             // when it appears — avoids the race where the scanner view's

@@ -337,6 +337,19 @@ private struct AlertRow: View {
                         Task { _ = await networkProtection.allowDomain(networkDomain) }
                     }
                     .buttonStyle(.nickSecondary)
+                } else if alert.hasProtectedEvidence {
+                    if engine.canQuietProtectedNotifications(alert) {
+                        Button("Quiet Matching Notifications for 7 Days") {
+                            engine.alwaysAllowBehavior(from: alert.id)
+                        }
+                        .buttonStyle(.nickSecondary)
+                        .help("Applies only to this verified actor and exact finding context. Evidence, blocking and protection remain unchanged.")
+                    } else {
+                        Text("Repeat quieting unavailable for this finding")
+                            .font(.nickCaption)
+                            .foregroundStyle(Color.textSecondary)
+                            .help("Review acknowledges this occurrence. It does not authorize future activity or suppress protected detections.")
+                    }
                 } else if (!isMalwareDetection || isHeuristicDetection), reviewProcessName != nil {
                     Button("Expected for 24 Hours") {
                         engine.allowAlertOnce(alert.id)

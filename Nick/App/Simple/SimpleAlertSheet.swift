@@ -110,16 +110,18 @@ struct SimpleAlertSheet: View {
         .frame(width: 720, height: 640)
         .background(Color.nickCard)
         .confirmationDialog(
-            contributesToLearning ? "Confirm this expected activity?" : "Trust this app?",
+            alert.hasProtectedEvidence ? "Quiet matching notifications?" : (contributesToLearning ? "Confirm this expected activity?" : "Trust this app?"),
             isPresented: $confirmsTrust,
             titleVisibility: .visible
         ) {
-            Button(contributesToLearning ? "Confirm Expected Activity" : "Trust for 7 Days") { trust() }
+            Button(alert.hasProtectedEvidence ? "Quiet for 7 Days" : (contributesToLearning ? "Confirm Expected Activity" : "Trust for 7 Days")) { trust() }
             Button("Cancel", role: .cancel) {
                 // SwiftUI dismisses a confirmation dialog for its cancel role.
             }
         } message: {
-            if contributesToLearning {
+            if alert.hasProtectedEvidence {
+                Text("Quiet notifications only for this verified app and exact finding context for 7 days. Activity and evidence remain recorded. Blocking and protection stay unchanged; different or stronger findings still alert.")
+            } else if contributesToLearning {
                 Text("Nick will record this review decision. A second distinct occurrence must also be confirmed before matching review-only findings are lowered to Info. They are never hidden.")
             } else {
                 Text("Nick will stop warning about this exact behaviour for 7 days. It will still warn you about anything new or harmful.")
@@ -233,6 +235,17 @@ struct SimpleAlertSheet: View {
                 }
                 .buttonStyle(.link)
                 .tint(Color.nickAccent)
+            } else if alert.hasProtectedEvidence {
+                if engine.canQuietProtectedNotifications(alert) {
+                    Button("Quiet matching notifications…") { confirmsTrust = true }
+                        .buttonStyle(.link)
+                        .tint(Color.nickAccent)
+                } else {
+                    Text("Repeat quieting unavailable")
+                        .font(.caption)
+                        .foregroundStyle(Color.nickSecondaryText)
+                        .help("This finding needs protection or lacks a verifiable exact context. Reviewing it does not allow future activity; it can alert again.")
+                }
             } else if copy.status != .observed, trustEligibleProcess != nil {
                 Button("I trust this app…") { confirmsTrust = true }
                     .buttonStyle(.link)
@@ -270,7 +283,7 @@ struct SimpleAlertSheet: View {
     // MARK: Actions
 
     private func trust() {
-        guard trustEligibleProcess != nil else { return }
+        guard alert.hasProtectedEvidence ? engine.canQuietProtectedNotifications(alert) : trustEligibleProcess != nil else { return }
         engine.alwaysAllowBehavior(from: alert.id)
         dismiss()
     }

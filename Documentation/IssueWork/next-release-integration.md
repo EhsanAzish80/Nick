@@ -37,3 +37,11 @@ Integrated: #141, #142, #143, #150, #151, #148 and #149, plus the independently 
 All 14 issue heads are collected locally, each in its own signed branch/PR history. Final Xcode UI suite on the integrated source: **1,120 passed, zero failed/skipped**, with 11 existing synchronous-constructor runtime warnings. Results/hashes: `build/IssueValidation/5.1.7-integrated/`. Private 5120 configuration and installed checklist: `Validation/private-build-5120/`. Current-head CI and packaging remain separate gates; public release and main merge are not authorized.
 
 Final review restored the non-finding pre-task admission guard in #153; all 32 focused Xcode tests passed after this last change. Private candidate source must include that safeguard; the earlier interrupted archive is not installable evidence.
+
+## Issue #161 follow-up
+
+Separate PR on `fix/issue-161-scoped-notification-preferences` targets this release branch. Exact, authenticated seven-day notification preferences for eligible protected observations retain evidence and enforcement. Generic legacy suppressions stay unchanged; unsupported actions are explained in the UI. See [scope and validation](161-protected-alert-notification-preferences.md). Not integrated or release-approved until its own gates pass.
+
+## Issue #139 activation follow-up
+
+Separate `fix/issue-139-window-activation-followup` branch addresses unnecessary scene recreation for an existing window, delayed focus undoing a user close, and view-disappearance activation-policy coupling. Matched Xcode UI class: original 3 passed / 4 failed; fixed 7 passed. Current-head CI and installed menu-bar/scene validation pending. No merge or release.

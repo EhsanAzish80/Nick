@@ -94,6 +94,8 @@ final class ESEventHandler {
     private var recentKeychainCommands: [String: CredentialAccessPolicy.RecentHiddenPrompt] = [:]
     private let keychainTransferFallback = KeychainTransferFallbackTracker()
     private let credentialObservationGate = CredentialObservationGate()
+    private let updaterRenameDiagnostics = UpdaterRenameDiagnostics()
+    var updaterRenameDiagnosticSnapshot: [String: UInt64] { updaterRenameDiagnostics.snapshot() }
     var credentialObservationDiagnostics: [String: Any] {
         ["admission": credentialObservationGate.snapshot(), "keychainCorrelation": keychainTransferFallback.diagnosticSnapshot(),
          "attribution": SecCodeResponsibleProcessIdentityResolver.shared.diagnosticSnapshot()]
@@ -1151,11 +1153,13 @@ final class ESEventHandler {
                 if renameActorIsPlatform, renameSigningID == "com.apple.ditto",
                    let appRange = notifyDestPath.range(of: "/WhatsApp.app/Contents/") {
                     let stagedApp = String(notifyDestPath[..<appRange.lowerBound]) + "/WhatsApp.app"
-                    if ScopedUpdaterRenamePolicy.matchesWhatsAppStagedResourceRename(
+                    let decision = ScopedUpdaterRenamePolicy.whatsAppStagedResourceDecision(
                         actorIsAppleDitto: true,
                         validatedBundleTeam: DeveloperIDTrustValidator.shared.validatedDistributionTeam(path: stagedApp),
                         source: notifySrcPath, destination: notifyDestPath
-                    ) { return }
+                    )
+                    self.updaterRenameDiagnostics.record(decision)
+                    if decision == .matched { return }
                 }
                 if renameActorIsPlatform, renameSigningID == "com.apple.ditto",
                    let updater = SecCodeResponsibleProcessIdentityResolver.shared.identity(pid: parentPid, pathHint: nil),
@@ -2396,7 +2400,8 @@ final class ESEventHandler {
             scheduleCredentialReview(ticket: observationTicket, process: processIdentity, path: path) { [weak self] in
                 self?.reportCredentialOpenFinding(finding, path: path, actorPath: actorPath,
                     actorPID: actorPID, parentPID: parentPID, attribution: attribution,
-                    actorIdentity: actorIdentity, processIdentity: processIdentity, observationKey: observationTicket.key)
+                    actorIdentity: actorIdentity, processIdentity: processIdentity, observationKey: observationTicket.key,
+                    readOnlyOpen: sshReadOwner != nil)
             }
             return
         }
@@ -2407,7 +2412,8 @@ final class ESEventHandler {
             actorPID: actorPID,
             parentPID: parentPID,
             attribution: attribution,
-            actorIdentity: actorIdentity, processIdentity: processIdentity, observationKey: observationTicket.key
+            actorIdentity: actorIdentity, processIdentity: processIdentity, observationKey: observationTicket.key,
+            readOnlyOpen: sshReadOwner != nil
         )
     }
 
@@ -2442,7 +2448,8 @@ final class ESEventHandler {
         attribution: ResponsibleAppAttribution?,
         actorIdentity: TamperActorIdentity,
         processIdentity: ProcessInstanceIdentity,
-        observationKey: CredentialObservationGate.Key
+        observationKey: CredentialObservationGate.Key,
+        readOnlyOpen: Bool
     ) {
 
         // High-volume stores may be opened repeatedly. Coalesce at the sensor
@@ -2475,6 +2482,9 @@ final class ESEventHandler {
             "detectionKind": "credential-access",
             "signalSeverity": finding.severity,
             "credentialStore": finding.store.rawValue,
+            // Read/write intent was captured from AUTH_OPEN flags, not inferred
+            // from a process name or notification preference. No verdict change.
+            "credentialOperation": readOnlyOpen ? "read" : "write-capable-open",
             "deliveryLevel": finding.tier == "observed" ? "silent" : "inform"
         ]
         if let attribution {

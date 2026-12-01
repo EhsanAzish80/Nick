@@ -2233,3 +2233,232 @@ final class ThreatCorrelatorTests: XCTestCase {
         }
     }
 }
+
+// Issue #161: notification preferences must not discard protected evidence.
+@MainActor
+final class ProtectedNotificationPreferenceTests: XCTestCase {
+    private func alert(target: String = "/Users/test/Library/Cookies/Cookies.binarycookies",
+                       rule: String = "credential_store_access", team: String = "TEAM123",
+                       severity: SignalSeverity = .medium, extra: [String: String] = [:],
+                       signing: SigningStatus? = nil, score: Double = 0.6) -> ThreatAlert {
+        let process = NickProcessInfo(pid: 42, path: "/Applications/Backup.app/Contents/MacOS/Backup",
+            name: "Backup", parentPID: 1, parentName: "launchd",
+            signingStatus: signing ?? .signed(teamID: team, signingID: "com.example.backup"))
+        var metadata = ["rule": rule, "reason": rule, "class": "signature",
+            "credentialStore": "Browser cookies", "credentialOperation": "read", "deliveryLevel": "inform", "ruleTier": "review"]
+        metadata.merge(extra) { _, value in value }
+        let file = FileInfo(path: target, sha256Hash: nil, entropy: nil, signingStatus: nil, sizeBytes: nil)
+        let signal = ThreatSignal(source: .endpointSecurity, severity: severity,
+            title: "Credential access", description: "Synthetic read",
+            context: ThreatSignalContext(processInfo: process, fileInfo: file, metadata: metadata))
+        return ThreatAlert(score: score, content: AlertContent(title: "Credential observation", description: "Synthetic",
+            severity: severity, recommendedAction: "Review"), contributingSignals: [signal])
+    }
+
+    private func store(rules: [SuppressionRule] = [], valid: Bool = true,
+                       now: @escaping () -> Date = Date.init) -> IncidentStore {
+        IncidentStore(suppressionRules: rules, now: now, identityValidator: { _, _, _ in valid })
+    }
+
+    func testLegacySavedRuleReproducesMismatchButCannotGainProtectedPower() {
+        let first = alert()
+        let rule = SuppressionRule(type: .signedProcess, value: "TEAM123|com.example.backup",
+            behaviorContext: SuppressionRule.contextFingerprint(for: first))
+        let result = store(rules: [rule]).ingest([first])
+        XCTAssertTrue(first.hasProtectedEvidence)
+        XCTAssertEqual(result.newlyActionable.count, 1)
+        XCTAssertEqual(result.visibleAlerts.count, 1)
+    }
+
+    func testExactPreferenceQuietsOnlyNotificationAndRetainsAuditAndCount() throws {
+        let s = store(); let first = alert(); _ = s.ingest([first])
+        let preference = try XCTUnwrap(s.protectedNotificationPreference(for: first))
+        s.performAuthenticatedUserAction(.reviewed, alertID: first.id,
+            notificationPreferenceContext: preference.protectedNotificationContext)
+        s.configure(trustedProcessList: TrustedProcessList(), suppressionRules: [preference])
+        let result = s.ingest([alert()])
+        XCTAssertTrue(result.newlyActionable.isEmpty)
+        XCTAssertTrue(result.notificationRefreshes.isEmpty)
+        XCTAssertEqual(s.incidents.count, 1)
+        XCTAssertEqual(s.incidents[0].alert.occurrenceCount, 2)
+        XCTAssertTrue(s.incidents[0].alert.hasProtectedEvidence)
+        XCTAssertEqual(s.incidents[0].alert.severity, .medium)
+        XCTAssertFalse(s.incidents[0].evidence.isEmpty)
+        XCTAssertTrue(s.incidents[0].isVisible)
+    }
+
+    func testChangedTargetActorRuleAndOperationStillAlert() throws {
+        let first = alert(); let preference = try XCTUnwrap(store().protectedNotificationPreference(for: first))
+        for changed in [alert(target: "/Users/test/Library/Keychains/login.keychain-db"),
+                        alert(team: "OTHERTEAM"), alert(rule: "keychain_secret_read"),
+                        alert(extra: ["operation": "copy"]), alert(severity: .high), alert(score: 0.9)] {
+            XCTAssertEqual(store(rules: [preference]).ingest([changed]).newlyActionable.count, 1)
+        }
+    }
+
+    func testExpiredOrRevokedPreferenceReopensReviewedIncident() throws {
+        var clock = Date(); let s = store(now: { clock }); let first = alert()
+        _ = s.ingest([first]); let p = try XCTUnwrap(s.protectedNotificationPreference(for: first))
+        s.performAuthenticatedUserAction(.reviewed, alertID: first.id, notificationPreferenceContext: p.protectedNotificationContext)
+        s.configure(trustedProcessList: TrustedProcessList(), suppressionRules: [p])
+        XCTAssertTrue(s.ingest([alert()]).newlyActionable.isEmpty)
+        clock = clock.addingTimeInterval(7 * 86_400 + 1)
+        XCTAssertEqual(s.ingest([alert()]).newlyActionable.count, 1)
+        s.performAuthenticatedUserAction(.reviewed, alertID: first.id, notificationPreferenceContext: p.protectedNotificationContext)
+        s.configure(trustedProcessList: TrustedProcessList(), suppressionRules: [])
+        XCTAssertEqual(s.ingest([alert()]).newlyActionable.count, 1)
+    }
+
+    func testSameIncidentWithChangedContextDoesNotInheritQuietReview() throws {
+        let s = store(); let first = alert(); _ = s.ingest([first])
+        let p = try XCTUnwrap(s.protectedNotificationPreference(for: first))
+        s.performAuthenticatedUserAction(.reviewed, alertID: first.id, notificationPreferenceContext: p.protectedNotificationContext)
+        s.configure(trustedProcessList: TrustedProcessList(), suppressionRules: [p])
+        XCTAssertEqual(s.ingest([alert(extra: ["operation": "copy"])]).newlyActionable.count, 1)
+    }
+
+    func testBlockedRemediatedCriticalAndUnknownEvidenceCannotBeQuieted() {
+        for a in [alert(extra: ["credentialOperation": "write-capable-open"]), alert(extra: ["credentialOperation": ""]),
+                  alert(extra: ["endpointDecision": "deny"]), alert(extra: ["response": "kill"]),
+                  alert(extra: ["remediationStatus": "quarantined"]), alert(extra: ["sha256": "abc"]),
+                  alert(severity: .critical), alert(rule: "ransomware_behavior"),
+                  alert(rule: "exact_hash_match"), alert(rule: "endpoint_tamper_observed"),
+                  alert(rule: "file_integrity_monitor"), alert(rule: "unknown_future_rule")] {
+            XCTAssertNil(SuppressionRule.protectedNotificationFingerprint(for: a))
+            XCTAssertNil(store().protectedNotificationPreference(for: a))
+        }
+    }
+
+    func testUnvalidatedOrUnsignedActorDoesNotReceivePreference() {
+        XCTAssertNil(store(valid: false).protectedNotificationPreference(for: alert()))
+        XCTAssertNil(store().protectedNotificationPreference(for: alert(signing: .adHoc)))
+        XCTAssertNil(store().protectedNotificationPreference(for: alert(signing: .unknown)))
+    }
+
+    func testValidationFailureAtRepeatDoesNotSilenceFinding() throws {
+        let p = try XCTUnwrap(store().protectedNotificationPreference(for: alert()))
+        XCTAssertEqual(store(rules: [p], valid: false).ingest([alert()]).newlyActionable.count, 1)
+    }
+
+    func testNotificationRuleSurvivesCodingAndLegacyRuleHasNoNewScope() throws {
+        let p = try XCTUnwrap(store().protectedNotificationPreference(for: alert()))
+        let decoded = try JSONDecoder().decode(SuppressionRule.self, from: JSONEncoder().encode(p))
+        XCTAssertEqual(decoded, p)
+        let old = SuppressionRule(type: .ruleName, value: "credential_store_access")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+        json.removeValue(forKey: "protectedNotificationContext")
+        let legacy = try JSONDecoder().decode(SuppressionRule.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(legacy.protectedNotificationContext)
+        XCTAssertEqual(store(rules: [legacy]).ingest([alert()]).newlyActionable.count, 1)
+    }
+
+    func testMissingTargetAndDifferentRenameContextAreNotEquivalent() {
+        XCTAssertNil(SuppressionRule.protectedNotificationFingerprint(for: alert(target: "")))
+        let one = alert(rule: "mass_file_rename", extra: ["response": "alert-only", "renameSource": "/tmp/a", "renameDestination": "/tmp/b"])
+        let two = alert(rule: "mass_file_rename", extra: ["response": "alert-only", "renameSource": "/tmp/a", "renameDestination": "/tmp/c"])
+        XCTAssertNotNil(SuppressionRule.protectedNotificationFingerprint(for: one))
+        XCTAssertNotEqual(SuppressionRule.protectedNotificationFingerprint(for: one), SuppressionRule.protectedNotificationFingerprint(for: two))
+    }
+    func testPreferenceReviewMarkerSurvivesSnapshotAndExpiresAfterReload() throws {
+        var clock = Date(); let original = store(now: { clock }); let first = alert()
+        _ = original.ingest([first]); let p = try XCTUnwrap(original.protectedNotificationPreference(for: first))
+        original.performAuthenticatedUserAction(.reviewed, alertID: first.id, notificationPreferenceContext: p.protectedNotificationContext)
+        let snapshot = IncidentStoreSnapshot(incidents: original.incidents, dismissalTombstones: [], expectedCooldowns: [:])
+        let restored = store(rules: [p], now: { clock })
+        try restored.installPrivilegedSnapshot(JSONEncoder().encode(snapshot)) { _, _ in }
+        XCTAssertEqual(restored.incidents[0].notificationPreferenceContext, p.protectedNotificationContext)
+        XCTAssertTrue(restored.ingest([alert()]).newlyActionable.isEmpty)
+        clock = clock.addingTimeInterval(7 * 86_400 + 1)
+        XCTAssertEqual(restored.ingest([alert()]).newlyActionable.count, 1)
+    }
+
+    func testRootSettingsPolicyRequiresAuthorizationForNotificationPreference() throws {
+        let p = try XCTUnwrap(store().protectedNotificationPreference(for: alert()))
+        let old = Data("{\"suppressionRules\":[]}".utf8)
+        let record = try JSONEncoder().encode(PrivilegedIncidentStoreRecord(revision: 1, payload: old))
+        let rule = try JSONSerialization.jsonObject(with: JSONEncoder().encode(p))
+        let proposed = try JSONSerialization.data(withJSONObject: ["suppressionRules": [rule]])
+        XCTAssertTrue(SecuritySettingsWritePolicy.requiresAuthorization(previousRecord: record, proposedPayload: proposed))
+    }
+
+    func testUnmatchedEventsDoNotPerformNewSignatureWork() throws {
+        let p = try XCTUnwrap(store().protectedNotificationPreference(for: alert()))
+        var validations = 0
+        let s = IncidentStore(suppressionRules: [p], identityValidator: { _, _, _ in validations += 1; return true })
+        _ = s.ingest([alert(target: "/Users/test/other-store")])
+        XCTAssertEqual(validations, 0)
+    }
+
+    func testMixedOrBlockedEvidenceCannotBorrowAnObservationPreference() throws {
+        let a = alert(); let p = try XCTUnwrap(store().protectedNotificationPreference(for: a))
+        let blocked = alert(extra: ["endpointDecision": "deny"])
+        let mixed = ThreatAlert(score: 0.9, content: AlertContent(title: a.title, description: "Mixed evidence",
+            severity: .high, recommendedAction: "Review"), contributingSignals: a.contributingSignals + blocked.contributingSignals)
+        XCTAssertNil(SuppressionRule.protectedNotificationFingerprint(for: mixed))
+        XCTAssertEqual(store(rules: [p]).ingest([mixed]).newlyActionable.count, 1)
+    }
+
+    func testApprovedBehaviorActionCarriesAuthorizationIntoSettingsWriteOnlyOnce() async throws {
+        let engine = SecurityEngine()
+        let settings = Data("{\"schemaVersion\":1,\"trustedNames\":[],\"trustedEntries\":[],\"suppressionRules\":[],\"ignoredPaths\":[],\"notificationThresholdRaw\":3}".utf8)
+        let saved = expectation(description: "approved rule settings write")
+        let token = Data([1, 2, 3, 4])
+        var authorizations: [Data?] = []
+        try engine.installPrivilegedSecuritySettings(payload: settings) { _, authorization in
+            authorizations.append(authorization)
+            if authorizations.count == 1 { saved.fulfill() }
+        }
+        let empty = IncidentStoreSnapshot(incidents: [], dismissalTombstones: [], expectedCooldowns: [:])
+        try engine.installPrivilegedIncidentStore(payload: JSONEncoder().encode(empty), persistence: { _, _, _ in },
+            authorizer: { _, _ in .approved(IncidentActionApproval(authorizationExternalForm: token)) }, removeLegacyState: false)
+        let process = try XCTUnwrap(alert().contributingSignals.first?.processInfo)
+        let signal = ThreatSignal(source: .process, severity: .medium, title: "Discovery", description: "Synthetic",
+            context: ThreatSignalContext(processInfo: process, metadata: ["rule": "system_discovery", "reason": "system_discovery"]))
+        let review = ThreatAlert(score: 0.4, content: AlertContent(title: "Discovery", description: "Synthetic",
+            severity: .medium, recommendedAction: "Review"), contributingSignals: [signal])
+        XCTAssertFalse(review.hasProtectedEvidence)
+        engine.addAlert(review)
+        engine.alwaysAllowBehavior(from: review.id)
+        await fulfillment(of: [saved], timeout: 2)
+        XCTAssertEqual(authorizations.first, token)
+        engine.notificationThreshold = .critical
+        XCTAssertEqual(authorizations.count, 2)
+        XCTAssertNil(authorizations[1], "Approval must not leak into a later unrelated setting")
+    }
+
+    func testProtectedPreferenceRequestsAuthorizationBeforeMutation() async throws {
+        let engine = SecurityEngine()
+        let requested = expectation(description: "settings-changing preference authorization requested")
+        let empty = IncidentStoreSnapshot(incidents: [], dismissalTombstones: [], expectedCooldowns: [:])
+        try engine.installPrivilegedIncidentStore(payload: JSONEncoder().encode(empty), persistence: { _, _, _ in },
+            authorizer: { _, action in
+                XCTAssertEqual(action, .alwaysAllowed, "A review-only request receives no authorization for a settings write")
+                requested.fulfill()
+                return .rejected
+            }, removeLegacyState: false)
+        let first = alert(); engine.addAlert(first)
+        engine.alwaysAllowBehavior(from: first.id)
+        await fulfillment(of: [requested], timeout: 2)
+        XCTAssertTrue(engine.suppressionRules.isEmpty)
+        XCTAssertFalse(engine.incidentStore.incidents.flatMap(\.actions).contains { $0.actor == .user })
+    }
+
+    func testEvidenceChangedDuringApprovalDoesNotGetReviewedOrQuieted() async throws {
+        let engine = SecurityEngine()
+        let checked = expectation(description: "approval completed with newer evidence")
+        let empty = IncidentStoreSnapshot(incidents: [], dismissalTombstones: [], expectedCooldowns: [:])
+        try engine.installPrivilegedIncidentStore(payload: JSONEncoder().encode(empty), persistence: { _, _, _ in },
+            authorizer: { _, _ in
+                engine.addAlert(self.alert(extra: ["operation": "copy"]))
+                checked.fulfill()
+                return .approved(IncidentActionApproval(authorizationExternalForm: Data([1])))
+            }, removeLegacyState: false)
+        let first = alert(); engine.addAlert(first)
+        engine.alwaysAllowBehavior(from: first.id)
+        await fulfillment(of: [checked], timeout: 2)
+        XCTAssertTrue(engine.suppressionRules.isEmpty)
+        XCTAssertFalse(engine.incidentStore.incidents.flatMap(\.actions).contains { $0.actor == .user })
+        XCTAssertNotNil(engine.incidentActionRetryMessage)
+    }
+
+}
