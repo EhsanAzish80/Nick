@@ -337,7 +337,7 @@ final class YARAEngine: @unchecked Sendable {
         let started = ProcessInfo.processInfo.systemUptime
         if status.st_size >= KnownYARASourceEvidence.sourceLength,
            status.st_size <= KnownYARASourceEvidence.maximumBytes,
-           let bytes = try handle.read(upToCount: Int(status.st_size) + 1),
+           let bytes = try? handle.read(upToCount: Int(status.st_size) + 1),
            bytes.count == status.st_size {
             let matches = try scanMemory(bytes, rules: rules.pointer, path: path,
                                          timeout: Self.perFileScanTimeoutSeconds, holder: holder, rawPtr: rawPtr)
