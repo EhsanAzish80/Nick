@@ -91,6 +91,7 @@ func writeExtensionHealth() {
     if PrivateDiagnosticBuild.enabled { health["syntheticWorkerDelayDiagnostics"] = PrivateWorkerDelay.shared.snapshot() }
     health["credentialAuthDiagnostics"] = CredentialAuthDiagnostics.shared.snapshot()
     health["credentialObservationDiagnostics"] = eventHandler.credentialObservationDiagnostics
+    health["updaterRenameDiagnostics"] = eventHandler.updaterRenameDiagnosticSnapshot
     var taskInfo = proc_taskinfo()
     let taskInfoSize = Int32(MemoryLayout<proc_taskinfo>.size)
     if proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &taskInfo, taskInfoSize) == taskInfoSize {

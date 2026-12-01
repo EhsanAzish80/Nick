@@ -113,6 +113,23 @@ enum BrowserDownloadRenamePolicy {
 /// stream of atomic renames. Identity validation happens before this policy;
 /// a copied binary or process using one of these names does not qualify.
 enum ScopedUpdaterRenamePolicy {
+    enum StagedResourceDecision: String, CaseIterable {
+        case shapeMismatch, validationUnavailable, wrongTeam, matched
+    }
+
+    /// Diagnose the existing exception without adding another source of trust.
+    /// A missing team means validation did not produce one; it does not identify
+    /// a certificate, copy-timing, or cache failure by itself.
+    static func whatsAppStagedResourceDecision(actorIsAppleDitto: Bool,
+                                               validatedBundleTeam: String?,
+                                               source: String, destination: String) -> StagedResourceDecision {
+        guard matchesWhatsAppStagedResourceRename(actorIsAppleDitto: actorIsAppleDitto,
+            validatedBundleTeam: "57T9237FN3", source: source, destination: destination)
+        else { return .shapeMismatch }
+        guard let validatedBundleTeam else { return .validationUnavailable }
+        return validatedBundleTeam == "57T9237FN3" ? .matched : .wrongTeam
+    }
+
     static func matchesWhatsAppStagedResourceRename(actorIsAppleDitto: Bool,
                                                    validatedBundleTeam: String?,
                                                    source: String, destination: String) -> Bool {
@@ -179,6 +196,28 @@ enum ScopedUpdaterRenamePolicy {
                 URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
                     .hasPrefix(root)
             }
+        }
+    }
+}
+
+/// Four aggregate counters, with no PID/path keys or per-event history. This is
+/// diagnostic evidence only and never decides whether a rename is protected.
+final class UpdaterRenameDiagnostics: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts: [ScopedUpdaterRenamePolicy.StagedResourceDecision: UInt64] = [:]
+
+    func record(_ decision: ScopedUpdaterRenamePolicy.StagedResourceDecision) {
+        lock.withLock {
+            let count = counts[decision, default: 0]
+            counts[decision] = count == UInt64.max ? count : count + 1
+        }
+    }
+
+    func snapshot() -> [String: UInt64] {
+        lock.withLock {
+            Dictionary(uniqueKeysWithValues: ScopedUpdaterRenamePolicy.StagedResourceDecision.allCases.map {
+                ($0.rawValue, counts[$0, default: 0])
+            })
         }
     }
 }
