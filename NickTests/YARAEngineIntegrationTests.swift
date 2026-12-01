@@ -2,6 +2,7 @@
 // Copyright © 2026 Ehsan Azish — github.com/EhsanAzish80
 // Licensed under AGPL-3.0. See LICENSE for details.
 
+import CryptoKit
 import XCTest
 @testable import Nick
 
@@ -44,6 +45,146 @@ final class YARAEngineIntegrationTests: XCTestCase {
         let ruleURL = rulesDir.appendingPathComponent(filename)
         try rule.write(to: ruleURL, atomically: true, encoding: .utf8)
         return try YARAEngine(rulesDirectory: rulesDir.path)
+    }
+
+    // Issue #168: characterization before changing enforcement. These benign
+    // bytes currently match; keep the archive in memory so installed Nick
+    // cannot quarantine another on-disk copy during the test.
+    func testIssue168KnownSourceArchiveRetainsRawEvidenceButAvoidsHeuristicFalsePositive() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let commit = "a5714480e56510918acb0d033e2f9da1e181946c"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-C", root.path, "archive", "--format=tar", commit]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = Pipe()
+        try process.run()
+        let archive = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(digest, "6aa05384a0f5574f6c598ede5b96e5725582a22ebe27d84c78750cb3c75ad371")
+        XCTAssertLessThan(archive.count, 64 * 1_024 * 1_024)
+
+        let ruleSourceURL = root.appendingPathComponent("Rules/community/macos_stealers.yar")
+        let ruleSource = try Data(contentsOf: ruleSourceURL)
+        let sourceRange = try XCTUnwrap(archive.range(of: ruleSource))
+        let engine = try makeEngine(rule: String(decoding: ruleSource, as: UTF8.self))
+        let sourceMatches = try engine.scanDataBlocking(ruleSource, reportingPath: "synthetic-rule-source")
+        let archiveMatches = try engine.scanDataBlocking(archive, reportingPath: "synthetic-in-memory-source-archive")
+        let rule = "macos_stealer_credential_harvest"
+        let rawName = "issue168_raw_heuristic"
+        let rawEngine = try makeEngine(rule: String(decoding: ruleSource, as: UTF8.self)
+            .replacingOccurrences(of: rule, with: rawName), filename: "raw.yar")
+        let rawMatches = try rawEngine.scanDataBlocking(archive, reportingPath: "synthetic-raw-evidence")
+        XCTAssertTrue(rawMatches.contains { $0.ruleName == rawName }, "Unmodified rule semantics still match the exact archive")
+        XCTAssertFalse(sourceMatches.contains { $0.ruleName == rule })
+        XCTAssertFalse(archiveMatches.contains { $0.ruleName == rule })
+        print("Issue168 regression: exact archive SHA verified; rule source byte range \(sourceRange.lowerBound)..<\(sourceRange.upperBound); raw evidence retained, scoped heuristic corrected. No archive written.")
+    }
+
+    private func issue168Source() throws -> Data {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        return try Data(contentsOf: root.appendingPathComponent("Rules/community/macos_stealers.yar"))
+    }
+
+    /// Inert strings only; no script, credential read or network command runs.
+    private func issue168Payload() -> Data {
+        // Encode inert fixture bytes so the test binary is not itself a heuristic fixture.
+        return Data(base64Encoded: "d2l0aCBoaWRkZW4gYW5zd2VyCkFwcGxpY2F0aW9uIFN1cHBvcnQvRXhvZHVzCkVsZWN0cnVtL3dhbGxldHMKQ29pbm9taQpOb3RlU3RvcmUuc3FsaXRlCmN1cmwgLVggUE9TVA==")!
+    }
+
+    func testIssue168StandaloneAndMixedPayloadsStayDetected() throws {
+        let source = try issue168Source()
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
+        let payload = issue168Payload()
+        for (index, data) in [payload, source + payload, payload + source,
+                              source + payload + source].enumerated() {
+            let matches = try engine.scanDataBlocking(data, reportingPath: "synthetic-mixed-\(index)")
+            XCTAssertTrue(matches.contains { $0.ruleName == "macos_stealer_credential_harvest" })
+        }
+    }
+
+    func testIssue168MixedTarMemberStaysDetected() throws {
+        let source = try issue168Source()
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
+        // A tiny regular-file ustar builder, entirely in memory. No extraction.
+        func member(_ name: String, _ body: Data) -> Data {
+            var h = Data(repeating: 0, count: 512)
+            func field(_ offset: Int, _ width: Int, _ value: String) {
+                let b = Data(value.utf8.prefix(width)); h.replaceSubrange(offset..<(offset + b.count), with: b)
+            }
+            field(0,100,name); field(100,8,"0000644"); field(108,8,"0000000"); field(116,8,"0000000")
+            field(124,12,String(format: "%011o", body.count)); field(136,12,"00000000000")
+            h.replaceSubrange(148..<156, with: Data(repeating: 32,count: 8))
+            field(156,1,"0"); field(257,6,"ustar"); field(263,2,"00")
+            let sum = h.reduce(0) { $0 + Int($1) }; field(148,6,String(format: "%06o",sum)); h[154] = 0
+            return h + body + Data(repeating: 0,count: (512 - body.count % 512) % 512)
+        }
+        let benign = member("reference.txt",source) + Data(repeating: 0,count: 1024)
+        let mixed = member("reference.txt",source) + member("payload.txt",issue168Payload()) + Data(repeating: 0,count: 1024)
+        XCTAssertFalse(try engine.scanDataBlocking(benign, reportingPath: "synthetic-unknown-extension")
+            .contains { $0.ruleName == "macos_stealer_credential_harvest" })
+        XCTAssertTrue(try engine.scanDataBlocking(mixed, reportingPath: "synthetic-mixed-archive")
+            .contains { $0.ruleName == "macos_stealer_credential_harvest" })
+    }
+
+    func testIssue168UnknownSourceAndOtherSignaturesRemainVisible() throws {
+        let source = try issue168Source()
+        var modified = source; modified[0] = 32
+        let signature = """
+        rule independent_source_signature {
+            meta:
+                class = "signature"
+                severity = "HIGH"
+            strings:
+                $s = "credential-access behaviour"
+            condition:
+                $s
+        }
+        """
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self) + "\n" + signature)
+        let unknown = try engine.scanDataBlocking(modified, reportingPath: "synthetic-modified-source")
+        XCTAssertTrue(unknown.contains { $0.ruleName == "macos_stealer_credential_harvest" })
+        let known = try engine.scanDataBlocking(source, reportingPath: "synthetic-known-source")
+        XCTAssertTrue(known.contains { $0.ruleName == "independent_source_signature" })
+        let signatureMatch = YARAMatch(ruleName: "macos_stealer_credential_harvest", tags: [],
+                                     filePath: "synthetic", metadata: ["class":"signature"])
+        XCTAssertFalse(KnownYARASourceEvidence.isAffected(signatureMatch))
+    }
+
+    func testIssue168MaskingBoundsAndUnrelatedBytes() throws {
+        let source = try issue168Source()
+        XCTAssertNil(KnownYARASourceEvidence.maskedCopy(Data("ordinary text".utf8)))
+        let prefix = Data("before".utf8), suffix = Data("after".utf8)
+        let masked = try XCTUnwrap(KnownYARASourceEvidence.maskedCopy(prefix + source + suffix))
+        XCTAssertEqual(masked.count, prefix.count + source.count + suffix.count)
+        XCTAssertEqual(masked.prefix(prefix.count),prefix)
+        XCTAssertEqual(masked.suffix(suffix.count),suffix)
+        XCTAssertTrue(masked[prefix.count..<(prefix.count + source.count)].allSatisfy { $0 == 0 })
+        var copies = Data()
+        for _ in 0...KnownYARASourceEvidence.maximumCopies { copies.append(source) }
+        XCTAssertNil(KnownYARASourceEvidence.maskedCopy(copies))
+        var oversized = Data(repeating: 0, count: KnownYARASourceEvidence.maximumBytes + 1)
+        oversized.replaceSubrange(0..<source.count,with: source)
+        XCTAssertNil(KnownYARASourceEvidence.maskedCopy(oversized))
+        let marker = Data("// Nick YARA Rules — macOS credential-access behaviour\n".utf8)
+        var flooded = Data()
+        for _ in 0...KnownYARASourceEvidence.maximumCandidates { flooded.append(marker) }
+        flooded.append(source)
+        XCTAssertNil(KnownYARASourceEvidence.maskedCopy(flooded))
+    }
+
+    func testIssue168FileAndMemoryPathsAgreeForKnownSource() async throws {
+        let source = try issue168Source()
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
+        let path = tmpDir.appendingPathComponent("ordinary-name.txt")
+        try source.write(to: path)
+        let file = try await engine.scanFile(at: path.path)
+        let memory = try engine.scanDataBlocking(source, reportingPath: path.path)
+        XCTAssertEqual(file, memory)
+        XCTAssertFalse(file.contains { $0.ruleName == "macos_stealer_credential_harvest" })
     }
 
     // MARK: - Test 1: /bin/ls produces zero matches
