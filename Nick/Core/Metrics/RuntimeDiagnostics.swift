@@ -1,4 +1,5 @@
 import Foundation
+import Compression
 import CryptoKit
 import Darwin
 
@@ -703,4 +704,85 @@ final class PrivateWorkerDelay: Sendable {
             && secure(candidate.targetPath, directory: false)
     }
 #endif
+}
+
+
+/// Lossless disk representation only; XPC and restart readers receive the same
+/// health dictionary. No cadence, counter, history or enforcement change.
+enum ExtensionHealthPublication {
+    static let maximumExpandedBytes = 128 * 1_024
+    static let maximumStoredBytes = 64 * 1_024
+    private static let formatKey = "_nickHealthFormat"
+    private static let payloadKey = "_nickHealthPayload"
+    private static let sizeKey = "_nickHealthExpandedBytes"
+    private static let format = "zlib-json-v1"
+    enum Error: Swift.Error { case invalidRecord, invalidEnvelope, expansionLimit }
+
+    static func encode(_ health: [String: Any]) throws -> Data {
+        guard health[formatKey] == nil, health[payloadKey] == nil, health[sizeKey] == nil else { throw Error.invalidRecord }
+        let raw = try JSONSerialization.data(withJSONObject: health, options: [.sortedKeys])
+        guard raw.count <= maximumExpandedBytes else { throw Error.expansionLimit }
+        guard raw.count >= 4 * 1_024 else { return raw }
+        var compressed = Data(count: raw.count + 1_024)
+        let count = compressed.withUnsafeMutableBytes { destination in
+            raw.withUnsafeBytes { source in
+                compression_encode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, destination.count,
+                                          source.bindMemory(to: UInt8.self).baseAddress!, source.count,
+                                          nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard count > 0 else {
+            guard raw.count <= maximumStoredBytes else { throw Error.invalidRecord }
+            return raw
+        }
+        compressed.count = count
+        // Keep liveness, restart identity and headline fault/write counters
+        // inspectable without expansion. The complete snapshot is lossless.
+        let visible = ["active", "updatedAt", "version", "processID", "processInstanceID", "bootSessionUUID",
+                       "previousSessionTransition", "fullDiskAccessReady", "deadlineMissCount",
+                       "lateAuthResponseAttemptCount", "authResponseErrorCount", "kernelDeadlineTerminationCount",
+                       "pendingAuthDiagnostics", "diskWriteCountsByWriter", "diskWriteBytesByWriter",
+                       "diskWriteMeasurementSeconds", "projectedDiskBytesPerDay", "diskWriteDailyTargetBytes",
+                       "diskWriteBudgetExceeded"]
+        var envelope = health.filter { visible.contains($0.key) }
+        envelope[formatKey] = format
+        envelope[payloadKey] = compressed.base64EncodedString()
+        envelope[sizeKey] = raw.count
+        let packed = try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys])
+        if packed.count < raw.count, packed.count <= maximumStoredBytes { return packed }
+        guard raw.count <= maximumStoredBytes else { throw Error.invalidRecord }
+        return raw
+    }
+
+    static func decode(_ data: Data) throws -> [String: Any] {
+        guard data.count <= maximumStoredBytes,
+              let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Error.invalidRecord }
+        guard let encoding = object[formatKey] else { return object } // Legacy JSON.
+        guard encoding as? String == format,
+              let size = object[sizeKey] as? Int, size > 0, size <= maximumExpandedBytes,
+              let text = object[payloadKey] as? String,
+              let compressed = Data(base64Encoded: text), !compressed.isEmpty else { throw Error.invalidEnvelope }
+        // Fixed destination, including one extra byte to detect underspecified
+        // sizes. No allocator can expand a corrupted record without a bound.
+        var expanded = Data(count: size + 1)
+        let count = expanded.withUnsafeMutableBytes { destination in
+            compressed.withUnsafeBytes { source in
+                compression_decode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, destination.count,
+                                          source.bindMemory(to: UInt8.self).baseAddress!, source.count,
+                                          nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard count == size else { throw Error.expansionLimit }
+        expanded.count = count
+        guard let health = try JSONSerialization.jsonObject(with: expanded) as? [String: Any],
+              health[formatKey] == nil else { throw Error.invalidRecord }
+        let visible = object.filter { ![formatKey, payloadKey, sizeKey].contains($0.key) }
+        let expected = health.filter { visible.keys.contains($0.key) }
+        guard NSDictionary(dictionary: visible).isEqual(to: expected) else { throw Error.invalidEnvelope }
+        return health
+    }
+
+    static func expandedJSON(_ data: Data) throws -> Data {
+        try JSONSerialization.data(withJSONObject: decode(data), options: [.sortedKeys])
+    }
 }
