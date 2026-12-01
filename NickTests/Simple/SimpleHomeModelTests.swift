@@ -50,7 +50,7 @@ final class SimpleHomeModelTests: XCTestCase {
 
     func test_blockedOutranksAttention() {
         let record = quarantine("PDF Converter Pro.app", hoursAgo: 1)
-        let incident = HomeIncident.latest(alerts: [], quarantine: [record], seen: [], now: now)
+        let incident = HomeIncident.latest(presentedAlerts: [], quarantine: [record], seen: [], now: now)
         let issues = [AttentionIssue(kind: .realTimeProtection, count: 1)]
         let hero = HomeHero.make(presentation: presentation(.threatBlocked, count: 1), incident: incident, issues: issues, websitesProtected: true,
                                  lastCheck: nil, hadRecentWarnings: true, now: now)
@@ -63,12 +63,12 @@ final class SimpleHomeModelTests: XCTestCase {
 
     func test_incidentsExpireAfterADayAndOnceSeen() {
         let old = quarantine("old.app", hoursAgo: 30)
-        XCTAssertNil(HomeIncident.latest(alerts: [], quarantine: [old], seen: [], now: now))
+        XCTAssertNil(HomeIncident.latest(presentedAlerts: [], quarantine: [old], seen: [], now: now))
 
         let fresh = quarantine("fresh.app", hoursAgo: 2)
-        let incident = HomeIncident.latest(alerts: [], quarantine: [fresh], seen: [], now: now)
+        let incident = HomeIncident.latest(presentedAlerts: [], quarantine: [fresh], seen: [], now: now)
         XCTAssertNotNil(incident)
-        XCTAssertNil(HomeIncident.latest(alerts: [], quarantine: [fresh], seen: [incident!.id], now: now))
+        XCTAssertNil(HomeIncident.latest(presentedAlerts: [], quarantine: [fresh], seen: [incident!.id], now: now))
     }
 
     // MARK: Plain language
@@ -305,6 +305,40 @@ final class SimpleHomeModelTests: XCTestCase {
         await engine.reset()
         XCTAssertTrue(engine.alerts.isEmpty)
         XCTAssertTrue(engine.userFacingAlerts.isEmpty)
+    }
+
+    @MainActor
+    func testFullRetainedHomeHistoryMatchesPriorSelectionAndOrdering() throws {
+        let history = (0..<IncidentStore.maximumPersistedIncidents).map { index in
+            let title = "Synthetic finding \(index)"
+            let signal = ThreatSignal(source: .endpointSecurity, severity: .high, title: title,
+                                      description: "Local fixture", context: ThreatSignalContext(
+                                        metadata: ["rule": "fixture_\(index)", "ruleTier": "protected"]))
+            let alert = ThreatAlert(score: 0.9,
+                                   content: AlertContent(title: title, description: title, severity: .high,
+                                                         recommendedAction: "Review"),
+                                   contributingSignals: [signal], timestamp: Date())
+            return SecurityIncident(key: title, alert: alert, evidence: [],
+                                    state: index.isMultiple(of: 3) ? .reviewed : .new)
+        }
+        let engine = SecurityEngine()
+        let payload = try JSONEncoder().encode(IncidentStoreSnapshot(
+            incidents: history, dismissalTombstones: [], expectedCooldowns: [:]))
+        try engine.installPrivilegedIncidentStore(payload: payload, persistence: { _, _, _ in },
+                                                 authorizer: { _, _ in .targetMissing }, removeLegacyState: false)
+        XCTAssertEqual(engine.alerts.count, history.count)
+        let start = ContinuousClock.now
+        let reference = engine.alerts.filter { alert in
+            engine.visibleIncidents.first { $0.alert.id == alert.id }?.requiresAttention == true
+        }.map { UserFacingAlertBuilder.shared.build(from: $0) }
+        let referenceTime = start.duration(to: .now)
+        let indexedStart = ContinuousClock.now
+        let actionable = engine.activeActionablePresentations
+        let indexedTime = indexedStart.duration(to: .now)
+        XCTAssertEqual(actionable.map(\.id), reference.map(\.id))
+        XCTAssertEqual(actionable.map(\.headline), reference.map(\.headline))
+        XCTAssertEqual(actionable.count, 66)
+        print("Home selection, 100 incidents: prior \(referenceTime), indexed \(indexedTime)")
     }
 
     func test_dayFormatting() {

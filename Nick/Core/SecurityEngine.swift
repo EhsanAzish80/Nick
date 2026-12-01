@@ -422,9 +422,15 @@ final class SecurityEngine {
 
     /// Consumer-facing alerts that still have actionable evidence.
     var activeActionableAlerts: [ThreatAlert] {
-        _ = incidentPresentationRevision
-        return alerts.filter { alert in
-            incident(for: alert)?.requiresAttention ?? displayStatus(for: alert).contributesToProtectionStatus
+        activeActionablePresentations.map(\.technicalDetail)
+    }
+
+    var activeActionablePresentations: [UserFacingAlert] {
+        let byAlertID = Dictionary(visibleIncidents.map { ($0.alert.id, $0) },
+                                   uniquingKeysWith: { first, _ in first })
+        return userFacingAlerts.filter { presentation in
+            if let incident = byAlertID[presentation.id] { return incident.requiresAttention }
+            return IncidentDisplayStatus(alert: presentation.technicalDetail).contributesToProtectionStatus
         }
     }
 
@@ -467,8 +473,12 @@ final class SecurityEngine {
 
     /// Canonical status/count consumed by every top-level protection surface.
     var protectionStatus: ProtectionStatus {
+        protectionStatus(actionableAlerts: activeActionableAlerts)
+    }
+
+    func protectionStatus(actionableAlerts: [ThreatAlert]) -> ProtectionStatus {
         ProtectionStatus.evaluate(
-            actionableAlerts: activeActionableAlerts.filter { !$0.isTestIndicator },
+            actionableAlerts: actionableAlerts.filter { !$0.isTestIndicator },
             incidents: incidentStore.incidents.filter { !$0.alert.isTestIndicator },
             auditIssueCount: auditResults.filter { $0.status != .pass && $0.status != .unknown }.count,
             sensorRunning: endpointAvailability().sensorRunning.map { $0 && activePipelineStatus == .running }

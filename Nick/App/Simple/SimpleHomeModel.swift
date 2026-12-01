@@ -212,15 +212,14 @@ struct HomeIncident: Identifiable, Equatable, Sendable {
     static let window: TimeInterval = 24 * 60 * 60
 
     static func latest(
-        alerts: [ThreatAlert],
+        presentedAlerts: [UserFacingAlert],
         quarantine: [QuarantineRecord],
         seen: Set<String>,
-        now: Date = Date(),
-        builder: UserFacingAlertBuilder = .shared
+        now: Date = Date()
     ) -> HomeIncident? {
         var candidates: [HomeIncident] = []
-        for alert in alerts where now.timeIntervalSince(alert.lastSeen) <= window {
-            let user = builder.build(from: alert)
+        for user in presentedAlerts where now.timeIntervalSince(user.technicalDetail.lastSeen) <= window {
+            let alert = user.technicalDetail
             guard user.severity == .critical else { continue }
             candidates.append(HomeIncident(
                 source: .alert(alert.id),
