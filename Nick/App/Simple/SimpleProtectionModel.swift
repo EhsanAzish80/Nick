@@ -120,7 +120,12 @@ struct SimpleMacSetting: Identifiable, Equatable {
     }
 
     var explanation: String {
-        switch check {
+        if state == .unknown {
+            return check == .remoteLogin
+                ? "Nick couldn’t read whether Remote Login is on or off. Check System Settings → General → Sharing."
+                : "Nick couldn’t verify this setting."
+        }
+        return switch check {
         case .fileVault:        "Keeps your files unreadable if your Mac is lost or stolen."
         case .gatekeeper:       "Only lets apps from identified developers open."
         case .sip:

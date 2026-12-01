@@ -806,6 +806,27 @@ final class SimpleProtectionModelTests: XCTestCase {
         XCTAssertNil(settings[2].fix)
     }
 
+    func testUnknownRemoteLoginCannotClaimEnabledOrOfferDisable() {
+        let setting = SimpleMacSetting.settings(from: [result(.remoteLogin, .unknown)])[0]
+        XCTAssertEqual(setting.state, .unknown)
+        XCTAssertTrue(setting.explanation.contains("couldn’t read"))
+        XCTAssertFalse(setting.explanation.contains("Other computers can sign in"))
+        XCTAssertNil(setting.fix)
+
+        let off = SimpleMacSetting.settings(from: [result(.remoteLogin, .pass)])[0]
+        XCTAssertTrue(off.explanation.contains("can’t sign in"))
+        XCTAssertNil(off.fix)
+        let on = SimpleMacSetting.settings(from: [result(.remoteLogin, .fail)])[0]
+        XCTAssertTrue(on.explanation.contains("can sign in"))
+        XCTAssertEqual(on.fix?.title, "Turn Off Remote Login")
+    }
+
+    func testUnknownSIPCannotClaimProtectionWasTurnedOff() {
+        let setting = SimpleMacSetting.settings(from: [result(.sip, .unknown)])[0]
+        XCTAssertEqual(setting.explanation, "Nick couldn’t verify this setting.")
+        XCTAssertNil(setting.fix)
+    }
+
     func test_sipHasNoSettingsButton() {
         let sip = SimpleMacSetting.settings(from: [result(.sip, .fail)])[0]
         XCTAssertNil(sip.fix)

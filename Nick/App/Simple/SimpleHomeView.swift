@@ -46,7 +46,7 @@ struct SimpleHomeView: View {
     private func attentionIssues(for actionable: [UserFacingAlert]) -> [AttentionIssue] {
         AttentionIssue.issues(
             endpointProtectionActive: xpcClient.endpointAvailability != .unavailable,
-            auditIssues: engine.auditResults.filter { $0.status != .pass }.count,
+            auditIssues: engine.auditResults.filter { $0.status.requiresAttention }.count,
             persistenceIssues: engine.persistenceItems.filter { $0.signingStatus?.isSuspicious == true }.count,
             processIssues: engine.processes.filter { $0.signingStatus == .unsigned || $0.signingStatus == .invalid }.count,
             networkIssues: engine.connections.filter { $0.isShellProcess && $0.isOutbound }.count,
