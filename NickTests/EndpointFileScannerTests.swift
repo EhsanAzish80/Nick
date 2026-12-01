@@ -189,4 +189,46 @@ final class EndpointFileScannerTests: XCTestCase {
             }
         }
     }
+
+    func testAutomaticRemediationUsesTheCurrentRuleApprovalAndSettings() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixture = directory.appendingPathComponent("fixture")
+        try Data("harmless strict review fixture".utf8).write(to: fixture)
+        try """
+        rule fixture_signature {
+            meta:
+                class = "signature"
+                severity = "HIGH"
+            strings:
+                $marker = "harmless strict review fixture"
+            condition:
+                $marker
+        }
+        """.write(to: directory.appendingPathComponent("fixture.yar"), atomically: true, encoding: .utf8)
+        let database = SignatureDatabase(path: directory.appendingPathComponent("catalog.db").path, bundledCatalogURL: nil)
+        let signed = ThreatIntelligenceBundlePayload.Rule(identifier: "fixture_signature", confidence: .high, blockable: true)
+        let policy = StrictBlockingPolicy(configuration: .init(strictModeEnabled: true, blockingKillSwitch: false), signedRules: [signed])
+        let cache = ScanCache()
+        let scanner = FileScanner(signatureDB: database, cache: cache, yaraEngine: try YARAEngine(rulesDirectory: directory.path),
+                                  strictBlockingPolicy: policy)
+        let original = scanner.scan(filePath: fixture.path)
+        let cached = scanner.scan(filePath: fixture.path)
+        XCTAssertTrue(scanner.allowsAutomaticRemediation(of: original))
+        policy.update(signedRules: [])
+        XCTAssertFalse(scanner.allowsAutomaticRemediation(of: original))
+        XCTAssertFalse(scanner.allowsAutomaticRemediation(of: cached))
+        policy.update(signedRules: [signed])
+        policy.update(settingsRecord: Data())
+        XCTAssertFalse(scanner.allowsAutomaticRemediation(of: original))
+        database.upsert(hash: original.hash, name: "exact fixture", family: "fixture", severity: "high")
+        cache.invalidateAll()
+        let exact = scanner.scan(filePath: fixture.path)
+        XCTAssertTrue(scanner.allowsAutomaticRemediation(of: exact))
+        let payload = try JSONSerialization.data(withJSONObject: ["strictModeEnabled": true, "blockingKillSwitch": true])
+        policy.update(settingsRecord: try JSONEncoder().encode(PrivilegedIncidentStoreRecord(revision: 2, payload: payload)))
+        XCTAssertFalse(scanner.allowsAutomaticRemediation(of: exact))
+        XCTAssertFalse(scanner.allowsAutomaticRemediation(of: original))
+    }
 }

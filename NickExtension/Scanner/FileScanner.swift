@@ -364,9 +364,20 @@ final class FileScanner {
     }
 
     func allowsAutomaticRemediation(of result: ScanResult) -> Bool {
-        guard result.mayBlock, strictBlockingPolicy.allowsAnyBlocking else { return false }
-        return !result.isTestIndicator
-            || strictBlockingPolicy.currentConfiguration.strictModeEnabled
+        guard result.mayBlock else { return false }
+        if result.hasBlockingHashOrUserApproval {
+            if let match = signatureDB.lookup(hash: result.hash) {
+                let config = strictBlockingPolicy.currentConfiguration
+                return !config.blockingKillSwitch && (!match.isTestIndicator || config.strictModeEnabled)
+            }
+            if let identity = result.identity,
+               let entry = cache.lookup(path: result.filePath, identity: identity),
+               entry.userBlocked, entry.hash == result.hash {
+                let config = strictBlockingPolicy.currentConfiguration
+                return !config.blockingKillSwitch && (!entry.isTestIndicator || config.strictModeEnabled)
+            }
+        }
+        return result.actionableYARARules.contains(where: strictBlockingPolicy.allowsRule)
     }
 
     var allowsAnyBlocking: Bool { strictBlockingPolicy.allowsAnyBlocking }
