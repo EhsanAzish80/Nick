@@ -39,6 +39,7 @@ final class FileScanner {
         /// True only when a verified bundle entry carried NICK_CANARY_*.
         let isTestIndicator: Bool
         let indicatorIdentifier: String?
+        var patternScanCompleted = false
     }
 
     // MARK: - Configuration
@@ -97,7 +98,8 @@ final class FileScanner {
         defer { ScanWorkDiagnostics.shared.scanEnded() }
         // 1. Cache hit for the same content — return immediately
         if let identity = FileIdentity(path: filePath),
-           let entry = cache.lookup(path: filePath, identity: identity) {
+           let entry = cache.lookup(path: filePath, identity: identity),
+           entry.identity == identity, entry.isThreat || entry.patternScanCompleted {
             return ScanResult(
                 filePath: filePath,
                 identity: identity,
@@ -107,7 +109,8 @@ final class FileScanner {
                 threatName: entry.threatName,
                 threatFamily: entry.threatFamily,
                 isTestIndicator: entry.isTestIndicator,
-                indicatorIdentifier: entry.indicatorIdentifier
+                indicatorIdentifier: entry.indicatorIdentifier,
+                patternScanCompleted: entry.patternScanCompleted
             )
         }
 
@@ -130,6 +133,7 @@ final class FileScanner {
         // 4. YARA pattern scan — always runs regardless of hash result so that
         //    repacked/modified variants are caught even when the hash is unknown.
         var yaraMatches: [YARAMatch] = []
+        var patternScanCompleted = false
         if let yaraEngine {
             do {
                 if let contents {
@@ -138,6 +142,7 @@ final class FileScanner {
                     try file.handle.seek(toOffset: 0)
                     yaraMatches = try yaraEngine.scanOpenedFile(file.handle, reportingPath: filePath)
                 }
+                patternScanCompleted = true
             } catch YARAError.scanTimeout(let p) {
                 Self.logger.warning("YARA scan timeout — \(p, privacy: .private)")
             } catch YARAError.fileNotReadable {
@@ -179,19 +184,23 @@ final class FileScanner {
             Self.logger.info("YARA heuristic only: \(filePath, privacy: .private) → rule:\(first.ruleName)")
         }
 
-        // 6. Populate cache
-        cache.store(
-            path: filePath,
-            identity: identity,
-            hash: hash,
-            isThreat: isThreat,
-            mayBlock: hashMatch != nil,
-            threatName: threatName,
-            threatFamily: threatFamily,
-            isTestIndicator: isTestIndicator,
-            indicatorIdentifier: hashMatch?.indicatorIdentifier,
-            actionableYARARules: actionableYARAMatches.map(\.ruleName)
-        )
+        // An exact hash match stands on its own. Without one, an unavailable
+        // or failed pattern scan must retry on the next request for this file.
+        if isThreat || patternScanCompleted {
+            cache.store(
+                path: filePath,
+                identity: identity,
+                hash: hash,
+                isThreat: isThreat,
+                mayBlock: hashMatch != nil,
+                threatName: threatName,
+                threatFamily: threatFamily,
+                isTestIndicator: isTestIndicator,
+                indicatorIdentifier: hashMatch?.indicatorIdentifier,
+                actionableYARARules: actionableYARAMatches.map(\.ruleName),
+                patternScanCompleted: patternScanCompleted
+            )
+        }
 
         return ScanResult(
             filePath: filePath,
@@ -202,7 +211,8 @@ final class FileScanner {
             threatName: threatName,
             threatFamily: threatFamily,
             isTestIndicator: isTestIndicator,
-            indicatorIdentifier: hashMatch?.indicatorIdentifier
+            indicatorIdentifier: hashMatch?.indicatorIdentifier,
+            patternScanCompleted: patternScanCompleted
         )
     }
 

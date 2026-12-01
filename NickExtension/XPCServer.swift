@@ -744,9 +744,12 @@ extension ESXPCServer: NickExtensionXPCProtocol {
                 return
             }
             guard result.isThreat else {
+                let message = result.patternScanCompleted
+                    ? "Nick re-scanned the file and could not confirm the detection. The file was not moved."
+                    : "Nick could not finish scanning this file. Retry quarantine when protection is ready."
                 reply(
                     false,
-                    "Nick re-scanned the file and could not confirm the detection. The file was not moved.",
+                    message,
                     nil
                 )
                 return

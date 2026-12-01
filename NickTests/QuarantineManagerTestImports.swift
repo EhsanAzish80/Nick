@@ -12,36 +12,8 @@ typealias QuarantineFailure = Nick.QuarantineFailure
 typealias QuarantineFailureReason = Nick.QuarantineFailureReason
 typealias QuarantineRecord = Nick.QuarantineRecord
 
-struct FileIdentity: Hashable, Sendable {
-    fileprivate let shared: Nick.FileIdentity
-    var device: Int64 { shared.device }
-    var inode: UInt64 { shared.inode }
-
-    init(stat info: stat) {
-        shared = Nick.FileIdentity(stat: info)
-    }
-
-    init?(path: String) {
-        guard let shared = Nick.FileIdentity(path: path) else { return nil }
-        self.shared = shared
-    }
-}
-
-enum QuarantineMovePolicy {
-    static func matchesReviewedFile(
-        reviewedIdentity: FileIdentity,
-        reviewedHash: String,
-        currentIdentity: FileIdentity,
-        currentHash: String
-    ) -> Bool {
-        Nick.QuarantineMovePolicy.matchesReviewedFile(
-            reviewedIdentity: reviewedIdentity.shared,
-            reviewedHash: reviewedHash,
-            currentIdentity: currentIdentity.shared,
-            currentHash: currentHash
-        )
-    }
-}
+typealias FileIdentity = Nick.FileIdentity
+typealias QuarantineMovePolicy = Nick.QuarantineMovePolicy
 
 enum QuarantineRestorePolicy {
     static func canonicalPathForLegacyRecord(_ path: String) -> String {

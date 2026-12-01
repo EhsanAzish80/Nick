@@ -37,6 +37,7 @@ final class ScanCache {
         let isTestIndicator: Bool
         let indicatorIdentifier: String?
         let expiry: Date
+        var patternScanCompleted = false
     }
 
     enum AllowOnceResult {
@@ -168,7 +169,8 @@ final class ScanCache {
                 threatFamily: entry.threatFamily,
                 isTestIndicator: entry.isTestIndicator,
                 indicatorIdentifier: entry.indicatorIdentifier,
-                expiry: entry.expiry
+                expiry: entry.expiry,
+                patternScanCompleted: entry.patternScanCompleted
             )
             oneTimeAllowances.removeValue(forKey: path)
             return true
@@ -187,6 +189,7 @@ final class ScanCache {
         isTestIndicator: Bool = false,
         indicatorIdentifier: String? = nil,
         actionableYARARules: [String] = [],
+        patternScanCompleted: Bool = false,
         ttl: TimeInterval = defaultTTL
     ) {
         var entry = Entry(
@@ -199,7 +202,8 @@ final class ScanCache {
             threatFamily: threatFamily,
             isTestIndicator: isTestIndicator,
             indicatorIdentifier: indicatorIdentifier,
-            expiry: Date().addingTimeInterval(ttl)
+            expiry: Date().addingTimeInterval(ttl),
+            patternScanCompleted: patternScanCompleted
         )
 
         lock.lock()

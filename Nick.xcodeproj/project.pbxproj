@@ -8,6 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		E51705000000000000000002 /* MountedVolumeScans.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51705000000000000000001 /* MountedVolumeScans.swift */; };
+		E51710000000000000000002 /* FileScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51710000000000000000001 /* FileScanner.swift */; };
+		E51710000000000000000004 /* ScanCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51710000000000000000003 /* ScanCache.swift */; };
+		E51710000000000000000006 /* SignatureDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51710000000000000000005 /* SignatureDatabase.swift */; };
 		8805B7A42FCC246600AA4FBA /* libEndpointSecurity.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 8805B7A32FCC246600AA4FBA /* libEndpointSecurity.tbd */; };
 		8805B7AC2FCC246600AA4FBA /* com.ehsanazish.nick.NickExtension.systemextension in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = 8805B7A12FCC246600AA4FBA /* com.ehsanazish.nick.NickExtension.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A17A7E000000000000000002 /* AuthLatencyWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17A7E000000000000000001 /* AuthLatencyWindow.swift */; };
@@ -142,6 +145,9 @@
 
 /* Begin PBXFileReference section */
 		E51705000000000000000001 /* MountedVolumeScans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MountedVolumeScans.swift; path = NickExtension/USB/MountedVolumeScans.swift; sourceTree = SOURCE_ROOT; };
+		E51710000000000000000001 /* FileScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FileScanner.swift; path = NickExtension/Scanner/FileScanner.swift; sourceTree = SOURCE_ROOT; };
+		E51710000000000000000003 /* ScanCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScanCache.swift; path = NickExtension/Scanner/ScanCache.swift; sourceTree = SOURCE_ROOT; };
+		E51710000000000000000005 /* SignatureDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SignatureDatabase.swift; path = NickExtension/Scanner/SignatureDatabase.swift; sourceTree = SOURCE_ROOT; };
 		1E8F435E967C1E411C4372EE /* NickTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NickTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		38DFE5592D83150BDECCFBB9 /* NickIntegrationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NickIntegrationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5CA9A7DC5A8387423EC9412E /* NickHelper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = NickHelper; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -388,6 +394,9 @@
 				F70000000000000000000006 /* RansomwareDetector.swift */,
 				F70000000000000000000008 /* UserHomeDirectoryResolver.swift */,
 				E51705000000000000000001 /* MountedVolumeScans.swift */,
+				E51710000000000000000001 /* FileScanner.swift */,
+				E51710000000000000000003 /* ScanCache.swift */,
+				E51710000000000000000005 /* SignatureDatabase.swift */,
 				A17A7E000000000000000001 /* AuthLatencyWindow.swift */,
 				A51110000000000000000001 /* RuntimeDiagnostics.swift */,
 			);
@@ -857,6 +866,9 @@
 				F70000000000000000000005 /* RansomwareDetector.swift in Sources */,
 				F70000000000000000000007 /* UserHomeDirectoryResolver.swift in Sources */,
 				E51705000000000000000002 /* MountedVolumeScans.swift in Sources */,
+				E51710000000000000000002 /* FileScanner.swift in Sources */,
+				E51710000000000000000004 /* ScanCache.swift in Sources */,
+				E51710000000000000000006 /* SignatureDatabase.swift in Sources */,
 				E40000000000000000000008 /* RansomwareNotePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
