@@ -9,11 +9,13 @@ final class ProtectionStatusTests: XCTestCase {
         let engine = SecurityEngine(endpointAvailability: { health.value })
         engine.activePipelineStatus = .running
         XCTAssertEqual(engine.protectionStatus.state, .checking)
+        XCTAssertNotEqual(engine.menuBarAttentionState, .protected)
         let cards = ProtectionCard.cards(endpointActive: nil, networkState: .enabled,
                                          ransomwareShieldActive: false)
         XCTAssertEqual(cards.filter { $0.status == .checking }.count, 3)
         XCTAssertTrue(cards.allSatisfy { ProtectionFix.fix(for: $0, networkState: .enabled) == nil })
         health.value = .unavailable
+        XCTAssertNotEqual(engine.menuBarAttentionState, .protected)
         XCTAssertEqual(engine.protectionStatus.state, .sensorProblem)
         health.value = .active
         XCTAssertNotEqual(engine.protectionStatus.state, .sensorProblem)

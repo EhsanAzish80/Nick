@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Private
 
     private var statusItem: NSStatusItem?
+    private var lastMenuBarAppearance: (state: MenuBarAttentionState, updateBadge: Bool)?
     private let mainWindowDelegate = MainWindowDelegate()
     private var coordinator: MonitorCoordinator?
     private var endpointExtensionManager: ExtensionManager?
@@ -637,6 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Status Item Setup
 
     private func setupStatusItem() {
+        lastMenuBarAppearance = nil
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = statusItem?.button else { return }
         button.image = statusImage(color: .systemOrange, description: "Nick is starting")
@@ -661,6 +663,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let state = engine.hasCompletedFirstScan
             ? engine.menuBarAttentionState
             : MenuBarAttentionState.review
+        if let lastMenuBarAppearance, lastMenuBarAppearance.state == state,
+           lastMenuBarAppearance.updateBadge == updateBadgeVisible { return }
+        lastMenuBarAppearance = (state, updateBadgeVisible)
 
         switch state {
         case .protected:

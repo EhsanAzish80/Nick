@@ -417,7 +417,8 @@ final class SecurityEngine {
     /// Highest attention level among alerts that are still actionable. Historical
     /// records whose file/process has gone away do not keep the menu-bar icon red.
     var menuBarAttentionState: MenuBarAttentionState {
-        MenuBarAttentionState.evaluate(activeActionableAlerts)
+        let minimum: MenuBarAttentionState = protectionSensorsRunning == true ? .protected : .review
+        return max(minimum, MenuBarAttentionState.evaluate(activeActionableAlerts))
     }
 
     /// Consumer-facing alerts that still have actionable evidence.
@@ -471,6 +472,10 @@ final class SecurityEngine {
         return status.contributesToProtectionStatus || (showInformational && status == .observed)
     }
 
+    private var protectionSensorsRunning: Bool? {
+        endpointAvailability().sensorRunning.map { $0 && activePipelineStatus == .running }
+    }
+
     /// Canonical status/count consumed by every top-level protection surface.
     var protectionStatus: ProtectionStatus {
         protectionStatus(actionableAlerts: activeActionableAlerts)
@@ -481,7 +486,7 @@ final class SecurityEngine {
             actionableAlerts: actionableAlerts.filter { !$0.isTestIndicator },
             incidents: incidentStore.incidents.filter { !$0.alert.isTestIndicator },
             auditIssueCount: auditResults.filter { $0.status != .pass && $0.status != .unknown }.count,
-            sensorRunning: endpointAvailability().sensorRunning.map { $0 && activePipelineStatus == .running }
+            sensorRunning: protectionSensorsRunning
         )
     }
 
