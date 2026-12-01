@@ -93,23 +93,53 @@ final class PersistenceWatcher: MonitorProtocol {
 
     // MARK: - Public API
 
-    /// Scans all known persistence locations and returns the complete item list.
-    ///
-    /// - Returns: All `PersistenceItem` values found across all monitored paths.
-    /// - Throws: `PersistenceWatcherError` if a directory cannot be read.
-    func snapshot() async throws -> [PersistenceItem] {
-        var all: [PersistenceItem] = []
-        for location in Self.scanLocations {
-            let found = await scanDirectory(
-                at: location.path,
-                type: location.type,
-                scope: location.scope
-            )
-            all.append(contentsOf: found)
+    struct Inventory {
+        var items: [PersistenceItem] = []
+        var unavailableSources: [String] = []
+        var availableSources = 0
+
+        var health: RuntimeProviderHealth {
+            .init(provider: "Persistence",
+                  state: unavailableSources.isEmpty ? .available : (availableSources > 0 ? .partial : .unavailable),
+                  message: unavailableSources.isEmpty ? nil : "Could not check " + unavailableSources.joined(separator: ", ") + ".",
+                  recordCount: items.count)
         }
-        all.append(contentsOf: await scanCrontabs())
-        all.append(contentsOf: await scanLoginItems())
-        return all
+    }
+
+    func snapshot() async throws -> [PersistenceItem] {
+        await inventory().items
+    }
+
+    func inventory() async -> Inventory {
+        await inventory(locations: Self.scanLocations, crontab: "/etc/crontab",
+                        loginItemOutput: { try await self.runAppleScript(Self.loginItemsScript) })
+    }
+
+    func inventory(locations: [(path: String, type: PersistenceType, scope: PersistenceScope)],
+                   crontab: String, loginItemOutput: () async throws -> String) async -> Inventory {
+        var inventory = Inventory()
+        for location in locations {
+            do {
+                inventory.items += try await scanDirectory(at: location.path, type: location.type, scope: location.scope)
+                inventory.availableSources += 1
+            } catch {
+                inventory.unavailableSources.append(location.path)
+            }
+        }
+        do {
+            inventory.items += try scanCrontab(at: crontab)
+            inventory.availableSources += 1
+        } catch {
+            inventory.unavailableSources.append(crontab)
+        }
+        do {
+            let raw = try await loginItemOutput()
+            inventory.items += await loginItems(from: raw)
+            inventory.availableSources += 1
+        } catch {
+            inventory.unavailableSources.append("Login Items")
+        }
+        return inventory
     }
 
     // MARK: - Private Scanning
@@ -118,8 +148,7 @@ final class PersistenceWatcher: MonitorProtocol {
         at path: String,
         type: PersistenceType,
         scope: PersistenceScope
-    ) async -> [PersistenceItem] {
-        guard FileManager.default.fileExists(atPath: path) else { return [] }
+    ) async throws -> [PersistenceItem] {
 
         let urls: [URL]
         do {
@@ -128,9 +157,10 @@ final class PersistenceWatcher: MonitorProtocol {
                 includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
                 options: [.skipsHiddenFiles]
             )
-        } catch {
-            Self.logger.error("Cannot read directory \(path): \(error.localizedDescription)")
+        } catch let error as CocoaError where [.fileReadNoSuchFile, .fileNoSuchFile].contains(error.code) {
             return []
+        } catch {
+            throw PersistenceWatcherError.directoryUnreadable(path: path, underlying: error)
         }
 
         var items: [PersistenceItem] = []
@@ -218,14 +248,7 @@ final class PersistenceWatcher: MonitorProtocol {
         )
     }
 
-    /// Returns Login Items registered with System Events.
-    ///
-    /// Requires Automation → System Events TCC permission.
-    /// Returns an empty array silently when access is denied so the rest of the
-    /// persistence scan continues unaffected.
-    private func scanLoginItems() async -> [PersistenceItem] {
-        // Each line: "<name>\t<posix path>"  — tab-delimited to avoid comma ambiguity.
-        let script = """
+    private static let loginItemsScript = """
             tell application "System Events"
                 set output to ""
                 repeat with li in every login item
@@ -234,8 +257,8 @@ final class PersistenceWatcher: MonitorProtocol {
                 return output
             end tell
             """
-        guard let raw = try? await runAppleScript(script), !raw.isEmpty else { return [] }
 
+    private func loginItems(from raw: String) async -> [PersistenceItem] {
         var items: [PersistenceItem] = []
         for line in raw.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -276,23 +299,18 @@ final class PersistenceWatcher: MonitorProtocol {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func scanCrontabs() async -> [PersistenceItem] {
-        var items: [PersistenceItem] = []
-        let etcCrontab = "/etc/crontab"
-        if FileManager.default.fileExists(atPath: etcCrontab) {
-            items.append(PersistenceItem(
-                id: UUID(),
-                type: .cronJob,
-                name: "crontab (system)",
-                path: etcCrontab,
-                executablePath: nil,
-                isEnabled: true,
-                signingStatus: nil,
-                scope: .system,
-                lastModified: (try? FileManager.default.attributesOfItem(atPath: etcCrontab))?[.modificationDate] as? Date
-            ))
+    private func scanCrontab(at path: String) throws -> [PersistenceItem] {
+        let attributes: [FileAttributeKey: Any]
+        do {
+            attributes = try FileManager.default.attributesOfItem(atPath: path)
+        } catch let error as CocoaError where [.fileReadNoSuchFile, .fileNoSuchFile].contains(error.code) {
+            return []
         }
-        return items
+        return [PersistenceItem(
+            id: UUID(), type: .cronJob, name: "crontab (system)", path: path,
+            executablePath: nil, isEnabled: true, signingStatus: nil, scope: .system,
+            lastModified: attributes[.modificationDate] as? Date
+        )]
     }
 
     // MARK: - Signal Generation

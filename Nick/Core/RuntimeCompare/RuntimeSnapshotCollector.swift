@@ -29,11 +29,9 @@ final class RuntimeSnapshotCollector {
         health.append(Self.health("Processes", result: processResult.map { $0.count }))
 
         progress(.init(stage: "Persistence", fraction: 0.20))
-        let persistenceResult: Result<[PersistenceItem], Error>
-        do { persistenceResult = .success(try await PersistenceWatcher().snapshot()) }
-        catch { persistenceResult = .failure(error) }
-        let persistence = ((try? persistenceResult.get()) ?? []).map(Self.persistenceRecord)
-        health.append(Self.health("Persistence", result: persistenceResult.map { $0.count }))
+        let inventory = await PersistenceWatcher().inventory()
+        let persistence = inventory.items.map(Self.persistenceRecord)
+        health.append(inventory.health)
 
         progress(.init(stage: "System and network extensions", fraction: 0.32))
         let extensionResult = await SystemExtensionInventory.capture()

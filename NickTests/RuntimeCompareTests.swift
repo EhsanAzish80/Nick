@@ -225,6 +225,33 @@ final class RuntimeSnapshotComparatorTests: XCTestCase {
         XCTAssertTrue(findings.filter { $0.category == .systemExtension }.isEmpty)
     }
 
+    @MainActor
+    func testPersistenceUnavailableSourceCannotReportARemoval() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let ordinaryFile = dir.appendingPathComponent("observed")
+        try Data().write(to: ordinaryFile)
+        let locations: [(path: String, type: PersistenceType, scope: PersistenceScope)] = [
+            (dir.path, .startupItem, .user)
+        ]
+        let watcher = PersistenceWatcher()
+        let crontab = dir.appendingPathComponent("absent").path
+        let complete = await watcher.inventory(locations: locations, crontab: crontab, loginItemOutput: { "" })
+        XCTAssertEqual(complete.health.state, .available)
+        let partial = await watcher.inventory(locations: locations, crontab: crontab,
+                                              loginItemOutput: { throw CocoaError(.fileReadNoPermission) })
+        XCTAssertEqual(partial.health.state, .partial)
+        XCTAssertEqual(partial.items.map(\.path), [ordinaryFile.resolvingSymlinksInPath().path])
+        XCTAssertEqual(partial.unavailableSources, ["Login Items"])
+        let login = RuntimePersistenceRecord(id: "login", type: "Login Item", scope: "user", name: "Fixture",
+                                            path: "Login Items", executablePath: nil, isEnabled: true,
+                                            signingState: nil, teamID: nil, lastModified: nil)
+        let findings = RuntimeSnapshotComparator.compare(baseline: snapshot(persistence: [login], health: [complete.health]),
+                                                        followUp: snapshot(health: [partial.health]))
+        XCTAssertFalse(findings.contains { $0.category == .persistence && $0.change == .removed })
+    }
+
     func test_partialConnectionInventorySuppressesListenerAndConnectionDifferences() {
         let baseline = snapshot(
             listeners: [RuntimeListenerRecord(
