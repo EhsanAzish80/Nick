@@ -11,6 +11,19 @@ final class SimpleScanResultTests: XCTestCase {
         YARAMatch(ruleName: rule, tags: [], filePath: path, metadata: [:])
     }
 
+    func testIncompleteFolderIsShownEvenWhenThereAreNoFindings() {
+        let folder = URL(fileURLWithPath: "/tmp/ScanFixture", isDirectory: true)
+        let coverage = ManualScanOutcome(checkedFiles: 2, skippedEntries: 1)
+        let partial = SimpleScanResult.fileCheck(target: folder, matches: [], coverage: coverage)
+        XCTAssertEqual(partial.verdict, .review)
+        XCTAssertEqual(partial.headline, "Folder check incomplete")
+        XCTAssertTrue(partial.detail.contains("2 files checked, 1 entry could not be fully checked"))
+        let flagged = SimpleScanResult.fileCheck(target: folder, matches: [match("/tmp/ScanFixture/one")],
+            coverage: coverage, classify: { _ in .threat })
+        XCTAssertEqual(flagged.verdict, .harmful)
+        XCTAssertTrue(flagged.detail.contains("1 entry could not be fully checked"))
+    }
+
     func test_cleanFileReadsAsSafe() {
         let result = SimpleScanResult.fileCheck(target: URL(fileURLWithPath: "/tmp/Tool.app"), matches: [])
         XCTAssertEqual(result.verdict, .clear)

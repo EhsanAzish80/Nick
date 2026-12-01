@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// Matches manually scanned files against Nick's validated, bundled SHA-256 catalog.
 struct BundledHashFileScanner: Sendable {
@@ -97,5 +98,53 @@ struct BundledHashFileScanner: Sendable {
             throw ScannerError.fileUnreadable(url.path)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// Both checks visit each selected regular file. A partial check can still yield
+/// findings, and an unreadable directory counts as one skipped entry.
+struct ManualScanOutcome: Sendable {
+    var matches: [YARAMatch] = []
+    var checkedFiles = 0
+    var skippedEntries = 0
+
+    var coverage: String {
+        let checked = "\(checkedFiles) file\(checkedFiles == 1 ? "" : "s") checked"
+        guard skippedEntries > 0 else { return checked }
+        return "\(checked), \(skippedEntries) entr\(skippedEntries == 1 ? "y" : "ies") could not be fully checked"
+    }
+
+    static func scanFolder(
+        _ root: URL, yara: (URL) throws -> [YARAMatch], hash: (URL) throws -> YARAMatch?
+    ) throws -> ManualScanOutcome {
+        let walkErrors = OSAllocatedUnfairLock(initialState: 0)
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+        guard let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys),
+            options: [], errorHandler: { _, _ in
+                walkErrors.withLock { $0 += 1 }
+                return true
+            }) else { throw BundledHashFileScanner.ScannerError.fileUnreadable(root.path) }
+
+        var outcome = ManualScanOutcome()
+        for case let url as URL in entries {
+            try autoreleasepool {
+                guard let values = try? url.resourceValues(forKeys: keys),
+                      let regular = values.isRegularFile else {
+                    outcome.skippedEntries += 1
+                    return
+                }
+                guard regular, values.isSymbolicLink != true else { return }
+                var complete = true
+                do { outcome.matches += try yara(url) }
+                catch YARAError.fileNotReadable { complete = false }
+                catch YARAError.scanTimeout { complete = false }
+                do {
+                    if let match = try hash(url) { outcome.matches.append(match) }
+                } catch BundledHashFileScanner.ScannerError.fileUnreadable { complete = false }
+                if complete { outcome.checkedFiles += 1 } else { outcome.skippedEntries += 1 }
+            }
+        }
+        outcome.skippedEntries += walkErrors.withLock { $0 }
+        return outcome
     }
 }
