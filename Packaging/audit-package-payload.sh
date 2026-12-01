@@ -30,11 +30,11 @@ PAYLOAD_PATH="${AUDIT_DIR}/Payload"
   exit 65
 }
 
+MANIFEST="${AUDIT_DIR}/paths.txt"
 APPLEDOUBLE_LIST="${AUDIT_DIR}/appledouble-paths.txt"
 gzip -dc "${PAYLOAD_PATH}" \
-  | cpio -it 2>/dev/null \
-  | awk -F/ '$NF ~ /^\._/ { print }' \
-  > "${APPLEDOUBLE_LIST}"
+  | cpio -it 2>/dev/null > "${MANIFEST}"
+awk -F/ '$NF ~ /^\._/ { print }' "${MANIFEST}" > "${APPLEDOUBLE_LIST}"
 
 APPLEDOUBLE_COUNT=$(wc -l < "${APPLEDOUBLE_LIST}" | tr -d ' ')
 print "Installer raw-payload AppleDouble entries: ${APPLEDOUBLE_COUNT}"
@@ -44,3 +44,26 @@ if (( APPLEDOUBLE_COUNT > 0 )); then
   sed -n '1,20p' "${APPLEDOUBLE_LIST}" >&2
   exit 1
 fi
+
+# Nick's synchronized resources should never contain a Finder sibling copy.
+# Limit the check to synchronized, project-owned resources, leaving vendor bundles alone.
+awk '
+  { paths[$0] = 1 }
+  END {
+    for (p in paths) {
+      if (p ~ /\/(Nick\.app|com\.ehsanazish\.nick\.NickExtension\.systemextension)\/Contents\/Resources\/(Rules\/([^\/]+\/)*)?[^\/]+ ([2-9]|[1-9][0-9]+)\.(json|swift|yar|yara)$/) {
+        base = p
+        sub(/ ([2-9]|[1-9][0-9]+)\.(json|swift|yar|yara)$/, "", base)
+        ext = p; sub(/^.*\./, "", ext); base = base "." ext
+        if (base in paths) { print "Duplicate Nick package resource: " p; failed = 1 }
+      }
+      if (p ~ /\/Library\/PrivilegedHelperTools\/com\.ehsanazish\.nick\.helper$/ ||
+          p ~ /\/Contents\/(MacOS|Library\/LaunchServices)\/NickHelper$/ ||
+          p ~ /\/LaunchDaemons\/com\.ehsanazish\.nick\.helper\.plist$/) {
+        print "Inactive NickHelper was included in the package: " p
+        failed = 1
+      }
+    }
+    exit failed
+  }
+' "${MANIFEST}"

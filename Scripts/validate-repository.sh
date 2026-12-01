@@ -43,6 +43,15 @@ done < <(ruby -e '
   end
 ' "$review_scope")
 
+# Xcode folder synchronization includes untracked sibling copies in local builds.
+while IFS= read -r -d '' file; do
+  if [[ "$file" =~ ^(.*)\ ([2-9]|[1-9][0-9]+)\.(swift|json|yar|yara)$ ]] &&
+     [[ -f "${BASH_REMATCH[1]}.${BASH_REMATCH[3]}" ]]; then
+    echo "Duplicate Xcode source or resource: $file" >&2
+    exit 1
+  fi
+done < <(find Nick NickExtension NickNetFilter NickUninstaller NickHelper NickTests NickIntegrationTests Rules -type f -print0)
+
 while IFS= read -r file; do
   case "$file" in
     *.p12|*.p8|*.mobileprovision|*.provisionprofile|*.pkg|*.dmg|*.xcresult/*)
