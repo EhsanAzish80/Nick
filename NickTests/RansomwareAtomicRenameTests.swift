@@ -642,6 +642,28 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         XCTAssertFalse(routine("/Users/test/Documents/file", destination))
     }
 
+    func testWhatsAppStagingDiagnosticsPreserveExistingExceptionDecisions() {
+        let root = "/Users/test/Library/Caches/net.whatsapp.WhatsApp/org.sparkle-project.Sparkle/Installation/slot/WhatsApp.app/Contents/Resources/Model.momd/"
+        let diagnostics = UpdaterRenameDiagnostics()
+        for team in [nil, "OTHERTEAM", "57T9237FN3"] as [String?] {
+            for apple in [false, true] {
+                for destination in [root + "Model.mom", root + "Model.mom.locked", "/Users/test/Documents/Model.mom"] {
+                    let decision = ScopedUpdaterRenamePolicy.whatsAppStagedResourceDecision(
+                        actorIsAppleDitto: apple, validatedBundleTeam: team,
+                        source: root + ".BC.T_input", destination: destination)
+                    XCTAssertEqual(decision == .matched,
+                        ScopedUpdaterRenamePolicy.matchesWhatsAppStagedResourceRename(
+                            actorIsAppleDitto: apple, validatedBundleTeam: team,
+                            source: root + ".BC.T_input", destination: destination))
+                    diagnostics.record(decision)
+                }
+            }
+        }
+        XCTAssertEqual(diagnostics.snapshot(), ["matched": 1, "wrongTeam": 1,
+            "validationUnavailable": 1, "shapeMismatch": 15])
+        XCTAssertEqual(UpdaterRenameDiagnostics().snapshot().values.reduce(0, +), 0)
+    }
+
     func testReportedWhatsAppFrameworkModelStagingRequiresValidatedTeam() {
         let root = "/Users/test/Library/Caches/net.whatsapp.WhatsApp/org.sparkle-project.Sparkle/Installation/R4c2lLhnc/WhatsApp.app/Contents/Frameworks/SharedModules.framework/Versions/A/Resources/BizModel.momd/"
         let source = root + ".BC.T_Kp4VWg"
