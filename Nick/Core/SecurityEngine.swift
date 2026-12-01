@@ -1126,11 +1126,30 @@ final class SecurityEngine {
         }
     }
 
-    /// Trusts a user-confirmed application/process for future behavioural
-    /// correlation. Exact malware hash detections are intentionally excluded
-    /// from this preference.
+    /// Review-only behavior retains its existing learning/suppression flow.
+    /// Eligible protected observations receive a notification-only preference;
+    /// this never grants file access, actor-wide trust or an enforcement allow.
     func alwaysAllowBehavior(from alertID: UUID) {
+        // Adding a settings preference requires the existing reducing-action
+        // authorization even when the incident itself is only marked reviewed.
         performAuthenticatedIncidentAction(.alwaysAllowed, alertID: alertID) { [weak self] alert in
+            if alert.hasProtectedEvidence {
+                guard let self else { return }
+                guard let current = self.alerts.first(where: { $0.id == alertID }),
+                      let approvedContext = SuppressionRule.protectedNotificationFingerprint(for: alert),
+                      SuppressionRule.protectedNotificationFingerprint(for: current) == approvedContext,
+                      let preference = self.incidentStore.protectedNotificationPreference(for: current) else {
+                    self.incidentActionRetryMessage = "Nick could not verify an eligible exact notification preference. Protection and alerts are unchanged."
+                    return
+                }
+                self.incidentStore.performAuthenticatedUserAction(.reviewed, alertID: alertID, notificationPreferenceContext: preference.protectedNotificationContext)
+                self.suppressionRules = self.suppressionRules.filter {
+                    $0.protectedNotificationContext != preference.protectedNotificationContext
+                } + [preference]
+                self.configureIncidentStore()
+                self.syncAlertsFromStore()
+                return
+            }
             guard let self,
                   let process = TrustedProcessList.eligibleProcess(in: alert),
                   case .signed(let teamID, let signingID?) = process.signingStatus,
@@ -1158,6 +1177,10 @@ final class SecurityEngine {
             }
             syncAlertsFromStore()
         }
+    }
+
+    func canQuietProtectedNotifications(_ alert: ThreatAlert) -> Bool {
+        SuppressionRule.protectedNotificationFingerprint(for: alert) != nil
     }
 
     /// Whether this review action feeds the two-occurrence local learning
@@ -1252,12 +1275,14 @@ final class SecurityEngine {
                 return
             }
             self.nextIncidentStoreAuthorization = approval.authorizationExternalForm
+            self.nextSecuritySettingsAuthorization = approval.authorizationExternalForm
+            self.incidentActionRetryMessage = nil
             request.mutation(alert)
             // A guarded mutation may decide it cannot safely change state.
             // Do not let that approval authorize a later, unrelated write.
             self.nextIncidentStoreAuthorization = nil
+            self.nextSecuritySettingsAuthorization = nil
             self.pendingIncidentAction = nil
-            self.incidentActionRetryMessage = nil
             self.syncAlertsFromStore()
         }
     }

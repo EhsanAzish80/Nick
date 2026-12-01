@@ -3,6 +3,7 @@
 // Licensed under AGPL-3.0. See LICENSE for details.
 
 import Foundation
+import CryptoKit
 
 // MARK: - SuppressionType
 
@@ -32,9 +33,9 @@ enum SuppressionType: String, Codable, CaseIterable {
 
 /// A user-defined rule that prevents specific alerts from being raised.
 ///
-/// Suppression rules are evaluated in `ThreatCorrelator` before an alert is
-/// emitted. Any alert that matches at least one active rule is silently discarded
-/// and a suppression event is logged via the alert pipeline (`emitAlert`).
+/// Ordinary rules suppress review-only alerts at incident ingest. Explicit
+/// protected-notification preferences instead retain the original protected
+/// incident and evidence, and quiet only exactly matching repeat notifications.
 struct SuppressionRule: Codable, Identifiable, Equatable {
     let id: UUID
     var type: SuppressionType
@@ -49,6 +50,8 @@ struct SuppressionRule: Codable, Identifiable, Equatable {
     /// Learned approvals expire so long-running or newly compromised software
     /// cannot retain a permanent blind spot.
     var expiresAt: Date?
+    /// Versioned exact context for notification-only preferences. Never an enforcement allow.
+    var protectedNotificationContext: String?
 
     init(
         id: UUID = UUID(),
@@ -66,10 +69,65 @@ struct SuppressionRule: Codable, Identifiable, Equatable {
         self.createdAt = createdAt
         self.behaviorContext = behaviorContext
         self.expiresAt = expiresAt
+        self.protectedNotificationContext = nil
     }
 
     var isActive: Bool {
         expiresAt.map { $0 > Date() } ?? true
+    }
+
+    /// Deliberately separate from the legacy title/reason fingerprint. Missing,
+    /// mixed, unsigned, blocked or confirmed-threat evidence is ineligible.
+    /// All target/operation metadata is bound exactly; a changed field requires
+    /// a new decision, including stronger evidence or a different target store.
+    static func protectedNotificationFingerprint(for alert: ThreatAlert) -> String? {
+        guard alert.hasProtectedEvidence, !alert.contributingSignals.isEmpty,
+              alert.severity != .critical else { return nil }
+        let eligibleRules: Set<String> = ["mass_file_rename", "credential_store_access", "keychain_secret_read"]
+        var identities = Set<String>()
+        var contexts: [String] = []
+        for signal in alert.contributingSignals {
+            guard signal.source == .endpointSecurity, signal.severity != .critical,
+                  eligibleRules.contains(EvidenceRulePolicy.ruleID(for: signal)),
+                  let process = signal.processInfo, process.path.hasPrefix("/"),
+                  case .signed(let team, let signingID?) = process.signingStatus,
+                  !team.isEmpty, !signingID.isEmpty,
+                  (signal.fileInfo?.sha256Hash ?? "").isEmpty,
+                  signal.metadata["sha256"] == nil,
+                  signal.metadata["remediationStatus"] == nil,
+                  signal.metadata["endpointDecision"] == nil || signal.metadata["endpointDecision"] == "allow",
+                  signal.metadata["response"] == nil || signal.metadata["response"] == "alert-only"
+            else { return nil }
+            let ruleID = EvidenceRulePolicy.ruleID(for: signal)
+            if ruleID == "mass_file_rename" {
+                guard signal.metadata["response"] == "alert-only",
+                      signal.metadata["renameSource"]?.hasPrefix("/") == true,
+                      signal.metadata["renameDestination"]?.hasPrefix("/") == true else { return nil }
+            } else {
+                guard signal.metadata["credentialOperation"] == "read",
+                      signal.fileInfo?.path.hasPrefix("/") == true,
+                      !(signal.metadata["credentialStore"] ?? "").isEmpty,
+                      ["inform", "silent"].contains(signal.metadata["deliveryLevel"] ?? "") else { return nil }
+            }
+            let identity = team + "|" + signingID
+            identities.insert(identity)
+            var fields = signal.metadata
+            fields["scope.actor"] = identity
+            fields["scope.executable"] = process.path
+            fields["scope.rule"] = ruleID
+            fields["scope.file"] = signal.fileInfo?.path ?? ""
+            fields["scope.severity"] = String(describing: signal.severity)
+            fields["scope.title"] = signal.title
+            fields["scope.arguments"] = (try? JSONEncoder().encode(process.arguments)).map { $0.base64EncodedString() } ?? ""
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            guard let data = try? encoder.encode(fields) else { return nil }
+            contexts.append(data.base64EncodedString())
+        }
+        guard identities.count == 1 else { return nil }
+        let canonical = [alert.title, String(describing: alert.severity), String(alert.score)] + contexts.sorted()
+        guard let data = try? JSONEncoder().encode(canonical) else { return nil }
+        return "protected-notifications-v1:" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     static func contextFingerprint(for alert: ThreatAlert) -> String {
