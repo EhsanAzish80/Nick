@@ -28,7 +28,7 @@ final class MainWindowLocatorTests: XCTestCase {
             delegate.openMainWindowAction = { sceneRequests += 1 }
             delegate.openMainWindow()
             XCTAssertTrue(window.isVisible)
-            XCTAssertEqual(sceneRequests, 1)
+            XCTAssertEqual(sceneRequests, 0, "An existing window must not be recreated")
         }
     }
 
@@ -64,8 +64,36 @@ final class MainWindowLocatorTests: XCTestCase {
             var sceneRequests = 0
             delegate.openMainWindowAction = { sceneRequests += 1 }
             delegate.openAlert(alertID, notificationCenter: center)
-            XCTAssertEqual(sceneRequests, 1)
+            XCTAssertEqual(sceneRequests, 0, "An existing window must not be recreated")
             await fulfillment(of: [navigated], timeout: 1)
+        }
+    }
+
+    @MainActor
+    func testCloseAfterMenuClickIsNotUndoneByDeferredFocusRepair() async {
+        await withMainWindow { window, delegate in
+            delegate.openMainWindow()
+            XCTAssertTrue(window.isVisible)
+            XCTAssertFalse(window.delegate?.windowShouldClose?(window) ?? true)
+            XCTAssertFalse(window.isVisible)
+            try? await Task.sleep(for: .milliseconds(200))
+            XCTAssertFalse(window.isVisible, "A focus callback must not reopen a window the user closed")
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+        }
+    }
+
+    @MainActor
+    func testRepeatedMenuClicksFocusOneExistingWindowWithoutSceneRecreation() async {
+        await withMainWindow { window, delegate in
+            var recreated = 0
+            delegate.openMainWindowAction = { recreated += 1 }
+            let windowNumber = window.windowNumber
+            for _ in 0..<3 { delegate.openMainWindow() }
+            try? await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(recreated, 0)
+            XCTAssertEqual(window.windowNumber, windowNumber)
+            XCTAssertTrue(window.isVisible)
+            XCTAssertEqual(NSApp.activationPolicy(), .regular)
         }
     }
 

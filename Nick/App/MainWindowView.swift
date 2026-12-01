@@ -151,9 +151,9 @@ struct MainWindowView: View {
                 openWindow(id: "main")
             }
         }
-        .onDisappear {
-            NSApp.setActivationPolicy(.accessory)
-        }
+        // View disappearance is not a window close (SwiftUI can replace this
+        // hierarchy while its window remains visible). MainWindowDelegate owns
+        // the explicit close-to-menu-bar transition.
         .onReceive(NotificationCenter.default.publisher(for: .nickScanFileRequest)) { note in
             // Store the URL on the engine so the scanner view can pick it up
             // when it appears — avoids the race where the scanner view's
