@@ -45,3 +45,7 @@ Separate PR on `fix/issue-161-scoped-notification-preferences` targets this rele
 ## Issue #139 activation follow-up
 
 Separate `fix/issue-139-window-activation-followup` branch addresses unnecessary scene recreation for an existing window, delayed focus undoing a user close, and view-disappearance activation-policy coupling. Matched Xcode UI class: original 3 passed / 4 failed; fixed 7 passed. Current-head CI and installed menu-bar/scene validation pending. No merge or release.
+
+## Local private 5121 assembly (2026-12-01)
+
+The local `fix/private-5.1.7-5121` branch carries #162–#166 by cherry-pick for combined testing. The PRs and remote release branch are not merged. #163 current-head CI passed; other current-head CI remains independently tracked. See `Validation/private-build-5121/` for configuration and honest installed gates. #164 adds diagnostics only; #165 distinguishes intended recurrence batching from unproven loss; #166 reproduces and corrects Gradle rollback extension classification. Combined tests and signed/notarized packaging must pass before installation.
