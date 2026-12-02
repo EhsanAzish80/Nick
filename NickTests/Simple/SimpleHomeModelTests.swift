@@ -224,6 +224,42 @@ final class SimpleHomeModelTests: XCTestCase {
 
     // MARK: Mac settings
 
+    func testUnknownRemoteLoginIsVisibleWithoutProducingAFixIssue() {
+        func result(_ check: SystemCheckType, _ status: CheckStatus) -> SystemCheckResult {
+            SystemCheckResult(id: UUID(), check: check, status: status, currentValue: "",
+                              expectedValue: "", description: "", recommendation: nil)
+        }
+        let results = [result(.firewall, .pass), result(.remoteLogin, .unknown)]
+        let summary = MacSettingsSummary.make(from: results)
+        XCTAssertEqual(summary.total, 2)
+        XCTAssertEqual(summary.onCount, 1)
+        XCTAssertEqual(summary.unverifiedCount, 1)
+        XCTAssertEqual(summary.segments, [true])
+        XCTAssertEqual(summary.headline, "1 of 1 checked settings meet recommendations · 1 unverified")
+        XCTAssertNil(summary.fix)
+        XCTAssertTrue(AttentionIssue.issues(
+            endpointProtectionActive: true,
+            auditIssues: results.filter { $0.status.requiresAttention }.count,
+            persistenceIssues: 0, processIssues: 0, networkIssues: 0).isEmpty)
+
+        let enabled = [result(.firewall, .pass), result(.remoteLogin, .fail)]
+        let enabledSummary = MacSettingsSummary.make(from: enabled)
+        XCTAssertEqual(enabledSummary.fix?.title, "Turn Off Remote Login")
+        XCTAssertEqual(enabled.filter { $0.status.requiresAttention }.count, 1)
+        XCTAssertEqual(enabledSummary.segments, [true, false])
+    }
+
+    func testAllUnverifiedSettingsStayUnverifiedWithoutFailureSegments() {
+        let result = SystemCheckResult(id: UUID(), check: .remoteLogin, status: .unknown,
+            currentValue: "Unknown", expectedValue: "Disabled", description: "", recommendation: nil)
+        let summary = MacSettingsSummary.make(from: [result])
+        XCTAssertEqual(summary.headline, "Mac security settings couldn’t be verified")
+        XCTAssertEqual(summary.unverifiedCount, 1)
+        XCTAssertTrue(summary.segments.isEmpty)
+        XCTAssertNil(summary.fix)
+        XCTAssertTrue(CheckStatus.warning.requiresAttention)
+    }
+
     func test_macSettingsPicksTheMostImportantFix() {
         func result(_ check: SystemCheckType, _ status: CheckStatus) -> SystemCheckResult {
             SystemCheckResult(id: UUID(), check: check, status: status, currentValue: "",

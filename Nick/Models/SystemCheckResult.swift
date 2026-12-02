@@ -77,6 +77,11 @@ enum CheckStatus: String, Codable, Sendable, CaseIterable {
 
     // MARK: - Helpers
 
+    /// A confirmed configuration issue for the app's fix counts and actions.
+    var requiresAttention: Bool {
+        self == .fail || self == .warning
+    }
+
     /// SF Symbol name for this status.
     var systemImage: String {
         switch self {

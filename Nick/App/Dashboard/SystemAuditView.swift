@@ -36,7 +36,7 @@ struct SystemAuditView: View {
         engine.auditResults.filter { $0.check != .xprotect }
     }
     private var passCount: Int { engine.auditResults.filter { $0.status == .pass }.count }
-    private var issueCount: Int { engine.auditResults.filter { $0.status != .pass && $0.status != .unknown }.count }
+    private var issueCount: Int { engine.auditResults.filter { $0.status.requiresAttention }.count }
 
     /// Days since last XProtect update — kept for the XProtect definitions display row only.
     private var signatureAgeDays: Int {
@@ -857,7 +857,7 @@ private struct AuditResultRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 // Fix deep link for non-passing checks
-                if result.status != .pass, let fix = fixLink(for: result) {
+                if result.status.requiresAttention, let fix = fixLink(for: result) {
                     AuditFixLink(label: fix.label, destination: fix.destination)
                         .padding(.top, NickSpacing.xs)
                 }

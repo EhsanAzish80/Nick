@@ -36,7 +36,7 @@ struct SimpleScanView: View {
     private var quickResult: SimpleScanResult {
         let issues = AttentionIssue.issues(
             endpointProtectionActive: true,
-            auditIssues: engine.auditResults.filter { $0.status != .pass }.count,
+            auditIssues: engine.auditResults.filter { $0.status.requiresAttention }.count,
             persistenceIssues: engine.persistenceItems.filter { $0.signingStatus?.isSuspicious == true }.count,
             processIssues: engine.processes.filter { $0.signingStatus == .unsigned || $0.signingStatus == .invalid }.count,
             networkIssues: engine.connections.filter { $0.isShellProcess && $0.isOutbound }.count

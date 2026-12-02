@@ -8,6 +8,17 @@ monotonically increasing macOS bundle build number.
 
 ## [Unreleased]
 
+## [5.1.7 build 5126] - 2026-12-02
+
+### Fixed
+
+- Explain unavailable Remote Login checks accurately and exclude unknown settings from fix prompts and failure segments. Confirmed enabled and disabled settings retain their correct actions.
+- Verified after private 5126 installation, with all 1,241 local Xcode tests passing.
+
+### Reviewed
+
+- Code-scanning alert #62 concerns a reserved RFC 3849 documentation address in a normalization unit test. The alert was reviewed and resolved as a false positive, preserving the test coverage.
+
 ## [5.1.7] - 2026-12-01
 
 ### Fixed

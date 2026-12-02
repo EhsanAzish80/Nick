@@ -14,8 +14,8 @@ material, or malware sample.
 | 4.6.3 | Critical security fixes only, until 2026-11-16; unsupported after that |
 | Earlier releases and modified builds | Not supported |
 
-The current supported release is Nick 5.1.7 (build 5125). Users on earlier
-versions should review the [5.1.7 release notes](Packaging/Release/v5.1.7/RELEASE_NOTES.md)
+The current supported release is Nick 5.1.7 (build 5126). Users on earlier
+versions should review the [5.1.7 build 5126 release notes](Packaging/Release/v5.1.7-build5126/RELEASE_NOTES.md)
 and update through the official release or update feed.
 
 Only artifacts published through the

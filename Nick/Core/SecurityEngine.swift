@@ -485,7 +485,7 @@ final class SecurityEngine {
         ProtectionStatus.evaluate(
             actionableAlerts: actionableAlerts.filter { !$0.isTestIndicator },
             incidents: incidentStore.incidents.filter { !$0.alert.isTestIndicator },
-            auditIssueCount: auditResults.filter { $0.status != .pass && $0.status != .unknown }.count,
+            auditIssueCount: auditResults.filter { $0.status.requiresAttention }.count,
             sensorRunning: protectionSensorsRunning
         )
     }
@@ -864,7 +864,7 @@ final class SecurityEngine {
             processes: processes.count,
             network: connections.count,
             persistence: persistenceItems.count,
-            auditIssues: auditResults.filter { $0.status != .pass }.count,
+            auditIssues: auditResults.filter { $0.status.requiresAttention }.count,
             health: healthScore
         )
 

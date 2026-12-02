@@ -482,24 +482,31 @@ struct MacSettingsSummary: Equatable {
 
     let onCount: Int
     let total: Int
-    /// One entry per check, `true` when on, ordered on-first for the bar.
+    let unverifiedCount: Int
+    /// One entry per verified check, `true` when on, ordered on-first for the bar.
     let segments: [Bool]
     let fix: Fix?
 
     var headline: String {
-        total == 0
-            ? "Nick hasn’t checked your Mac’s settings yet"
-            : "\(onCount) of \(total) recommended settings are on"
+        guard total > 0 else { return "Nick hasn’t checked your Mac’s settings yet" }
+        let checked = total - unverifiedCount
+        guard checked > 0 else { return "Mac security settings couldn’t be verified" }
+        if unverifiedCount > 0 {
+            return "\(onCount) of \(checked) checked settings meet recommendations · \(unverifiedCount) unverified"
+        }
+        return "\(onCount) of \(total) recommended settings are on"
     }
 
     static func make(from results: [SystemCheckResult]) -> MacSettingsSummary {
         let on = results.filter { $0.status == .pass }.count
-        let failing = results.filter { $0.status == .fail || $0.status == .warning }
+        let failing = results.filter { $0.status.requiresAttention }
+        let unverified = results.filter { $0.status == .unknown }.count
         let top = failing.min { priority($0.check) < priority($1.check) }
         return MacSettingsSummary(
             onCount: on,
             total: results.count,
-            segments: Array(repeating: true, count: on) + Array(repeating: false, count: results.count - on),
+            unverifiedCount: unverified,
+            segments: Array(repeating: true, count: on) + Array(repeating: false, count: failing.count),
             fix: top.map { fix(for: $0.check) }
         )
     }

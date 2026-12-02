@@ -382,7 +382,9 @@ final class SystemAuditor: MonitorProtocol {
             status: enabled.map { $0 ? .fail : .pass } ?? .unknown,
             currentValue: enabled.map { $0 ? "Enabled" : "Disabled" } ?? "Unknown",
             expectedValue: "Disabled",
-            description: "Remote Login enables SSH access to your Mac. Disable it unless actively needed.",
+            description: enabled == nil
+                ? "Nick couldn’t read the Remote Login setting. Confirm it in System Settings → General → Sharing."
+                : "Remote Login enables SSH access to your Mac. Disable it unless actively needed.",
             recommendation: enabled == true ? "Disable Remote Login in System Settings → General → Sharing." : nil
         )
     }

@@ -409,7 +409,7 @@ struct OverviewDetailView: View {
 
     // MARK: - Derived
 
-    private var auditIssues:       Int { engine.auditResults.filter { $0.status != .pass }.count }
+    private var auditIssues:       Int { engine.auditResults.filter { $0.status.requiresAttention }.count }
     private var persistenceIssues: Int { engine.persistenceItems.filter { $0.signingStatus?.isSuspicious == true }.count }
     private var processIssues:     Int { engine.processes.filter { $0.signingStatus == .unsigned || $0.signingStatus == .invalid }.count }
     private var networkIssues:     Int { engine.connections.filter { $0.isShellProcess && $0.isOutbound }.count }
