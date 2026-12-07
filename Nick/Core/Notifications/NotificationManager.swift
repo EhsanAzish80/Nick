@@ -23,8 +23,8 @@ import os
 /// ```
 ///
 /// **Filtering rules:**
-/// - `.info` severity alerts are always suppressed (trusted-app activity).
-/// - Alerts below the user's configured threshold (`notificationThresholdRaw`) are suppressed.
+/// - Silent observations do not notify.
+/// - Ordinary alerts respect `notificationThresholdRaw`; essential status and confirmed-threat notices remain visible.
 @MainActor
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 
@@ -166,7 +166,11 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     @discardableResult
     func send(for alert: ThreatAlert) async -> Bool {
         let presentation = Self.presentation(for: alert)
-        guard presentation.deliveryLevel != .silent else { return false }
+        let threshold = notificationThreshold
+        guard Self.meetsDeliveryThreshold(alert, threshold: threshold) else {
+            Self.log.debug("Alert '\(alert.title)' filtered by notification delivery policy")
+            return false
+        }
 
         // macOS does not throw from add() when permission is denied — it silently
         // discards the notification. Check authorization first and bail early with
@@ -180,12 +184,6 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         }
         guard settings.alertStyle != .none else {
             Self.log.warning("Nick's notification style is 'None' in System Settings — no banner will appear. Fix: System Settings → Notifications → Nick → set to Banners or Alerts")
-            return false
-        }
-
-        let threshold = notificationThreshold
-        guard presentation.requiresVisibleDelivery || alert.severity >= threshold else {
-            Self.log.debug("Alert '\(alert.title)' below threshold (\(threshold.displayName)) — suppressed")
             return false
         }
 
@@ -283,6 +281,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         content.userInfo["nickSilentRefresh"] as? Bool == true ? [] : [.banner, .sound, .badge]
     }
 
+    /// Notification filtering never alters the incident or enforcement decision.
+    static func meetsDeliveryThreshold(_ alert: ThreatAlert, threshold: SignalSeverity) -> Bool {
+        let presentation = presentation(for: alert)
+        return presentation.deliveryLevel != .silent
+            && (presentation.requiresVisibleDelivery || alert.severity >= threshold)
+    }
+
     struct Presentation: Equatable {
         let requiresVisibleDelivery: Bool
         let isDocumentedUninstall: Bool
@@ -327,8 +332,18 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
                     ["blocked", "quarantined", "quarantine-failed"].contains($0)
                 } == true
         }
+        let requiresVisibleDelivery = isCaptureActivation || signals.contains { signal in
+            signal.source == .yara
+                || ["yara_match", "exact_hash_match", "protection_continuity", "protection_unavailable"]
+                    .contains(signal.metadata["reason"] ?? signal.metadata["rule"] ?? "")
+                || signal.metadata["endpointDecision"] == "deny"
+                || signal.metadata["remediationStatus"].map {
+                    ["blocked", "quarantined", "quarantine-failed"].contains($0)
+                } == true
+        }
         let deliveryLevel: DeliveryLevel
-        if neverDowngrade { deliveryLevel = .interrupt }
+        if requiresVisibleDelivery { deliveryLevel = isCaptureActivation ? .inform : .interrupt }
+        else if neverDowngrade { deliveryLevel = .interrupt }
         else if explicit == "silent" { deliveryLevel = .silent }
         else if explicit == "interrupt" { deliveryLevel = .interrupt }
         else if alert.severity >= .high { deliveryLevel = .interrupt }
@@ -338,7 +353,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             $0.metadata["responsibleAppBundleID"] ?? $0.metadata["responsibleAppName"]
         }.first ?? "nick"
         return Presentation(
-            requiresVisibleDelivery: deliveryLevel != .silent,
+            requiresVisibleDelivery: requiresVisibleDelivery,
             isDocumentedUninstall: false,
             title: isCaptureActivation ? alert.title : nil,
             body: isCaptureActivation ? alert.description : nil,
