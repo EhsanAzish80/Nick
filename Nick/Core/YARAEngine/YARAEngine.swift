@@ -386,8 +386,8 @@ final class YARAEngine: @unchecked Sendable {
         return try Self.result(for: code, path: path, holder: holder)
     }
 
-    /// Only reconsider the affected heuristic. Original signature/family matches
-    /// survive even when their bytes occur inside the known source. No archive
+    /// Reconsider only the named source-self-matching rules. Other signatures
+    /// survive even when their bytes occur inside known source text. No archive
     /// is extracted and no path, extension, signer or outer-file hash is trusted.
     private func recheckKnownRuleSource(_ matches: [YARAMatch], data: Data,
                                        rules: UnsafeMutablePointer<YR_RULES>, path: String,
@@ -512,32 +512,53 @@ enum KnownYARASourceEvidence {
     static let maximumBytes = 16 * 1_024 * 1_024
     static let maximumCandidates = 64
     static let maximumCopies = 8
-    fileprivate static let sourceLength = 4_390
-    private static let sourceDigest = "b9580fa55be3fc7c6054bf0f49466a5b24fd22f65730ac605e4b6e29568cfeb5"
-    private static let marker = Data("// Nick YARA Rules — macOS credential-access behaviour".utf8)
+
+    private struct Source: Sendable {
+        let length: Int
+        let digest: String
+        let marker: Data
+    }
+
+    // Exact, reviewed source sections, not outer files or archive identities.
+    // Source changes deliberately fail closed until reviewed and repinned.
+    private static let sources = [
+        Source(length: 4_390,
+               digest: "b9580fa55be3fc7c6054bf0f49466a5b24fd22f65730ac605e4b6e29568cfeb5",
+               marker: Data("// Nick YARA Rules — macOS credential-access behaviour".utf8)),
+        Source(length: 3_524,
+               digest: "0cfadb49a24ec99b60ab6c1928b208becc73792c301f4ca7953f9484cff5b0b2",
+               marker: Data("// Nick bundled family signatures — https://github.com/eset/malware-ioc".utf8)),
+    ]
+    fileprivate static let sourceLength = sources.map(\.length).min()!
 
     static func isAffected(_ match: YARAMatch) -> Bool {
-        match.ruleName == "macos_stealer_credential_harvest"
-            && YARAVerdictPolicy.ruleClass(ruleName: match.ruleName, metadata: match.metadata) == .behavior
+        let ruleClass = YARAVerdictPolicy.ruleClass(ruleName: match.ruleName, metadata: match.metadata)
+        if match.ruleName == "macos_stealer_credential_harvest" {
+            return ruleClass == .behavior
+        }
+        return ruleClass == .signature &&
+            (match.ruleName == "ESET_Keydnap_Downloader" || match.ruleName == "ESET_Keydnap_Backdoor")
     }
 
     static func maskedCopy(_ data: Data) -> Data? {
         guard data.count <= maximumBytes, data.count >= sourceLength else { return nil }
-        var cursor = data.startIndex
         var candidates = 0
         var ranges: [Range<Data.Index>] = []
-        while cursor < data.endIndex,
-              let found = data.range(of: marker, in: cursor..<data.endIndex) {
-            candidates += 1
-            guard candidates <= maximumCandidates else { return nil }
-            cursor = found.upperBound
-            guard data.endIndex - found.lowerBound >= sourceLength else { continue }
-            let range = found.lowerBound..<(found.lowerBound + sourceLength)
-            let digest = SHA256.hash(data: data[range]).map { String(format: "%02x", $0) }.joined()
-            if digest == sourceDigest {
-                guard ranges.count < maximumCopies else { return nil }
-                ranges.append(range)
-                cursor = range.upperBound
+        for source in sources {
+            var cursor = data.startIndex
+            while cursor < data.endIndex,
+                  let found = data.range(of: source.marker, in: cursor..<data.endIndex) {
+                candidates += 1
+                guard candidates <= maximumCandidates else { return nil }
+                cursor = found.upperBound
+                guard data.endIndex - found.lowerBound >= source.length else { continue }
+                let range = found.lowerBound..<(found.lowerBound + source.length)
+                let digest = SHA256.hash(data: data[range]).map { String(format: "%02x", $0) }.joined()
+                if digest == source.digest {
+                    guard ranges.count < maximumCopies else { return nil }
+                    ranges.append(range)
+                    cursor = range.upperBound
+                }
             }
         }
         guard !ranges.isEmpty else { return nil }
