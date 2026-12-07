@@ -86,7 +86,7 @@ final class SimpleActivityFeedTests: XCTestCase {
         )
     }
 
-    private func sensitiveManagementAlert(command: String) throws -> ThreatAlert {
+    private func sensitiveManagementAlert(command: String) async throws -> ThreatAlert {
         XCTAssertTrue(TamperProtectionPolicy.isSensitiveSystemExtensionCommand(
             arguments: ["systemextensionsctl", command]
         ))
@@ -101,7 +101,8 @@ final class SimpleActivityFeedTests: XCTestCase {
                 threatFamily: "tamper"
             )
         )
-        let finding = try XCTUnwrap(ExtensionFinding(event: event))
+        let resolvedFinding = await ExtensionFinding.resolve(event: event)
+        let finding = try XCTUnwrap(resolvedFinding)
         return ThreatAlert(
             score: finding.score,
             content: AlertContent(
@@ -232,9 +233,9 @@ final class SimpleActivityFeedTests: XCTestCase {
         XCTAssertEqual(hero.title, "Protected")
     }
 
-    func test_sensitiveSystemExtensionCommandsRemainNeedsActionInBothModes() throws {
+    func test_sensitiveSystemExtensionCommandsRemainNeedsActionInBothModes() async throws {
         for command in ["uninstall", "reset"] {
-            let alert = try sensitiveManagementAlert(command: command)
+            let alert = try await sensitiveManagementAlert(command: command)
             XCTAssertTrue(alert.hasProtectedEvidence, command)
             XCTAssertTrue(alert.isActionableUserFinding, command)
 
@@ -296,7 +297,7 @@ final class SimpleActivityFeedTests: XCTestCase {
         XCTAssertTrue(presented.explanation.contains("Permission denied"))
     }
 
-    func test_blockedTamperIsProtectedAndListedAsBlockedInSimple() throws {
+    func test_blockedTamperIsProtectedAndListedAsBlockedInSimple() async throws {
         let event = ESEvent(
             eventType: .notifyWrite,
             processPath: "/bin/mv",
@@ -313,7 +314,8 @@ final class SimpleActivityFeedTests: XCTestCase {
                 ]
             )
         )
-        let finding = try XCTUnwrap(ExtensionFinding(event: event))
+        let resolvedFinding = await ExtensionFinding.resolve(event: event)
+        let finding = try XCTUnwrap(resolvedFinding)
         let alert = ThreatAlert(
             score: finding.score,
             content: AlertContent(
@@ -341,7 +343,7 @@ final class SimpleActivityFeedTests: XCTestCase {
         XCTAssertEqual(SimpleActivityFeed.count(items, .blocked), 1)
     }
 
-    func test_rmMvAndTeeUseOperationSpecificWording() throws {
+    func test_rmMvAndTeeUseOperationSpecificWording() async throws {
         let cases = [
             ("/bin/rm", "unlink", "Nick blocked an attempt to delete its files (rm)"),
             ("/bin/mv", "rename-destination", "Nick blocked an attempt to move or rename its files (mv)"),
@@ -361,7 +363,8 @@ final class SimpleActivityFeedTests: XCTestCase {
                     metadata: ["tamperOperation": operation, "tamperTarget": "/Applications/Nick.app/test"]
                 )
             )
-            let finding = try XCTUnwrap(ExtensionFinding(event: event))
+            let resolvedFinding = await ExtensionFinding.resolve(event: event)
+            let finding = try XCTUnwrap(resolvedFinding)
             let alert = ThreatAlert(
                 score: finding.score,
                 content: AlertContent(

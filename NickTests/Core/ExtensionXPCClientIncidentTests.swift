@@ -155,7 +155,7 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
         XCTAssertEqual(client.pendingIncidentWriteWaiterCount, 0)
     }
 
-    func testRestartRecoveryAndRealGapRemainDistinctAndPreserveOriginalTime() throws {
+    func testRestartRecoveryAndRealGapRemainDistinctAndPreserveOriginalTime() async throws {
         let original = Date(timeIntervalSince1970: 1_800_000_000)
         for gap in [false, true] {
             let event = ESEvent(eventType: .notifyWrite, processPath: "/Applications/Nick.app/Contents/MacOS/Nick",
@@ -166,7 +166,8 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
                         "ruleTier": gap ? "protected" : "review",
                         "reason": "protection_continuity"]), timestamp: original)
             let decoded = try JSONDecoder().decode(ESEvent.self, from: JSONEncoder().encode(event))
-            let finding = try XCTUnwrap(ExtensionFinding(event: decoded))
+            let resolvedFinding = await ExtensionFinding.resolve(event: decoded)
+            let finding = try XCTUnwrap(resolvedFinding)
             XCTAssertEqual(finding.signal.timestamp, original)
             XCTAssertEqual(finding.signal.severity, gap ? .high : .info)
         }
@@ -206,7 +207,7 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
         XCTAssertFalse(ExtensionXPCClient.requiresImmediateFindingSnapshot(isNew: false, metadata: finding.signal.metadata), "An unchanged observation is already journal-backed; enforcement is tested separately")
     }
 
-    func testStandaloneDecoderIsObservedAndDoesNotClaimInterpreterExecution() throws {
+    func testStandaloneDecoderIsObservedAndDoesNotClaimInterpreterExecution() async throws {
         let event = ESEvent(
             eventType: .authExec,
             processPath: "/bin/zsh",
@@ -229,7 +230,9 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
             )
         )
 
-        let finding = try XCTUnwrap(ExtensionFinding(event: event))
+        let resolvedFinding = await ExtensionFinding.resolve(event: event)
+
+        let finding = try XCTUnwrap(resolvedFinding)
         XCTAssertEqual(finding.signal.severity, .info)
         XCTAssertEqual(finding.score, 0.1)
         XCTAssertEqual(finding.signal.metadata["ruleTier"], "observed")
@@ -257,7 +260,7 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
         XCTAssertNotEqual(finding.signal.metadata["rule"], event.threatName)
     }
 
-    func testExecCredentialFindingNamesTargetAndPreExecActor() throws {
+    func testExecCredentialFindingNamesTargetAndPreExecActor() async throws {
         let event = ESEvent(
             eventType: .authExec,
             processPath: "/opt/homebrew/bin/gh",
@@ -278,7 +281,8 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
                 ]
             )
         )
-        let finding = try XCTUnwrap(ExtensionFinding(event: event))
+        let resolvedFinding = await ExtensionFinding.resolve(event: event)
+        let finding = try XCTUnwrap(resolvedFinding)
         XCTAssertEqual(finding.signal.processInfo?.name, "security")
         XCTAssertEqual(finding.signal.processInfo?.parentName, "gh")
         let alert = ThreatAlert(
@@ -483,7 +487,7 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
     }
 #endif
 
-    func test_platformShellBehaviorUsesAppleSigningAndHasNoFileEvidence() throws {
+    func test_platformShellBehaviorUsesAppleSigningAndHasNoFileEvidence() async throws {
         let event = ESEvent(
             eventType: .authExec,
             processPath: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI",
@@ -511,7 +515,9 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
             )
         )
 
-        let finding = try XCTUnwrap(ExtensionFinding(event: event))
+        let resolvedFinding = await ExtensionFinding.resolve(event: event)
+
+        let finding = try XCTUnwrap(resolvedFinding)
 
         XCTAssertEqual(
             finding.signal.processInfo?.signingStatus,
