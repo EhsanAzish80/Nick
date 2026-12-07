@@ -402,9 +402,21 @@ final class YARAEngine: @unchecked Sendable {
         defer { Unmanaged<ScanResultsHolder>.fromOpaque(rawPtr).release() }
         guard let rechecked = try? scanMemory(masked, rules: rules, path: path, timeout: remaining,
                                              holder: holder, rawPtr: rawPtr) else { return matches }
-        return matches.filter { match in
-            !KnownYARASourceEvidence.isAffected(match) || rechecked.contains { $0.ruleName == match.ruleName }
+        func sameRule(_ lhs: YARAMatch, _ rhs: YARAMatch) -> Bool {
+            lhs.ruleName == rhs.ruleName && lhs.ruleNamespace == rhs.ruleNamespace
         }
+        var corrected = matches.filter { match in
+            !KnownYARASourceEvidence.isAffected(match) || rechecked.contains { sameRule($0, match) }
+        }
+        // The canonical packed Keydnap rule has non-zero ASCII positive
+        // markers and a source-only negative marker. Zero-filling cannot
+        // invent those positives. Do not surface arbitrary new rules that
+        // could instead match synthetic zero bytes introduced by masking.
+        for match in rechecked where KnownYARASourceEvidence.isRevealedPackedPayload(match)
+            && !corrected.contains(where: { sameRule($0, match) }) {
+            corrected.append(match)
+        }
+        return corrected
     }
 
     private static func result(for scanCode: Int32, path: String, holder: ScanResultsHolder) throws -> [YARAMatch] {
@@ -538,6 +550,12 @@ enum KnownYARASourceEvidence {
         }
         return ruleClass == .signature &&
             (match.ruleName == "ESET_Keydnap_Downloader" || match.ruleName == "ESET_Keydnap_Backdoor")
+    }
+
+    static func isRevealedPackedPayload(_ match: YARAMatch) -> Bool {
+        match.ruleName == "ESET_Keydnap_Backdoor_Packer"
+            && YARAVerdictPolicy.ruleClass(ruleName: match.ruleName, metadata: match.metadata) == .signature
+            && match.metadata["logic_hash"] == "b1740bf38376be81d3b42306c2ce81f578c0b5c9db804f063836bf98f57ed147"
     }
 
     static func maskedCopy(_ data: Data) -> Data? {

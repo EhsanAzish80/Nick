@@ -28,4 +28,26 @@ resource bounds and descriptor/memory equivalence. Descriptor fixtures are
 unlinked while empty before writing, and no triggering archive is written.
 
 Validation pending Xcode and independent CI corpus/product gates. The existing
-5129 package remains immutable. A validated private build will use 5130.
+5129 package remains immutable. 5130 was notarized but withheld after a packed-payload negative-pattern regression was found; the corrected private candidate will use 5131.
+
+Review follow-up: the packed Keydnap rule can be hidden by its negative string
+inside the reference source. The recheck now surfaces that canonical rule
+(signature class plus pinned upstream logic hash) when it becomes visible.
+Its positive markers are non-zero ASCII, so zero-filling cannot synthesize them.
+Arbitrary newly matching rules are not surfaced: a zero-header negative control
+proves the replacement bytes cannot invent unrelated detections. Original
+unrelated matches are preserved, and results are deduplicated by rule/namespace.
+The failing single-test Xcode receipt is retained before the correction, followed
+by mixed concatenation/TAR and descriptor coverage for the packed markers.
+
+Scope limit: the full repository archive also matches other source/development
+patterns. This fix does not promise that complete repository archives are clear.
+Those other verdicts remain unchanged and are recorded separately for review.
+
+Local validation of the corrected candidate: all 28 YARA integration tests
+passed in Xcode on the Mac Studio at 15:55 Istanbul time on December 7, with
+zero failures/skips. The packed negative-pattern case first failed in Xcode,
+then passed for concatenated data, real TAR members and opened descriptors.
+A zero-header control remains absent, and existing matches are not duplicated.
+CI corpus, shipping-product and full-suite validation remains the final gate.
+The corrected private artifact uses 5131; 5130 is retained as `.pkg.withheld`.

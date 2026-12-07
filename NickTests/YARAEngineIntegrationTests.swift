@@ -107,6 +107,10 @@ final class YARAEngineIntegrationTests: XCTestCase {
         Data(base64Encoded: "aWNsb3Vkc3luY2QAa2lsbGFsbCBUZXJtaW5hbABvcGVuICVzAGFwaS9vc3gvZ2V0X3Rhc2sAYXBpL29zeC9jbWRfZXhlY3V0ZWQA")!
     }
 
+    private func keydnapPackedPayload() -> Data {
+        Data(base64Encoded: "VGhpcyBmaWxlIGlzIHBhY2tlZCB3aXRoIHRoZSBVUFgAQVNTNwA=")!
+    }
+
     private func assertKeydnap(_ matches: [YARAMatch], detected: Bool,
                                file: StaticString = #filePath, line: UInt = #line) {
         for name in keydnapNames {
@@ -158,10 +162,33 @@ final class YARAEngineIntegrationTests: XCTestCase {
         let benign = member("reference.txt",source) + zeros
         assertKeydnap(try engine.scanDataBlocking(benign, reportingPath: "synthetic-benign-tar"), detected: false)
         let mixed = member("reference.txt",source) + member("unrelated.bin",payload) + zeros
+        let packedTar = member("reference.txt",source) + member("packed.bin",keydnapPackedPayload()) + zeros
+        let packedMatches = try engine.scanDataBlocking(packedTar, reportingPath: "synthetic-packed-tar")
+        XCTAssertTrue(packedMatches.contains { $0.ruleName == "ESET_Keydnap_Backdoor_Packer" })
         for bytes in [payload, source + payload, payload + source, source + payload + source, mixed,
                       source + (try issue168Source()) + payload] {
             assertKeydnap(try engine.scanDataBlocking(bytes, reportingPath: "synthetic-untrusted-name"), detected: true)
         }
+    }
+
+    func testKeydnapRecheckSurfacesPackedPayloadHiddenBySourceNegativePattern() throws {
+        let source = try keydnapSource()
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
+        let payload = keydnapPackedPayload()
+        let name = "ESET_Keydnap_Backdoor_Packer"
+        let standalone = try engine.scanDataBlocking(payload, reportingPath: "synthetic-packed-markers")
+        XCTAssertTrue(standalone.contains { $0.ruleName == name })
+        let mixed = try engine.scanDataBlocking(source + payload, reportingPath: "synthetic-mixed-packed-markers")
+        XCTAssertTrue(mixed.contains { $0.ruleName == name }, "Recheck must surface a genuine match hidden by source-only negative strings")
+        assertKeydnap(mixed, detected: false)
+        XCTAssertEqual(mixed.filter { $0.ruleName == name }.count, 1)
+        let repeated = try engine.scanDataBlocking(source + keydnapPayload(), reportingPath: "synthetic-dedup")
+        for rule in keydnapNames { XCTAssertEqual(repeated.filter { $0.ruleName == rule }.count, 1) }
+        let credentialSource = try issue168Source()
+        let combined = try makeEngine(rule: String(decoding: source + Data("\n".utf8) + credentialSource, as: UTF8.self))
+        let deduplicated = try combined.scanDataBlocking(credentialSource + payload, reportingPath: "synthetic-existing-packed-verdict")
+        XCTAssertEqual(deduplicated.filter { $0.ruleName == name }.count, 1)
+        XCTAssertFalse(deduplicated.contains { $0.ruleName == "macos_stealer_credential_harvest" })
     }
 
     func testKeydnapUnknownSourceBoundsAndIndependentSignaturesFailClosed() throws {
@@ -172,6 +199,10 @@ final class YARAEngineIntegrationTests: XCTestCase {
                 strings: $s = "Rule authorship and references are preserved"
                 condition: $s
             }
+            rule unrelated_zero_header_signature {
+                meta: class = "signature" severity = "HIGH"
+                condition: uint8(0) == 0
+            }
             """)
         var modified = source; modified[0] = 32
         for bytes in [modified, Data(source.dropLast())] {
@@ -179,6 +210,7 @@ final class YARAEngineIntegrationTests: XCTestCase {
         }
         let known = try engine.scanDataBlocking(source, reportingPath: "synthetic-source")
         XCTAssertTrue(known.contains { $0.ruleName == "independent_eset_source_signature" })
+        XCTAssertFalse(known.contains { $0.ruleName == "unrelated_zero_header_signature" }, "Masking must not invent evidence for unrelated rules")
         var copies = Data()
         for _ in 0...KnownYARASourceEvidence.maximumCopies { copies.append(source) }
         XCTAssertNil(KnownYARASourceEvidence.maskedCopy(copies))
@@ -196,7 +228,7 @@ final class YARAEngineIntegrationTests: XCTestCase {
     func testKeydnapDescriptorAndMemoryScansAgreeWithoutPublishingFixtureFiles() throws {
         let source = try keydnapSource()
         let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
-        for bytes in [source, source + keydnapPayload()] {
+        for bytes in [source, source + keydnapPayload(), source + keydnapPackedPayload()] {
             let path = tmpDir.appendingPathComponent(UUID().uuidString).path
             let fd = open(path, O_CREAT | O_EXCL | O_RDWR, 0o600)
             XCTAssertGreaterThanOrEqual(fd, 0)
