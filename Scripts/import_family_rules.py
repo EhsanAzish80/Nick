@@ -53,7 +53,12 @@ BINARY_ONLY = {
     'VOLEXITY_Apt_Malware_Macos_Lightspy_Orchestrator_Decoded',
     'VOLEXITY_Apt_Malware_Macos_Lightspy_Orchestrator_Decoded_Log_Strings',
 }
-REVIEW_ONLY = {'VOLEXITY_Apt_Malware_Macos_Noknok_Stage_1'}
+# Preserve existing observation semantics even if upstream quality scores rise.
+REVIEW_ONLY = {
+    'VOLEXITY_Apt_Malware_Macos_Noknok_Stage_1',
+    'DITEKSHEN_MALWARE_Osx_Genieo',
+    'SIGNATURE_BASE_OSX_Backdoor_Evilosx',
+}
 ASSETS = {'20261206': {
     'core': 'edcf7089d95c724bd878dd67f8465989ef081757ccf521e7138db6ec0fabd871',
     'extended': 'ed514270a34a3f17185de6a3df59ea53a5ea813b93b19a368996db5c1bb75c0b',

@@ -49,8 +49,8 @@ rule DITEKSHEN_MALWARE_Osx_Macsearch : FILE
 rule DITEKSHEN_MALWARE_Osx_Genieo : FILE
 {
 	meta:
-		class = "signature"
-		severity = "HIGH"
+		class = "behavior"
+		severity = "MEDIUM"
 		source = "https://github.com/ditekshen/detection/blob/e76c93dcdedff04076380ffc60ea54e45b313635/yara/malware.yar#L3094-L3112"
 		license = "BSD-2-Clause"
 		description = "Detects LinqurySearch/Genieo adware"

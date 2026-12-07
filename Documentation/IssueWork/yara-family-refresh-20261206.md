@@ -29,3 +29,18 @@ reads. Both pinned packages verified; invalid tag/path calls fail before I/O.
 SonarCloud subsequently passed on commit 63b7f7c.
 
 No installed build, public feed, main branch, appcast or website is changed.
+
+## Classification preservation follow-up
+
+A metadata comparison found two upstream quality-score promotions: Genieo and
+Evilosx would change from behavior/MEDIUM to signature/HIGH without condition
+changes. Keep both review-only, matching the existing release. All 57 prior
+rule bodies, classes and severities are now identical to the parent engine PR.
+All 85 detection bodies are identical to CI runtime commit 63b7f7c; only these
+two classifications return to the previous release's behavior/MEDIUM. Therefore
+the earlier CI signature scan is conservative for this final set (the final
+signature set is a subset); the product gate checks every class regardless.
+
+After this metadata correction Xcode reran the entire 23-test YARA class at
+14:57 Istanbul time: zero failures. Compilation/lint and metadata comparisons
+also pass. The prior receipt is retained alongside the final receipt.

@@ -36,5 +36,6 @@ rules (85 total including Nick's community rules); all prior 57 family IDs remai
 Two generic LIGHTSPY JSON patterns were excluded. Three newly selected binary
 patterns require a Mach-O header for the entire condition. NOKNOK stage-one's
 broad URL alternative remains review-only behavior, never a signature verdict.
-This is a curated refresh, not the complete upstream feed or a claim of universal
+Existing Genieo and Evilosx observation classifications remain unchanged despite
+upstream quality-score increases. This is a curated refresh, not the complete upstream feed or a claim of universal
 malware coverage. Native fixtures contain inert bytes and are never executed.

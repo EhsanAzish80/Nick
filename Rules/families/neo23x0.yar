@@ -523,8 +523,8 @@ rule SIGNATURE_BASE_OSX_Backdoor_Bella : FILE
 rule SIGNATURE_BASE_OSX_Backdoor_Evilosx : FILE
 {
 	meta:
-		class = "signature"
-		severity = "HIGH"
+		class = "behavior"
+		severity = "MEDIUM"
 		source = "https://github.com/Neo23x0/signature-base/blob/a09dc48ba4078e10d725169e860ef6a7fa598d79/yara/gen_osx_evilosx.yar#L1-L34"
 		license = "DRL-1.1"
 		description = "EvilOSX MacOS/OSX backdoor"

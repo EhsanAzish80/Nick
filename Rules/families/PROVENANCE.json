@@ -14,6 +14,8 @@
   ],
   "release": "20261206",
   "reviewOnly": [
+    "DITEKSHEN_MALWARE_Osx_Genieo",
+    "SIGNATURE_BASE_OSX_Backdoor_Evilosx",
     "VOLEXITY_Apt_Malware_Macos_Noknok_Stage_1"
   ],
   "ruleCount": 62,
