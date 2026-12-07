@@ -11,9 +11,21 @@ No malware executables were downloaded or executed. Attribution and licenses
 are retained. Trust policy, enforcement settings and incident history are unchanged.
 
 Validation: all 85 rules compile/lint under the vendored 4.6.0 engine. In-memory
-format, benign JSON and review-only checks pass. Native integration regressions
-are added. Their Xcode run is pending: local disk headroom is below the existing
-50 GiB floor. The engine-only parent passed all 1,268 Xcode tests. CI must also
-pass the complete benign corpus and built-product zero-match gate before integration.
+format, benign JSON and review-only checks pass. Xcode ran all 23 YARA integration
+tests on the Mac Studio at 14:40 Istanbul time, with zero failures, skips or
+runtime warnings. This includes both December regressions and the existing
+archive, mixed-payload, timeout, module and file/memory consistency coverage.
+The local built-product gate scanned 33 executables with zero matches.
+
+The receipt and tested products (including dSYMs) were copied and hash-verified
+as 392 files under `build/IssueValidation/yara-family-20261206` (the preserved
+LaCie-backed evidence link). No cache/archive deletion was needed for these
+small tests. The 50 GiB floor continues to apply to large workload tests; none
+ran here. CI must pass its independent corpus and shipping-product gates.
+
+SonarCloud's importer path finding was addressed with allowlisted tag/package
+validation, fixed asset filenames, symlink/containment checks and bounded local
+reads. Both pinned packages verified; invalid tag/path calls fail before I/O.
+SonarCloud subsequently passed on commit 63b7f7c.
 
 No installed build, public feed, main branch, appcast or website is changed.
