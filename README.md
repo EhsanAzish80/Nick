@@ -144,7 +144,7 @@ review rather than silently blocked.
 
 ### Malware scanning and quarantine
 
-- Vendored libyara 4.5.5 with Nick's macOS behaviour heuristics and family
+- Vendored libyara 4.6.0 with Nick's macOS behaviour heuristics and family
   signatures from vetted, redistributable sources (`Rules/families`).
 - Nick 5.0 includes a deliberately small offline exact-hash
   catalog: 25 entries retrieved on October 9, 2026 (24 macOS malware IOCs from

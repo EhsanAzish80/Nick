@@ -18,8 +18,8 @@ Quality gate for Nick's bundled YARA rules.
         prevents production policy/test-fixture strings from becoming matches
         inside Nick's own app, extensions, helpers, or test bundles.
 
-Requires yara-python (pip install yara-python==4.5.4), which bundles the same
-libyara 4.5.x release Nick vendors.
+Requires the binding built by Scripts/install-yara-validation.py so the gate
+uses Nick's exact vendored library, not yara-python's bundled older engine.
 """
 
 import argparse
@@ -33,9 +33,13 @@ import time
 try:
     import yara
 except ImportError:  # pragma: no cover
-    sys.exit("yara-python is required: pip install yara-python==4.5.4")
+    sys.exit("Install the matched binding with Scripts/install-yara-validation.py")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(ROOT, 'Nick/Core/YARAEngine/Vendor/YARA_VERSION.txt')) as version_file:
+    EXPECTED_ENGINE = re.search(r'^v([0-9.]+),', version_file.readline()).group(1)
+if yara.YARA_VERSION != EXPECTED_ENGINE:
+    sys.exit('Rule gate engine mismatch; rebuild with Scripts/install-yara-validation.py')
 RULES = os.path.join(ROOT, "Rules")
 FP_REPORT = os.path.join(ROOT, "yara-fp-report.json")
 SEVERITIES = {"INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"}
