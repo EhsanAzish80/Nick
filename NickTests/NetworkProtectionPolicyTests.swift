@@ -737,7 +737,7 @@ final class UnifiedSourceFindingTests: XCTestCase {
         XCTAssertTrue(finding.signal.description.contains("did not block"))
     }
 
-    func test_endpointThreatUsesStableIDAndProtectedTier() throws {
+    func test_endpointThreatUsesStableIDAndProtectedTier() async throws {
         let event = ESEvent(
             eventType: .authExec,
             processPath: "/usr/bin/open",
@@ -752,7 +752,8 @@ final class UnifiedSourceFindingTests: XCTestCase {
                 isCodeSigned: true
             )
         )
-        let finding = try XCTUnwrap(ExtensionFinding(event: event))
+        let resolvedFinding = await ExtensionFinding.resolve(event: event)
+        let finding = try XCTUnwrap(resolvedFinding)
         XCTAssertEqual(finding.signal.id, event.id)
         XCTAssertEqual(finding.signal.source, .endpointSecurity)
         XCTAssertEqual(finding.signal.severity, .critical)
@@ -764,10 +765,12 @@ final class UnifiedSourceFindingTests: XCTestCase {
         )
     }
 
-    func test_lolbinExecEventMapsToProtectedCriticalEvidenceAndHonestWording() throws {
+    func test_lolbinExecEventMapsToProtectedCriticalEvidenceAndHonestWording() async throws {
         let event = LOLBinTestFixtures.curlPipeEvent(pid: 420)
 
-        let finding = try XCTUnwrap(ExtensionFinding(event: event))
+        let resolvedFinding = await ExtensionFinding.resolve(event: event)
+
+        let finding = try XCTUnwrap(resolvedFinding)
         XCTAssertEqual(finding.signal.severity, .critical)
         XCTAssertEqual(finding.signal.metadata["class"], "behavior")
         XCTAssertEqual(finding.signal.metadata["ruleTier"], "protected")

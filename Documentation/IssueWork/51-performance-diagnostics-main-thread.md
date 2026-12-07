@@ -23,3 +23,21 @@ Full result and hashes: ignored `build/IssueValidation/51/`. No protection or tr
 ## Final admission review
 
 Before private packaging, review found the ordinary receive path could create a task for a non-finding. Restore its pre-task denial/threat guard and reject non-findings before entering the signature queue. Xcode UI: all 32 incident-ingestion tests passed on 2026-11-27 at 15:14 local, including a non-finding resolver-must-not-run regression; four direct-constructor runtime warnings remain. Evidence: `build/IssueValidation/51-final-admission/`. The initial unshipped archive attempt was stopped and is not the final candidate.
+
+## Next-candidate validation cleanup, 2026-12-07
+
+The retained integrated xcresult identifies all 11 responsiveness warnings in
+fixture tests that directly invoke the synchronous constructor. Those 11 paths
+now await the production `ExtensionFinding.resolve` entry point, including the
+shared Simple Activity management helper. Runtime code, trust checks, evidence
+assertions and Main Thread Checker settings are unchanged.
+
+Xcode full suite on Mac Studio: **1,253 passed, zero failures or skips, zero
+runtime warnings**, verified from the result bundle. Existing tests also hold
+an injected resolver on its utility queue while MainActor remains responsive.
+This is test-path correction and regression evidence for the previously shipped
+scheduling fix, not a new attribution of the historical installed warning.
+
+CI and a bounded installed Diagnostics/ingestion check on the combined candidate
+remain separate gates. Keep #51 open until that installed gate is assessed.
+No new soak, profiler attachment, protection change or public release.
