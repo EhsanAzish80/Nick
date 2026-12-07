@@ -17,10 +17,12 @@ rules), so Nick reports a match as a threat in every location.
 ## Updating
 
 ```sh
-python3 -m pip install "yara-python==4.5.4"
-python3 Scripts/import_family_rules.py <yara-forge-release-tag>
-python3 Scripts/rules_gate.py lint
-python3 Scripts/rules_gate.py fp          # on a clean Mac; CI runs it too
+python3 -m venv .ci-venv
+.ci-venv/bin/python -m pip install "setuptools==80.9.0" "wheel==0.45.1"
+.ci-venv/bin/python Scripts/install-yara-validation.py
+.ci-venv/bin/python Scripts/import_family_rules.py <yara-forge-release-tag>
+.ci-venv/bin/python Scripts/rules_gate.py lint
+.ci-venv/bin/python Scripts/rules_gate.py fp          # on a clean Mac; CI runs it too
 ```
 
 Review the diff before committing. A `signature` rule that matches anything in

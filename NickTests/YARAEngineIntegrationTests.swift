@@ -40,6 +40,30 @@ final class YARAEngineIntegrationTests: XCTestCase {
 
     // MARK: - Helpers
 
+    func testLinkedLibraryReportsPinnedVersion() {
+        XCTAssertEqual(YARAEngine.libraryVersion, "4.6.0")
+    }
+
+    func testCommonCryptoHashAndMathModulesRemainAvailable() async throws {
+        let data = Data("Nick synthetic module coverage".utf8)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let source = """
+        import "hash"
+        import "math"
+        import "macho"
+        rule NativeModuleCoverage {
+            condition:
+                hash.sha256(0, filesize) == "\(digest)" and math.entropy(0, filesize) >= 0
+        }
+        """
+        try source.write(to: rulesDir.appendingPathComponent("modules.yar"), atomically: true, encoding: .utf8)
+        let file = tmpDir.appendingPathComponent("module-fixture")
+        try data.write(to: file)
+        let engine = try YARAEngine(rulesDirectory: rulesDir.path)
+        let matches = try await engine.scanFile(at: file.path)
+        XCTAssertEqual(matches.map(\.ruleName), ["NativeModuleCoverage"])
+    }
+
     func testManualEntropyReadsOnlyTheFirstMiBAndHandlesShortFiles() throws {
         let url = tmpDir.appendingPathComponent("entropy-fixture")
         let limit = 1_048_576

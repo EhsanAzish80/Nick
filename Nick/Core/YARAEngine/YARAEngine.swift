@@ -11,7 +11,7 @@ import os
 
 /// Compiles YARA rules from a rules directory and scans files for pattern matches.
 ///
-/// `YARAEngine` wraps the vendored libyara C library (v4.5.5) and bridges it to
+/// `YARAEngine` wraps the vendored libyara C library (v4.6.0) and bridges it to
 /// Swift's async/await concurrency model. Rule compilation is lazy — rules are
 /// compiled on the first scan rather than at init time, keeping app startup
 /// fast per the Phase 4 performance budget.
@@ -30,6 +30,13 @@ import os
 /// - Important: Requires `libyara-universal.a` to be linked and
 ///              `Nick/Core/YARAEngine/Vendor/include` in Header Search Paths.
 final class YARAEngine: @unchecked Sendable {
+
+    /// Queries the linked library rather than assuming the header version.
+    static var libraryVersion: String {
+        var major: Int32 = 0, minor: Int32 = 0, micro: Int32 = 0
+        yr_get_version(&major, &minor, &micro)
+        return "\(major).\(minor).\(micro)"
+    }
 
     // MARK: - Configuration
 
