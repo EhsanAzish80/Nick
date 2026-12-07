@@ -49,12 +49,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 
     private var deliveredCount: UInt64 = 0
     private let deliveryStartedAt = Date()
-    private struct PendingDigest {
-        var count: Int
-        let deadline: Date
-    }
-
-    private var pendingDigests: [String: PendingDigest] = [:]
+    private var pendingDigests: [String: NotificationDigest] = [:]
     private var pendingRefreshes: [UUID: ThreatAlert] = [:]
     private var refreshingDelivered = false
 
@@ -191,14 +186,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         content.title = presentation.title ?? "Nick — \(alert.severity.displayName) Alert"
         if presentation.deliveryLevel == .inform {
             let now = Date()
-            let existing = pendingDigests[presentation.threadIdentifier]
-            let digest = existing.map { $0.deadline > now
-                ? PendingDigest(count: $0.count + 1, deadline: $0.deadline)
-                : PendingDigest(count: 1, deadline: now.addingTimeInterval(600))
-            } ?? PendingDigest(count: 1, deadline: now.addingTimeInterval(600))
-            pendingDigests[presentation.threadIdentifier] = digest
-            let count = digest.count
-            content.body = count == 1 ? (presentation.body ?? alert.title) : "\(count) updates from this app"
+            pendingDigests = pendingDigests.filter { $0.value.deadline > now }
+            var digest = pendingDigests[presentation.threadIdentifier] ?? NotificationDigest(now: now)
+            digest.record(alert, allowNewIncident: true)
+            if pendingDigests[presentation.threadIdentifier] != nil || pendingDigests.count < 100 {
+                pendingDigests[presentation.threadIdentifier] = digest
+            }
+            digest.apply(to: content, singleBody: presentation.body ?? alert.title)
         } else if let body = presentation.body {
             content.body = body
         } else if let tamper = alert.contributingSignals.first(where: {
@@ -211,12 +205,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         content.sound = presentation.deliveryLevel == .interrupt ? .default : nil
         content.interruptionLevel = presentation.deliveryLevel == .interrupt ? .timeSensitive : .passive
         content.categoryIdentifier = presentation.categoryIdentifier
-        content.userInfo = ["alertID": alert.id.uuidString, "nickOccurrenceCount": alert.occurrenceCount]
+        content.userInfo["alertID"] = alert.id.uuidString
+        content.userInfo["nickOccurrenceCount"] = alert.occurrenceCount
         content.threadIdentifier = presentation.threadIdentifier
 
         let request = UNNotificationRequest(
             identifier: presentation.deliveryLevel == .inform
-                ? "nick-digest-\(presentation.threadIdentifier)" : alert.id.uuidString,
+                ? Self.digestIdentifier(for: presentation.threadIdentifier) : alert.id.uuidString,
             content: content,
             trigger: presentation.deliveryLevel == .inform
                 ? UNTimeIntervalNotificationTrigger(
@@ -250,14 +245,60 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         defer { refreshingDelivered = false }
         let center = UNUserNotificationCenter.current()
         while let id = pendingRefreshes.keys.first, let next = pendingRefreshes.removeValue(forKey: id) {
+            let presentation = Self.presentation(for: next)
+            let isDigest = presentation.deliveryLevel == .inform
+            let identifier = isDigest ? Self.digestIdentifier(for: presentation.threadIdentifier) : id.uuidString
+            // Pending digests need the same durable refresh as delivered entries.
+            let pending = isDigest ? await center.pendingNotificationRequests() : []
             let delivered = await center.deliveredNotifications()
-            // A newer durable count arrived while querying the notification list.
             if let newer = pendingRefreshes[id], newer.occurrenceCount >= next.occurrenceCount { continue }
-            guard let existing = delivered.first(where: { $0.request.identifier == id.uuidString }),
-                  let replacement = Self.silentReplacement(for: next, existing: existing.request) else { continue }
+            let pendingRequest = pending.first { $0.identifier == identifier }
+            let deliveredRequest = delivered.first { $0.request.identifier == identifier }?.request
+            guard let existing = deliveredRequest ?? pendingRequest else { continue } // Never recreate a dismissed entry.
+            let replacement: UNNotificationRequest?
+            if isDigest {
+                let latest = pendingDigests[presentation.threadIdentifier]
+                if let latest, let saved = NotificationDigest(content: existing.content),
+                   latest.windowID != saved.windowID { continue }
+                replacement = Self.silentDigestReplacement(for: next, existing: existing,
+                    isPending: deliveredRequest == nil, now: Date(), latestDigest: latest)
+                if let replacement, let digest = NotificationDigest(content: replacement.content),
+                   pendingDigests[presentation.threadIdentifier]?.windowID == digest.windowID {
+                    pendingDigests[presentation.threadIdentifier] = digest
+                }
+            } else {
+                replacement = Self.silentReplacement(for: next, existing: existing)
+            }
+            guard let replacement else { continue }
             do { try await center.add(replacement) }
             catch { Self.log.error("Silent notification refresh failed: \(error.localizedDescription)") }
         }
+    }
+
+    static func digestIdentifier(for thread: String) -> String { "nick-digest-\(thread)" }
+
+    static func silentDigestReplacement(for alert: ThreatAlert, existing: UNNotificationRequest,
+                                        isPending: Bool, now: Date,
+                                        latestDigest: NotificationDigest? = nil) -> UNNotificationRequest? {
+        let presentation = presentation(for: alert)
+        guard presentation.deliveryLevel == .inform,
+              existing.identifier == digestIdentifier(for: presentation.threadIdentifier),
+              let saved = NotificationDigest(content: existing.content),
+              latestDigest == nil || latestDigest?.windowID == saved.windowID,
+              let content = existing.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
+        var digest = latestDigest ?? saved
+        guard digest.occurrences[alert.id.uuidString] != nil else { return nil }
+        let advanced = digest.record(alert, allowNewIncident: false)
+        guard advanced || digest.count > saved.count || digest.hasExactCount != saved.hasExactCount else { return nil }
+        digest.apply(to: content, singleBody: presentation.body ?? alert.title)
+        content.sound = nil
+        content.interruptionLevel = .passive
+        content.userInfo["alertID"] = alert.id.uuidString
+        content.userInfo["nickOccurrenceCount"] = alert.occurrenceCount
+        content.userInfo["nickSilentRefresh"] = true
+        let trigger = isPending ? UNTimeIntervalNotificationTrigger(
+            timeInterval: max(1, digest.deadline.timeIntervalSince(now)), repeats: false) : nil
+        return UNNotificationRequest(identifier: existing.identifier, content: content, trigger: trigger)
     }
 
     static func silentReplacement(for alert: ThreatAlert, existing: UNNotificationRequest) -> UNNotificationRequest? {
