@@ -513,6 +513,41 @@ final class YARAEngineIntegrationTests: XCTestCase {
 
     // MARK: - Test 6: bundled Email Guard rules provide offline coverage
 
+    func testDecemberFamilyRefreshRejectsGenericJSONAndRequiresBinaryFormat() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let engine = try YARAEngine(rulesDirectory: root.appendingPathComponent("Rules").path)
+        for json in ["{\"date\":\"2026-12-07\",\"filename\":\"report.pdf\"}",
+                     "{\"status\": \"0\", \"cmd\": \"31\"}"] {
+            XCTAssertTrue(try engine.scanDataBlocking(Data(json.utf8), reportingPath: "synthetic.json").isEmpty)
+        }
+        // Assemble markers at runtime so this test host does not embed a matched payload.
+        let markers = [["macirc", "loader"], ["IrcFramework", "Info"],
+                       ["-[Framework", "Loader"], ["download", "Framework:]"]]
+            .map { $0.joined() }.joined(separator: "\n")
+        let target = "VOLEXITY_Apt_Malware_Macos_Lightspy_Lightloader_Decoded"
+        let plain = try engine.scanDataBlocking(Data(markers.utf8), reportingPath: "synthetic-source.txt")
+        XCTAssertFalse(plain.contains { $0.ruleName == target })
+        let headers: [[UInt8]] = [[0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]]
+        for header in headers {
+            let binary = try engine.scanDataBlocking(Data(header) + Data(markers.utf8), reportingPath: "synthetic-format")
+            XCTAssertTrue(binary.contains { $0.ruleName == target })
+        }
+    }
+
+    func testDecemberFamilyRefreshPreservesSpecificPlistAndReviewOnlyEvidence() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let engine = try YARAEngine(rulesDirectory: root.appendingPathComponent("Rules").path)
+        let plist = [["com.apple.update_", "tmp_agent"], ["/Applications/Apple", "Updates/update"],
+                     ["<key>RunAt", "Load</key>"]].map { $0.joined() }.joined(separator: "\n")
+        let matches = try engine.scanDataBlocking(Data(plist.utf8), reportingPath: "synthetic.plist")
+        XCTAssertTrue(matches.contains { $0.ruleName == "VOLEXITY_Apt_Malware_Macos_Lightspy_Plist" })
+        let path = ["/diablo/", "dom.txt"].joined()
+        let observations = try engine.scanDataBlocking(Data(path.utf8), reportingPath: "synthetic-note.txt")
+        let observation = try XCTUnwrap(observations.first { $0.ruleName == "VOLEXITY_Apt_Malware_Macos_Noknok_Stage_1" })
+        XCTAssertEqual(observation.metadata["class"], "behavior")
+        XCTAssertEqual(observation.metadata["severity"], "MEDIUM")
+    }
+
     func test_bundledEmailGuardRules_detectHighConfidenceDroppers() async throws {
         let projectRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

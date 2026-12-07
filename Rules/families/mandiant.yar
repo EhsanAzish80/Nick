@@ -1,6 +1,6 @@
 // Nick bundled family signatures — https://github.com/mandiant/red_team_tool_countermeasures/
 //
-// Retrieved through YARA Forge release 20260920 (https://github.com/YARAHQ/yara-forge)
+// Retrieved through YARA Forge release 20261206 (https://github.com/YARAHQ/yara-forge)
 // and selected by Scripts/import_family_rules.py.
 //
 // License: BSD-2-Clause (https://opensource.org/license/bsd-2-clause). Full text: Rules/families/LICENSES/mandiant.txt
