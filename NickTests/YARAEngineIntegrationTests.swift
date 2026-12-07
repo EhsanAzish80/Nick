@@ -96,7 +96,7 @@ final class YARAEngineIntegrationTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let data = try Data(contentsOf: root.appendingPathComponent("Rules/families/eset.yar"))
         XCTAssertEqual(data.count, 3_524)
-        XCTAssertEqual(SHA256.hash(data).map { String(format: "%02x", $0) }.joined(),
+        XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
                        "0cfadb49a24ec99b60ab6c1928b208becc73792c301f4ca7953f9484cff5b0b2")
         return data
     }
