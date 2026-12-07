@@ -45,6 +45,19 @@ final class ProcessMonitor: MonitorProtocol {
     private var pendingSignals: [ThreatSignal] = []
     /// Background task that resolves `.pending` signing statuses after the fast scan.
     private var backfillTask: Task<Void, Never>?
+    private var scanGeneration: UInt64 = 0
+    private let snapshotProvider: @Sendable () throws -> [NickProcessInfo]
+    private let signalDeriver: @Sendable ([NickProcessInfo], TrustedProcessList) -> [ThreatSignal]
+
+    init(
+        snapshotProvider: @escaping @Sendable () throws -> [NickProcessInfo] = { try ProcessScanner().scanFast() },
+        signalDeriver: @escaping @Sendable ([NickProcessInfo], TrustedProcessList) -> [ThreatSignal] = {
+            ProcessScanner().signals(from: $0, trustedProcessList: $1)
+        }
+    ) {
+        self.snapshotProvider = snapshotProvider
+        self.signalDeriver = signalDeriver
+    }
 
     private static let logger = Logger(
         subsystem: "com.ehsanazish.nick",
@@ -70,18 +83,31 @@ final class ProcessMonitor: MonitorProtocol {
     func start() async throws {
         guard !isRunning else { return }
         isRunning = true
-        defer { isRunning = false }
+        scanGeneration &+= 1
+        let generation = scanGeneration
+        backfillTask?.cancel()
+        defer { if scanGeneration == generation { isRunning = false } }
 
         // Phase 1 — fast snapshot, no signing validation
+        let snapshotProvider = snapshotProvider
         let scanned = try await Task.detached(priority: .userInitiated) {
-            try ProcessScanner().scanFast()
+            try snapshotProvider()
         }.value
+        guard scanGeneration == generation, !Task.isCancelled else { return }
 
         processes = scanned
 
         // Generate signals immediately from the fast snapshot.
         // Unsigned-binary rules re-run after backfill via signalFromResolved(_:).
-        let initialSignals = ProcessScanner().signals(from: scanned, trustedProcessList: trustedProcessList)
+        // Terminal ancestry and command attribution can validate signatures even
+        // though scanFast deliberately leaves signing pending. Keep that work
+        // off MainActor as well; do not change the scanner's decisions.
+        let trustSnapshot = trustedProcessList
+        let signalDeriver = signalDeriver
+        let initialSignals = await Task.detached(priority: .utility) {
+            autoreleasepool { signalDeriver(scanned, trustSnapshot) }
+        }.value
+        guard scanGeneration == generation, !Task.isCancelled else { return }
         pendingSignals = initialSignals
         Self.logger.info("Process snapshot: \(scanned.count) processes, \(initialSignals.count) signals (signing deferred)")
 
@@ -90,6 +116,7 @@ final class ProcessMonitor: MonitorProtocol {
         backfillTask = Task.detached(priority: .background) { [weak self] in
             guard let self else { return }
             await SignatureValidator.shared.backfill(processes: scanned) { [weak self] updated in
+                guard self?.scanGeneration == generation else { return }
                 self?.handleBackfilledProcess(updated)
             }
         }
@@ -125,6 +152,7 @@ final class ProcessMonitor: MonitorProtocol {
     }
 
     func stop() async {
+        scanGeneration &+= 1
         backfillTask?.cancel()
         backfillTask = nil
         isRunning = false
