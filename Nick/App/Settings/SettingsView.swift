@@ -448,15 +448,18 @@ struct SettingsView: View {
                     }
                 )) {
                     ForEach(SignalSeverity.allCases.filter { $0 != .info }, id: \.rawValue) { sev in
-                        Text(sev.displayName).tag(sev.rawValue)
+                        Text(sev == .critical ? "Critical only" : sev.displayName).tag(sev.rawValue)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 130)
+                .frame(width: 145)
             }
         } header: {
             Text("Notifications")
         } footer: {
+            Text("Minimum severity filters routine notifications only. Activity, evidence and blocking stay on. Protection-loss, confirmed-threat, blocking/remediation and capture-activation notices remain visible.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
             Text(
                 simpleAlertMode
                     ? "Alerts explain what happened in plain words. Open “Technical details” in an alert to see more."

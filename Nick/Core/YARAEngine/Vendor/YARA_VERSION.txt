@@ -1,6 +1,9 @@
-v4.5.5, built 2026-07-26
-Source: https://github.com/VirusTotal/yara/releases/tag/v4.5.5
-Source archive SHA-256: d38e30fd9c1e1c7921d1c4568262d94f5c2d6b5da139fe49572a43ffbc5c53f6
-Universal library SHA-256: eba368204e21eeffc94f43309da7e585669081c020ed1e5b3ff1df3aed35e5d9
+v4.6.0, built 2026-12-07
+Source: https://github.com/VirusTotal/yara/releases/tag/v4.6.0
+Source commit: 6d47342e825e59f5d8f20874d0778332bcec83a6 (upstream verified signature)
+Source archive SHA-256: 085e4ff1e5d487b9ebe056042c1afe075b0806b44fe7a37335dfe126e3bf06af
+Universal library SHA-256: 0b22e606afc4ebe33c9e481ba60aa01280d4762ecff6b172bc178b24362344cd
 Architectures: arm64, x86_64
 Minimum macOS: 14.0
+Configuration: static, process scanning disabled, Mach-O enabled, CommonCrypto hashes, no OpenSSL
+Rebuild: BUILD_ROOT=<fresh-directory> Scripts/build-vendored-libyara.sh

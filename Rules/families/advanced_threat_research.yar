@@ -1,6 +1,6 @@
 // Nick bundled family signatures — https://github.com/advanced-threat-research/Yara-Rules/
 //
-// Retrieved through YARA Forge release 20260920 (https://github.com/YARAHQ/yara-forge)
+// Retrieved through YARA Forge release 20261206 (https://github.com/YARAHQ/yara-forge)
 // and selected by Scripts/import_family_rules.py.
 //
 // License: Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0). Full text: Rules/families/LICENSES/advanced_threat_research.txt

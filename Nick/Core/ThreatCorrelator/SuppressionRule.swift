@@ -83,12 +83,15 @@ struct SuppressionRule: Codable, Identifiable, Equatable {
     static func protectedNotificationFingerprint(for alert: ThreatAlert) -> String? {
         guard alert.hasProtectedEvidence, !alert.contributingSignals.isEmpty,
               alert.severity != .critical else { return nil }
+        let commandRules: Set<String> = ["mktemp_execute", "system_binary_proxy"]
         let eligibleRules: Set<String> = ["mass_file_rename", "credential_store_access", "keychain_secret_read"]
         var identities = Set<String>()
         var contexts: [String] = []
         for signal in alert.contributingSignals {
-            guard signal.source == .endpointSecurity, signal.severity != .critical,
-                  eligibleRules.contains(EvidenceRulePolicy.ruleID(for: signal)),
+            let ruleID = EvidenceRulePolicy.ruleID(for: signal)
+            let isCommand = commandRules.contains(ruleID)
+            guard (signal.source == .endpointSecurity || (isCommand && signal.source == .process)),
+                  signal.severity != .critical, eligibleRules.contains(ruleID) || isCommand,
                   let process = signal.processInfo, process.path.hasPrefix("/"),
                   case .signed(let team, let signingID?) = process.signingStatus,
                   !team.isEmpty, !signingID.isEmpty,
@@ -98,8 +101,17 @@ struct SuppressionRule: Codable, Identifiable, Equatable {
                   signal.metadata["endpointDecision"] == nil || signal.metadata["endpointDecision"] == "allow",
                   signal.metadata["response"] == nil || signal.metadata["response"] == "alert-only"
             else { return nil }
-            let ruleID = EvidenceRulePolicy.ruleID(for: signal)
-            if ruleID == "mass_file_rename" {
+            if isCommand {
+                // A signed interpreter alone is not a subject. Bind either its
+                // captured argv or the ES command plus exact execution target.
+                let captured = LOLBinExecutionPolicy.finding(
+                    executablePath: process.path, arguments: process.arguments)?.reason == ruleID
+                let command = signal.metadata["matchedCommand"] ?? ""
+                let completeKernelContext = !command.isEmpty && command.count < 2_048
+                    && !command.contains("<redacted>")
+                    && signal.metadata["execTargetPath"] == process.path
+                guard captured || completeKernelContext else { return nil }
+            } else if ruleID == "mass_file_rename" {
                 guard signal.metadata["response"] == "alert-only",
                       signal.metadata["renameSource"]?.hasPrefix("/") == true,
                       signal.metadata["renameDestination"]?.hasPrefix("/") == true else { return nil }
