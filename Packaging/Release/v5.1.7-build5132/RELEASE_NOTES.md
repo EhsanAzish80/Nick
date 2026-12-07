@@ -16,7 +16,7 @@
 
 ## Validation and limitations
 
-- Source CI passed 1,273 tests with four explicitly skipped tests and no failures; the YARA integration class passed all 28 tests in local Xcode.
+- Source CI passed 1,271 tests, with four additional tests explicitly skipped and no failures; the YARA integration class passed all 28 tests in local Xcode.
 - CI scanned 16,988 benign candidate files with no signature matches and 42 built executables with no matches.
 - Installed private 5131 completed the exact ESET-source-only archive check without a new ESET alert. Earlier combined installed checks confirmed normal opening, Diagnostics and notification activation.
 - Production 5132 excludes private diagnostic hooks. Signing, notarization, package and distribution receipts are recorded separately.
