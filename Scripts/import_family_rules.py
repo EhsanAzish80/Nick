@@ -72,9 +72,19 @@ def split_rules(text):
 
 
 def download(tag, package, assets_dir=None):
+    # The callable boundary validates as well as argparse: callers cannot turn
+    # a package/tag into a path or an arbitrary download URL.
+    if tag not in ASSETS or package not in ('core', 'extended'):
+        raise ValueError('Unsupported pinned rule asset')
     url = f"https://github.com/YARAHQ/yara-forge/releases/download/{tag}/yara-forge-rules-{package}.zip"
     if assets_dir:
-        data = (Path(assets_dir) / (package + '.zip')).read_bytes()
+        directory = Path(assets_dir).resolve(strict=True)
+        filename = 'core.zip' if package == 'core' else 'extended.zip'
+        asset = directory / filename
+        if asset.is_symlink() or asset.resolve(strict=True).parent != directory:
+            raise ValueError('Local rule asset must be a regular file in the selected directory')
+        with asset.open('rb') as source:
+            data = source.read(32 * 1024 * 1024 + 1)
     else:
         with urllib.request.urlopen(url, timeout=120) as response:
             data = response.read(32 * 1024 * 1024 + 1)
