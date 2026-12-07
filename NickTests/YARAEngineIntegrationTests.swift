@@ -3,6 +3,7 @@
 // Licensed under AGPL-3.0. See LICENSE for details.
 
 import CryptoKit
+import Darwin
 import XCTest
 @testable import Nick
 
@@ -40,6 +41,30 @@ final class YARAEngineIntegrationTests: XCTestCase {
 
     // MARK: - Helpers
 
+    func testLinkedLibraryReportsPinnedVersion() {
+        XCTAssertEqual(YARAEngine.libraryVersion, "4.6.0")
+    }
+
+    func testCommonCryptoHashAndMathModulesRemainAvailable() async throws {
+        let data = Data("Nick synthetic module coverage".utf8)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let source = """
+        import "hash"
+        import "math"
+        import "macho"
+        rule NativeModuleCoverage {
+            condition:
+                hash.sha256(0, filesize) == "\(digest)" and math.entropy(0, filesize) >= 0
+        }
+        """
+        try source.write(to: rulesDir.appendingPathComponent("modules.yar"), atomically: true, encoding: .utf8)
+        let file = tmpDir.appendingPathComponent("module-fixture")
+        try data.write(to: file)
+        let engine = try YARAEngine(rulesDirectory: rulesDir.path)
+        let matches = try await engine.scanFile(at: file.path)
+        XCTAssertEqual(matches.map(\.ruleName), ["NativeModuleCoverage"])
+    }
+
     func testManualEntropyReadsOnlyTheFirstMiBAndHandlesShortFiles() throws {
         let url = tmpDir.appendingPathComponent("entropy-fixture")
         let limit = 1_048_576
@@ -61,6 +86,164 @@ final class YARAEngineIntegrationTests: XCTestCase {
         let ruleURL = rulesDir.appendingPathComponent(filename)
         try rule.write(to: ruleURL, atomically: true, encoding: .utf8)
         return try YARAEngine(rulesDirectory: rulesDir.path)
+    }
+
+    // Exact 5129 source archive, regenerated only in memory: never open the
+    // installed extension's cached-bad source.tar or write another archive.
+    private let keydnapNames = ["ESET_Keydnap_Downloader", "ESET_Keydnap_Backdoor"]
+
+    private func keydnapSource() throws -> Data {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("Rules/families/eset.yar"))
+        XCTAssertEqual(data.count, 3_524)
+        XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                       "0cfadb49a24ec99b60ab6c1928b208becc73792c301f4ca7953f9484cff5b0b2")
+        return data
+    }
+
+    private func keydnapPayload() -> Data {
+        // Inert marker bytes, never executed; keep test products free of the
+        // matching plaintext, just as the credential heuristic fixtures do.
+        Data(base64Encoded: "aWNsb3Vkc3luY2QAa2lsbGFsbCBUZXJtaW5hbABvcGVuICVzAGFwaS9vc3gvZ2V0X3Rhc2sAYXBpL29zeC9jbWRfZXhlY3V0ZWQA")!
+    }
+
+    private func keydnapPackedPayload() -> Data {
+        Data(base64Encoded: "VGhpcyBmaWxlIGlzIHBhY2tlZCB3aXRoIHRoZSBVUFgAQVNTNwA=")!
+    }
+
+    private func assertKeydnap(_ matches: [YARAMatch], detected: Bool,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        for name in keydnapNames {
+            XCTAssertEqual(matches.contains { $0.ruleName == name }, detected, name, file: file, line: line)
+        }
+    }
+
+    func testKeydnapExact5129ArchiveRetainsRawEvidenceButRejectsSelfMatch() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-C", root.path, "archive", "--format=tar", "e1c054910dc462804ccd95966ebc4cc4a61236c5"]
+        let pipe = Pipe(); process.standardOutput = pipe; process.standardError = Pipe()
+        try process.run()
+        let archive = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        XCTAssertEqual(SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined(),
+                       "98bcc35f96d49b2692c3da5bb87f0a711e43910907bd5e6e81389ee9a4d8d4bc")
+        let source = try keydnapSource()
+        XCTAssertNotNil(archive.range(of: source))
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
+        assertKeydnap(try engine.scanDataBlocking(archive, reportingPath: "synthetic-source-archive"), detected: false)
+        assertKeydnap(try engine.scanDataBlocking(source, reportingPath: "synthetic-source"), detected: false)
+        var raw = String(decoding: source, as: UTF8.self)
+        for name in keydnapNames { raw = raw.replacingOccurrences(of: name, with: name + "_raw") }
+        let rawEngine = try makeEngine(rule: raw, filename: "raw-eset.yar")
+        let rawMatches = try rawEngine.scanDataBlocking(archive, reportingPath: "synthetic-raw-evidence")
+        for name in keydnapNames { XCTAssertTrue(rawMatches.contains { $0.ruleName == name + "_raw" }) }
+    }
+
+    func testKeydnapStandaloneAndMixedTarPayloadsRemainDetected() throws {
+        let source = try keydnapSource(), payload = keydnapPayload()
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
+        func member(_ name: String, _ body: Data) -> Data {
+            var header = Data(repeating: 0, count: 512)
+            func field(_ offset: Int, _ width: Int, _ text: String) {
+                let bytes = Data(text.utf8.prefix(width))
+                header.replaceSubrange(offset..<(offset + bytes.count), with: bytes)
+            }
+            field(0,100,name); field(100,8,"0000644"); field(108,8,"0000000"); field(116,8,"0000000")
+            field(124,12,String(format: "%011o",body.count)); field(136,12,"00000000000")
+            header.replaceSubrange(148..<156, with: Data(repeating: 32,count: 8))
+            field(156,1,"0"); field(257,6,"ustar"); field(263,2,"00")
+            field(148,6,String(format: "%06o",header.reduce(0) { $0 + Int($1) })); header[154] = 0
+            return header + body + Data(repeating: 0,count: (512 - body.count % 512) % 512)
+        }
+        let zeros = Data(repeating: 0,count: 1024)
+        let benign = member("reference.txt",source) + zeros
+        assertKeydnap(try engine.scanDataBlocking(benign, reportingPath: "synthetic-benign-tar"), detected: false)
+        let mixed = member("reference.txt",source) + member("unrelated.bin",payload) + zeros
+        let packedTar = member("reference.txt",source) + member("packed.bin",keydnapPackedPayload()) + zeros
+        let packedMatches = try engine.scanDataBlocking(packedTar, reportingPath: "synthetic-packed-tar")
+        XCTAssertTrue(packedMatches.contains { $0.ruleName == "ESET_Keydnap_Backdoor_Packer" })
+        for bytes in [payload, source + payload, payload + source, source + payload + source, mixed,
+                      source + (try issue168Source()) + payload] {
+            assertKeydnap(try engine.scanDataBlocking(bytes, reportingPath: "synthetic-untrusted-name"), detected: true)
+        }
+    }
+
+    func testKeydnapRecheckSurfacesPackedPayloadHiddenBySourceNegativePattern() throws {
+        let source = try keydnapSource()
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
+        let payload = keydnapPackedPayload()
+        let name = "ESET_Keydnap_Backdoor_Packer"
+        let standalone = try engine.scanDataBlocking(payload, reportingPath: "synthetic-packed-markers")
+        XCTAssertTrue(standalone.contains { $0.ruleName == name })
+        let mixed = try engine.scanDataBlocking(source + payload, reportingPath: "synthetic-mixed-packed-markers")
+        XCTAssertTrue(mixed.contains { $0.ruleName == name }, "Recheck must surface a genuine match hidden by source-only negative strings")
+        assertKeydnap(mixed, detected: false)
+        XCTAssertEqual(mixed.filter { $0.ruleName == name }.count, 1)
+        let repeated = try engine.scanDataBlocking(source + keydnapPayload(), reportingPath: "synthetic-dedup")
+        for rule in keydnapNames { XCTAssertEqual(repeated.filter { $0.ruleName == rule }.count, 1) }
+        let credentialSource = try issue168Source()
+        let combined = try makeEngine(rule: String(decoding: source + Data("\n".utf8) + credentialSource, as: UTF8.self))
+        let deduplicated = try combined.scanDataBlocking(credentialSource + payload, reportingPath: "synthetic-existing-packed-verdict")
+        XCTAssertEqual(deduplicated.filter { $0.ruleName == name }.count, 1)
+        XCTAssertFalse(deduplicated.contains { $0.ruleName == "macos_stealer_credential_harvest" })
+    }
+
+    func testKeydnapUnknownSourceBoundsAndIndependentSignaturesFailClosed() throws {
+        let source = try keydnapSource()
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self) + "\n" + """
+            rule independent_eset_source_signature {
+                meta: class = "signature" severity = "HIGH"
+                strings: $s = "Rule authorship and references are preserved"
+                condition: $s
+            }
+            rule unrelated_zero_header_signature {
+                meta: class = "signature" severity = "HIGH"
+                condition: uint8(0) == 0
+            }
+            """)
+        var modified = source; modified[0] = 32
+        for bytes in [modified, Data(source.dropLast())] {
+            assertKeydnap(try engine.scanDataBlocking(bytes, reportingPath: "synthetic-modified-source"), detected: true)
+        }
+        let known = try engine.scanDataBlocking(source, reportingPath: "synthetic-source")
+        XCTAssertTrue(known.contains { $0.ruleName == "independent_eset_source_signature" })
+        XCTAssertFalse(known.contains { $0.ruleName == "unrelated_zero_header_signature" }, "Masking must not invent evidence for unrelated rules")
+        var copies = Data()
+        for _ in 0...KnownYARASourceEvidence.maximumCopies { copies.append(source) }
+        XCTAssertNil(KnownYARASourceEvidence.maskedCopy(copies))
+        assertKeydnap(try engine.scanDataBlocking(copies, reportingPath: "synthetic-over-copy-limit"), detected: true)
+        var oversized = Data(repeating: 0,count: KnownYARASourceEvidence.maximumBytes + 1)
+        oversized.replaceSubrange(0..<source.count,with: source)
+        XCTAssertNil(KnownYARASourceEvidence.maskedCopy(oversized))
+        let marker = Data("// Nick bundled family signatures — https://github.com/eset/malware-ioc".utf8)
+        var candidates = Data()
+        for _ in 0...KnownYARASourceEvidence.maximumCandidates { candidates.append(marker) }
+        candidates.append(source)
+        XCTAssertNil(KnownYARASourceEvidence.maskedCopy(candidates))
+    }
+
+    func testKeydnapDescriptorAndMemoryScansAgreeWithoutPublishingFixtureFiles() throws {
+        let source = try keydnapSource()
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
+        for bytes in [source, source + keydnapPayload(), source + keydnapPackedPayload()] {
+            let path = tmpDir.appendingPathComponent(UUID().uuidString).path
+            let fd = open(path, O_CREAT | O_EXCL | O_RDWR, 0o600)
+            XCTAssertGreaterThanOrEqual(fd, 0)
+            guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? handle.close() }
+            // Unlink while still empty, before writing inert marker content:
+            // only this descriptor can see it, including during close events.
+            guard unlink(path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            try handle.write(contentsOf: bytes)
+            try handle.seek(toOffset: 0)
+            let disk = try engine.scanOpenedFile(handle, reportingPath: "synthetic-descriptor")
+            let memory = try engine.scanDataBlocking(bytes, reportingPath: "synthetic-descriptor")
+            XCTAssertEqual(disk, memory)
+        }
     }
 
     // Issue #168: characterization before changing enforcement. These benign
@@ -488,6 +671,41 @@ final class YARAEngineIntegrationTests: XCTestCase {
     }
 
     // MARK: - Test 6: bundled Email Guard rules provide offline coverage
+
+    func testDecemberFamilyRefreshRejectsGenericJSONAndRequiresBinaryFormat() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let engine = try YARAEngine(rulesDirectory: root.appendingPathComponent("Rules").path)
+        for json in ["{\"date\":\"2026-12-07\",\"filename\":\"report.pdf\"}",
+                     "{\"status\": \"0\", \"cmd\": \"31\"}"] {
+            XCTAssertTrue(try engine.scanDataBlocking(Data(json.utf8), reportingPath: "synthetic.json").isEmpty)
+        }
+        // Assemble markers at runtime so this test host does not embed a matched payload.
+        let markers = [["macirc", "loader"], ["IrcFramework", "Info"],
+                       ["-[Framework", "Loader"], ["download", "Framework:]"]]
+            .map { $0.joined() }.joined(separator: "\n")
+        let target = "VOLEXITY_Apt_Malware_Macos_Lightspy_Lightloader_Decoded"
+        let plain = try engine.scanDataBlocking(Data(markers.utf8), reportingPath: "synthetic-source.txt")
+        XCTAssertFalse(plain.contains { $0.ruleName == target })
+        let headers: [[UInt8]] = [[0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]]
+        for header in headers {
+            let binary = try engine.scanDataBlocking(Data(header) + Data(markers.utf8), reportingPath: "synthetic-format")
+            XCTAssertTrue(binary.contains { $0.ruleName == target })
+        }
+    }
+
+    func testDecemberFamilyRefreshPreservesSpecificPlistAndReviewOnlyEvidence() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let engine = try YARAEngine(rulesDirectory: root.appendingPathComponent("Rules").path)
+        let plist = [["com.apple.update_", "tmp_agent"], ["/Applications/Apple", "Updates/update"],
+                     ["<key>RunAt", "Load</key>"]].map { $0.joined() }.joined(separator: "\n")
+        let matches = try engine.scanDataBlocking(Data(plist.utf8), reportingPath: "synthetic.plist")
+        XCTAssertTrue(matches.contains { $0.ruleName == "VOLEXITY_Apt_Malware_Macos_Lightspy_Plist" })
+        let path = ["/diablo/", "dom.txt"].joined()
+        let observations = try engine.scanDataBlocking(Data(path.utf8), reportingPath: "synthetic-note.txt")
+        let observation = try XCTUnwrap(observations.first { $0.ruleName == "VOLEXITY_Apt_Malware_Macos_Noknok_Stage_1" })
+        XCTAssertEqual(observation.metadata["class"], "behavior")
+        XCTAssertEqual(observation.metadata["severity"], "MEDIUM")
+    }
 
     func test_bundledEmailGuardRules_detectHighConfidenceDroppers() async throws {
         let projectRoot = URL(fileURLWithPath: #filePath)

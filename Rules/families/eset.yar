@@ -1,6 +1,6 @@
 // Nick bundled family signatures — https://github.com/eset/malware-ioc
 //
-// Retrieved through YARA Forge release 20260920 (https://github.com/YARAHQ/yara-forge)
+// Retrieved through YARA Forge release 20261206 (https://github.com/YARAHQ/yara-forge)
 // and selected by Scripts/import_family_rules.py.
 //
 // License: BSD-2-Clause (https://opensource.org/license/bsd-2-clause). Full text: Rules/families/LICENSES/eset.txt
@@ -11,7 +11,7 @@ rule ESET_Keydnap_Downloader
 	meta:
 		class = "signature"
 		severity = "HIGH"
-		source = "https://github.com/eset/malware-ioc/blob/17baf44964a77368e9149f4f593eb098beddf1c5/keydnap/keydnap.yar#L33-L49"
+		source = "https://github.com/eset/malware-ioc/blob/1889c1d8eecdf4cf2b4e936a380d5d8ceceda281/keydnap/keydnap.yar#L33-L49"
 		license = "BSD-2-Clause"
 		description = "OSX/Keydnap Downloader"
 		author = "Marc-Etienne M.Léveillé"
@@ -19,8 +19,8 @@ rule ESET_Keydnap_Downloader
 		date = "2016-07-06"
 		modified = "2016-07-06"
 		reference = "http://www.welivesecurity.com/2016/07/06/new-osxkeydnap-malware-is-hungry-for-credentials"
-		source_url = "https://github.com/eset/malware-ioc/blob/17baf44964a77368e9149f4f593eb098beddf1c5/keydnap/keydnap.yar#L33-L49"
-		license_url = "https://github.com/eset/malware-ioc/blob/17baf44964a77368e9149f4f593eb098beddf1c5/LICENSE"
+		source_url = "https://github.com/eset/malware-ioc/blob/1889c1d8eecdf4cf2b4e936a380d5d8ceceda281/keydnap/keydnap.yar#L33-L49"
+		license_url = "https://github.com/eset/malware-ioc/blob/1889c1d8eecdf4cf2b4e936a380d5d8ceceda281/LICENSE"
 		logic_hash = "71c8885193a92fa9c71055c37e629a54d50070cf6820b9216a824ecc4db2ce3c"
 		score = 75
 		quality = 80
@@ -41,7 +41,7 @@ rule ESET_Keydnap_Backdoor_Packer
 	meta:
 		class = "signature"
 		severity = "HIGH"
-		source = "https://github.com/eset/malware-ioc/blob/17baf44964a77368e9149f4f593eb098beddf1c5/keydnap/keydnap.yar#L51-L67"
+		source = "https://github.com/eset/malware-ioc/blob/1889c1d8eecdf4cf2b4e936a380d5d8ceceda281/keydnap/keydnap.yar#L51-L67"
 		license = "BSD-2-Clause"
 		description = "OSX/Keydnap packed backdoor"
 		author = "Marc-Etienne M.Léveillé"
@@ -49,8 +49,8 @@ rule ESET_Keydnap_Backdoor_Packer
 		date = "2016-07-06"
 		modified = "2016-07-06"
 		reference = "http://www.welivesecurity.com/2016/07/06/new-osxkeydnap-malware-is-hungry-for-credentials"
-		source_url = "https://github.com/eset/malware-ioc/blob/17baf44964a77368e9149f4f593eb098beddf1c5/keydnap/keydnap.yar#L51-L67"
-		license_url = "https://github.com/eset/malware-ioc/blob/17baf44964a77368e9149f4f593eb098beddf1c5/LICENSE"
+		source_url = "https://github.com/eset/malware-ioc/blob/1889c1d8eecdf4cf2b4e936a380d5d8ceceda281/keydnap/keydnap.yar#L51-L67"
+		license_url = "https://github.com/eset/malware-ioc/blob/1889c1d8eecdf4cf2b4e936a380d5d8ceceda281/LICENSE"
 		logic_hash = "b1740bf38376be81d3b42306c2ce81f578c0b5c9db804f063836bf98f57ed147"
 		score = 75
 		quality = 80
@@ -71,7 +71,7 @@ rule ESET_Keydnap_Backdoor
 	meta:
 		class = "signature"
 		severity = "HIGH"
-		source = "https://github.com/eset/malware-ioc/blob/17baf44964a77368e9149f4f593eb098beddf1c5/keydnap/keydnap.yar#L69-L86"
+		source = "https://github.com/eset/malware-ioc/blob/1889c1d8eecdf4cf2b4e936a380d5d8ceceda281/keydnap/keydnap.yar#L69-L86"
 		license = "BSD-2-Clause"
 		description = "Unpacked OSX/Keydnap backdoor"
 		author = "Marc-Etienne M.Léveillé"
@@ -79,8 +79,8 @@ rule ESET_Keydnap_Backdoor
 		date = "2016-07-06"
 		modified = "2016-07-06"
 		reference = "http://www.welivesecurity.com/2016/07/06/new-osxkeydnap-malware-is-hungry-for-credentials"
-		source_url = "https://github.com/eset/malware-ioc/blob/17baf44964a77368e9149f4f593eb098beddf1c5/keydnap/keydnap.yar#L69-L86"
-		license_url = "https://github.com/eset/malware-ioc/blob/17baf44964a77368e9149f4f593eb098beddf1c5/LICENSE"
+		source_url = "https://github.com/eset/malware-ioc/blob/1889c1d8eecdf4cf2b4e936a380d5d8ceceda281/keydnap/keydnap.yar#L69-L86"
+		license_url = "https://github.com/eset/malware-ioc/blob/1889c1d8eecdf4cf2b4e936a380d5d8ceceda281/LICENSE"
 		logic_hash = "fa209577a562ef9088d3ad3df3fbc0edda96f09d19177842f0ddea42c658f530"
 		score = 75
 		quality = 80

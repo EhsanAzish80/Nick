@@ -39,8 +39,8 @@ enum NetworkDomain {
 }
 
 enum ThreatIntelligenceBundleTrustAnchor {
-    /// Inactive production anchor. Online bundle updates remain disabled until
-    /// the separately held signing key and hosting are approved and enabled.
+    /// Active production verification anchor. The signing key is held separately;
+    /// runtime automatic-update preferences and rollback checks still apply.
     static let productionPublicKey = Data(
         base64Encoded: "vhmPD4eSgTVFeCc6tR7SZdceirBiJ0n29taAnM/s9m4="
     )!

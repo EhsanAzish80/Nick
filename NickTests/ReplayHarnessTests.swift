@@ -76,7 +76,8 @@ final class ReplayHarnessTests: XCTestCase {
                 metadata: fixture.metadata
             )
         )
-        let finding = try XCTUnwrap(ExtensionFinding(event: event))
+        let resolvedFinding = await ExtensionFinding.resolve(event: event)
+        let finding = try XCTUnwrap(resolvedFinding)
         let engine = try readyEngine()
 
         let outcome = await engine.ingestLiveFinding(
@@ -135,7 +136,8 @@ final class ReplayHarnessTests: XCTestCase {
 
         for name in fixtures {
             let fixture: EndpointFixture = try decode("Fixtures/\(name)")
-            let finding = try XCTUnwrap(ExtensionFinding(event: endpointEvent(fixture)))
+            let resolvedFinding = await ExtensionFinding.resolve(event: endpointEvent(fixture))
+            let finding = try XCTUnwrap(resolvedFinding)
             let engine = try readyEngine()
             let outcome = await engine.ingestLiveFinding(
                 finding.signal,

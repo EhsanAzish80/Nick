@@ -8,6 +8,26 @@ monotonically increasing macOS bundle build number.
 
 ## [Unreleased]
 
+## [5.1.7 build 5132] - 2026-12-07
+
+### Fixed
+
+- Respect notification thresholds and update digest counts without duplicate or replayed alerts.
+- Move network-history decoding and process-signal derivation off the main thread.
+- Correct exact reviewed ESET rule-source self-matches while preserving mixed and packed-payload detection.
+
+### Updated
+
+- YARA 4.6.0 and 85 reviewed bundled rules; preserve prior review-only classifications.
+- Hash-catalog provenance records the latest source review without inventing new hashes or publishing a new feed generation.
+
+### Validation and limits
+
+- Local Xcode YARA integration: 28 passed. Source CI: 1,273 tests, four skipped, zero failures; benign corpus and executable-product gates passed.
+- Installed ESET-only source archive scan passed on private 5131. Production 5132 excludes private hooks.
+- Historical backup/termination causality and cross-volume quarantine remain separate limitations.
+- See [complete release notes](Packaging/Release/v5.1.7-build5132/RELEASE_NOTES.md).
+
 ## [5.1.7 build 5126] - 2026-12-02
 
 ### Fixed

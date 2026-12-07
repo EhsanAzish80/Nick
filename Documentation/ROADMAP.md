@@ -1,5 +1,7 @@
 # Nick Roadmap
 
+Build 5132 updates YARA to 4.6.0 and 85 reviewed rules, corrects notification delivery/counts and moves additional processing off MainActor. Historical milestones below retain their original scope.
+
 The roadmap favors verified protection, low false-positive rates, and modest
 resource use over adding more labels or background monitors.
 

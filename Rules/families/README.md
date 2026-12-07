@@ -17,11 +17,25 @@ rules), so Nick reports a match as a threat in every location.
 ## Updating
 
 ```sh
-python3 -m pip install "yara-python==4.5.4"
-python3 Scripts/import_family_rules.py <yara-forge-release-tag>
-python3 Scripts/rules_gate.py lint
-python3 Scripts/rules_gate.py fp          # on a clean Mac; CI runs it too
+python3 -m venv .ci-venv
+.ci-venv/bin/python -m pip install "setuptools==80.9.0" "wheel==0.45.1"
+.ci-venv/bin/python Scripts/install-yara-validation.py
+.ci-venv/bin/python Scripts/import_family_rules.py <yara-forge-release-tag>
+.ci-venv/bin/python Scripts/rules_gate.py lint
+.ci-venv/bin/python Scripts/rules_gate.py fp          # on a clean Mac; CI runs it too
 ```
 
 Review the diff before committing. A `signature` rule that matches anything in
 the benign corpus must be fixed, demoted to `behavior`, or dropped.
+
+## December 2026 review
+
+Pinned release: **20261206**, with asset SHA-256 values, rule IDs and source
+licenses recorded in `PROVENANCE.json`. The curated set contains 62 family
+rules (85 total including Nick's community rules); all prior 57 family IDs remain.
+Two generic LIGHTSPY JSON patterns were excluded. Three newly selected binary
+patterns require a Mach-O header for the entire condition. NOKNOK stage-one's
+broad URL alternative remains review-only behavior, never a signature verdict.
+Existing Genieo and Evilosx observation classifications remain unchanged despite
+upstream quality-score increases. This is a curated refresh, not the complete upstream feed or a claim of universal
+malware coverage. Native fixtures contain inert bytes and are never executed.

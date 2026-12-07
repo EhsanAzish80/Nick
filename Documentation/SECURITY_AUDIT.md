@@ -1,5 +1,17 @@
 # Nick Security Audit Record
 
+## December 7, 2026 release follow-up — build 5132
+
+YARA is now 4.6.0 with 85 reviewed bundled rules. Exact reviewed ESET source
+sections are masked only for a bounded recheck; unrelated and mixed-payload
+verdicts remain visible, including the canonical packed Keydnap rule. Notification
+threshold/count fixes retain enforcement and evidence. Network/history decoding
+and process-signal derivation run away from MainActor. Historical audit rows below
+retain the versions reviewed at the time; they are not a new comprehensive audit.
+See [release notes](../Packaging/Release/v5.1.7-build5132/RELEASE_NOTES.md) for
+validation scope and unresolved backup/cross-volume limitations.
+
+
 ## Shipped review follow-up — Nick 5.1.7 build 5125
 
 Released December 1, 2026 through PR #155. The final combined candidate passed
