@@ -47,6 +47,11 @@ final class NetworkProtectionManager {
     private var durableCursorReady = false
     private var cursorBootstrapInFlight = false
     private let eventsURLProvider: () -> URL?
+    private let eventReader: @Sendable (URL) -> [NetworkBlockEvent]?
+    private static let eventReadQueue = DispatchQueue(label: "com.ehsanazish.nick.network-event-reader", qos: .utility)
+    private(set) var isEventReloading = false
+    private var eventReloadRequested = false
+    private var eventReloadEpoch: UInt64 = 0
     private let logger = Logger(
         subsystem: "com.ehsanazish.nick",
         category: "NetworkIngest"
@@ -66,8 +71,11 @@ final class NetworkProtectionManager {
 
     init(eventsURLProvider: @escaping () -> URL? = {
         NetworkProtectionSharedStore.eventsURL()
+    }, eventReader: @escaping @Sendable (URL) -> [NetworkBlockEvent]? = {
+        NetworkBlockEventStore.readValidatedEvents(at: $0)
     }) {
         self.eventsURLProvider = eventsURLProvider
+        self.eventReader = eventReader
         observationToken = DistributedNotificationCenter.default().addObserver(
             forName: Self.observationNotification,
             object: nil,
@@ -254,6 +262,9 @@ final class NetworkProtectionManager {
     }
 
     func clearEvents() {
+        // A read already in flight must not republish the cleared snapshot.
+        eventReloadEpoch &+= 1
+        eventReloadRequested = false
         guard let url = eventsURLProvider() else { return }
         try? FileManager.default.removeItem(at: url)
         blockEvents = []
@@ -270,17 +281,38 @@ final class NetworkProtectionManager {
     }
 
     private func loadEvents(trigger: String) {
-        guard let url = eventsURLProvider() else {
-            logger.error("store reload skipped trigger=\(trigger, privacy: .public) reason=no-url")
-            blockEvents = []
-            return
+        eventReloadRequested = true
+        guard !isEventReloading else { return }
+        isEventReloading = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isEventReloading = false }
+            // One active read and one coalesced follow-up, regardless of how
+            // many view refreshes or filesystem notifications arrive meanwhile.
+            while self.eventReloadRequested {
+                self.eventReloadRequested = false
+                let epoch = self.eventReloadEpoch
+                guard let url = self.eventsURLProvider() else {
+                    self.logger.error("store reload skipped trigger=\(trigger, privacy: .public) reason=no-url")
+                    self.blockEvents = []
+                    continue
+                }
+                let read = self.eventReader
+                let decoded: [NetworkBlockEvent]? = await withCheckedContinuation { reply in
+                    Self.eventReadQueue.async {
+                        let events = autoreleasepool { read(url) }
+                        reply.resume(returning: events)
+                    }
+                }
+                guard epoch == self.eventReloadEpoch else { continue }
+                guard let decoded else {
+                    self.logger.error("store reload skipped trigger=\(trigger, privacy: .public) reason=read-or-decode-failed")
+                    self.blockEvents = []
+                    continue
+                }
+                self.ingestEvents(decoded)
+            }
         }
-        guard let decoded = NetworkBlockEventStore.readValidatedEvents(at: url) else {
-            logger.error("store reload skipped trigger=\(trigger, privacy: .public) reason=read-or-decode-failed")
-            blockEvents = []
-            return
-        }
-        ingestEvents(decoded)
     }
 
     static func decodeEvents(_ data: Data) -> [NetworkBlockEvent]? {
