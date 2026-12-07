@@ -18,13 +18,17 @@
         "keydnap/samples.sha256",
         "cloudmensis/samples.sha256"
       ],
-      "criteria": "All SHA-256 entries in the four ESET research folders whose accompanying reports explicitly identify macOS malware families."
+      "criteria": "All SHA-256 entries in the four ESET research folders whose accompanying reports explicitly identify macOS malware families.",
+      "lastReviewedCommit": "1889c1d8eecdf4cf2b4e936a380d5d8ceceda281",
+      "lastReviewResult": "All four selected samples.sha256 files still contain the same 24 malware hashes; no additions or removals."
     },
     {
       "name": "EICAR Anti-Malware Test File",
       "repository": "https://www.eicar.org/download-anti-malware-testfile/",
       "licence": "Not applicable to the factual hash value; no EICAR file content is bundled",
-      "selection": ["SHA-256 of the standard 68-byte EICAR test file"],
+      "selection": [
+        "SHA-256 of the standard 68-byte EICAR test file"
+      ],
       "criteria": "Kept only as a low-severity Test-family verification entry."
     }
   ],
@@ -35,5 +39,6 @@
     "Keydnap": "high",
     "CloudMensis": "high"
   },
-  "notes": "This is a small offline snapshot, not a comprehensive malware database. Nick 5.1 is planned to replace static snapshots with signed catalog updates."
+  "notes": "Small offline snapshot, not a comprehensive malware database. Signed remote catalog updates are implemented separately. Retrieval date and catalog version remain unchanged because this review found no content change.",
+  "lastReviewedAt": "2026-12-07"
 }
