@@ -23,7 +23,7 @@ monotonically increasing macOS bundle build number.
 
 ### Validation and limits
 
-- Local Xcode YARA integration: 28 passed. Source CI: 1,273 tests, four skipped, zero failures; benign corpus and executable-product gates passed.
+- Local Xcode YARA integration: 28 passed. Source CI: 1,271 passed, four skipped, zero failures; benign corpus and executable-product gates passed.
 - Installed ESET-only source archive scan passed on private 5131. Production 5132 excludes private hooks.
 - Historical backup/termination causality and cross-volume quarantine remain separate limitations.
 - See [complete release notes](Packaging/Release/v5.1.7-build5132/RELEASE_NOTES.md).
