@@ -1,0 +1,2 @@
+9a99b80ffcd8a685f35ebb0a40728c470dfae3f0ac0b2649d61ed4797484bd9e  Nick-5.1.7-build-5132.pkg
+ad46e2cdf78ad1411a9f51bdcfb99a087dcf6eb04821a2c54d17a1f8180aeeb6  Nick-5.1.7-build-5132.dmg

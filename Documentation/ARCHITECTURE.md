@@ -1,6 +1,6 @@
 # Nick Architecture
 
-This document describes the architecture implemented in Nick 5.1.7 (build 5126). It is for
+This document describes the architecture implemented in Nick 5.1.7 (build 5132). It is for
 contributors and reviewers who want to understand the product's current
 boundaries. Planned and inactive components are identified explicitly.
 
@@ -19,7 +19,7 @@ Nick.app
 
 NickExtension.systemextension
 ├── EndpointSecurityClient and authorization handlers
-├── FileScanner, SHA-256 cache, and vendored libyara 4.5.5
+├── FileScanner, SHA-256 cache, and vendored libyara 4.6.0
 ├── email attachment and external-volume scanning
 ├── ransomware, file-integrity, and privacy monitoring
 ├── quarantine
@@ -114,7 +114,7 @@ maintenance incident instead of a protected-path alert burst.
 
 ### YARA and Deep Scan
 
-`YARAEngine` wraps vendored libyara 4.5.5. Rule files are validated separately,
+`YARAEngine` wraps vendored libyara 4.6.0. Rule files are validated separately,
 compiled into immutable rule sets, and scanned with bounded concurrency and a
 10-second per-file timeout.
 
