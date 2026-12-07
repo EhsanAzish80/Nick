@@ -1,0 +1,341 @@
+{
+  "assetSHA256": {
+    "core": "edcf7089d95c724bd878dd67f8465989ef081757ccf521e7138db6ec0fabd871",
+    "extended": "ed514270a34a3f17185de6a3df59ea53a5ea813b93b19a368996db5c1bb75c0b"
+  },
+  "excludedGenericJSON": [
+    "VOLEXITY_Apt_Malware_Macos_Lightspy_Json_Manifest",
+    "VOLEXITY_Apt_Malware_Macos_Lightspy_Json_Version"
+  ],
+  "machOFormatRequired": [
+    "VOLEXITY_Apt_Malware_Macos_Lightspy_Lightloader_Decoded",
+    "VOLEXITY_Apt_Malware_Macos_Lightspy_Orchestrator_Decoded",
+    "VOLEXITY_Apt_Malware_Macos_Lightspy_Orchestrator_Decoded_Log_Strings"
+  ],
+  "release": "20261206",
+  "reviewOnly": [
+    "VOLEXITY_Apt_Malware_Macos_Noknok_Stage_1"
+  ],
+  "ruleCount": 62,
+  "rules": [
+    {
+      "id": "FIREEYE_RT_APT_Backdoor_Macos_GORAT_1",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/mandiant/red_team_tool_countermeasures/"
+    },
+    {
+      "id": "VOLEXITY_Apt_Malware_Macos_Lightspy_Orchestrator_Decoded_Log_Strings",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "VOLEXITY_Apt_Malware_Macos_Lightspy_Lightloader_Decoded",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "VOLEXITY_Apt_Malware_Macos_Lightspy_Plist",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "VOLEXITY_Apt_Malware_Macos_Reloadext_Installer",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "VOLEXITY_Apt_Malware_Macos_Gimmick",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "VOLEXITY_Apt_Malware_Macos_Noknok_Stage_1",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "VOLEXITY_Apt_Malware_Macos_Vpnclient_Cc_Oct23",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "VOLEXITY_Apt_Mac_Iconic",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "DITEKSHEN_MALWARE_Osx_Macsearch",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/ditekshen/detection"
+    },
+    {
+      "id": "DITEKSHEN_MALWARE_Osx_Genieo",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/ditekshen/detection"
+    },
+    {
+      "id": "DITEKSHEN_MALWARE_Osx_AMCPCVARK",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/ditekshen/detection"
+    },
+    {
+      "id": "DITEKSHEN_MALWARE_Osx_Windtrail",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/ditekshen/detection"
+    },
+    {
+      "id": "DITEKSHEN_MALWARE_Osx_Techyutils",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/ditekshen/detection"
+    },
+    {
+      "id": "DITEKSHEN_MALWARE_Multi_POOLRAT",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/ditekshen/detection"
+    },
+    {
+      "id": "DITEKSHEN_MALWARE_Multi_Pondrat",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/ditekshen/detection"
+    },
+    {
+      "id": "SEKOIA_Downloader_Mac_Rustbucket_Swiftloader",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Implant_Any_Sliver_Not_Stripped",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Downloader_Mac_Smooth_Operator",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Apt_Cloudmensis_Spyagent_Strings",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Downloader_Mac_Rustbucket",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Apt_Cloudmensis_Downloader_Strings",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Apt_Luckymouse_Rshell_Strings_All_Platform",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Apt_Luckymouse_Rshell_Strings",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Apt_Kimsuky_Toddlershark_Obfuscated",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Implant_Mac_Rustbucket",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Implant_Mac_Smoothoperator_Update_Agent",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Implant_Any_Sliver",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Implant_Macos_Geacon",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Apt_Kimsuky_Toddlershark_Strings",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SEKOIA_Dropper_Mac_Lazarus_Manuscrypt",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SIGNATURE_BASE_APT_MAL_APT27_Rshell_Jul24",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_APT_MAL_Macos_NK_3CX_Malicious_Samples_Mar23_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_APT_MAL_Macos_NK_3CX_DYLIB_Mar23_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_MAL_3Cxdesktopapp_Macos_Backdoor_Mar23",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_APT_MAL_NK_3CX_Macos_Elextron_App_Mar23_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_MAL_3Cxdesktopapp_Macos_Updateagent_Mar23",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_EXT_APT32_Osx_Backdoor_Loader",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_APT_Equation_Group_Op_Triangulation_Triangledb_Implant_Jun23_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_MAL_RANSOM_LNX_Macos_Lockbit_Apr23_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_MAL_RANSOM_Lockbit_Apr23_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_MAL_RANSOM_Lockbit_Locker_LOG_Apr23_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_MAL_RANSOM_Lockbit_Forensicartifacts_Apr23_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_MAL_Sindoor_Decryptor_Aug25",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_MAL_Sindoor_Downloader_Aug25",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "ESET_Keydnap_Downloader",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/eset/malware-ioc"
+    },
+    {
+      "id": "ESET_Keydnap_Backdoor_Packer",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/eset/malware-ioc"
+    },
+    {
+      "id": "ESET_Keydnap_Backdoor",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/eset/malware-ioc"
+    },
+    {
+      "id": "TRELLIX_ARC_MALW_Thiefquest",
+      "license": "Apache-2.0",
+      "source": "https://github.com/advanced-threat-research/Yara-Rules/"
+    },
+    {
+      "id": "VOLEXITY_Apt_Malware_Macos_Lightspy_Orchestrator_Decoded",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "VOLEXITY_Apt_Malware_Any_Macma_A",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/volexity/threat-intel"
+    },
+    {
+      "id": "DITEKSHEN_MALWARE_Osx_Realtimespy",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/ditekshen/detection"
+    },
+    {
+      "id": "SEKOIA_Apt37_Rokrat_Macho",
+      "license": "DRL-1.1",
+      "source": "https://github.com/SEKOIA-IO/Community"
+    },
+    {
+      "id": "SIGNATURE_BASE_OSX_Backdoor_Bella",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_OSX_Backdoor_Evilosx",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_Snaketurla_Malware_May17_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_Snaketurla_Malware_May17_2",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_Snaketurla_Malware_May17_4",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_Snaketurla_Installd_SH",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_Snaketurla_Install_SH",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_Persistence_Agent_Macos",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    },
+    {
+      "id": "SIGNATURE_BASE_MAL_OSX_Fancybear_Agent_Jul18_1",
+      "license": "DRL-1.1",
+      "source": "https://github.com/Neo23x0/signature-base"
+    }
+  ],
+  "vendorCounts": {
+    "advanced_threat_research": 1,
+    "ditekshen": 8,
+    "eset": 3,
+    "mandiant": 1,
+    "neo23x0": 23,
+    "sekoia_io": 16,
+    "volexity": 10
+  }
+}

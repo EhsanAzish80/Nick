@@ -16,9 +16,10 @@ Selection criteria (all must hold):
 Rules with a family/malware name and YARA Forge quality >= 70 become
 class = "signature" (HIGH); the rest become class = "behavior" (MEDIUM).
 Run `python3 Scripts/rules_gate.py lint` and the `fp` gate afterwards.
-Requires yara-python==4.5.4.
+Requires the matched binding from Scripts/install-yara-validation.py.
 """
-import collections, io, json, os, re, sys, urllib.request, zipfile
+import argparse, collections, hashlib, io, json, os, re, sys, urllib.request, zipfile
+from pathlib import Path
 import yara
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,8 +42,22 @@ ALLOWED = {
 }
 MAC = re.compile(r'(?i)(\bmacos\b|macos_|_macos|\bosx\b|osx_|_osx|\bmac_|_mac_|_mac\b|mach-?o|0xfeedfac[ef]|0xcffaedfe|0xcafebab[ef]|0xbebafeca|atomic.?stealer|\bamos\b|_amos|banshee|cuckoo.?stealer|rustbucket|kandykorn|realst|cloudmensis|smooth.?operator|3cx.*mac|lockbit.*(mac|apple)|gimmick|triangulation|poseidon.?stealer|macsync|odyssey.?stealer|frigidstealer|shlayer|bundlore|pirrit|adload|xcsset|silver.?sparrow|jokerspy|toddlershark|rpcclient|beavertail|ferret)')
 EXCLUDE = re.compile(r'(?i)(SUSP|HKTL|INDICATOR|RMM|EXPL|_TOOL_|TOOL_|Hacktool|PUA|_Win_|_Lin_|_Linux|Windows|_Win\b|WIN_|LNK|Maldoc|_Dotnet)')
-EXCLUDE = re.compile(r'(?i)(SUSP|HKTL|INDICATOR|RMM|EXPL|_TOOL_|TOOL_|Hacktool|PUA|_Win_|_Lin_|_Linux|Windows|_Win\b|WIN_|LNK|Maldoc|_Dotnet)')
 DROP={'TRELLIX_ARC_Chimera_Recordedtv_Modified','SIGNATURE_BASE_CN_Honker_MAC_IPMAC','SIGNATURE_BASE_Armitage_OSX','SEKOIA_Apt_Lazarus_Backdoored_Jslib'}
+GENERIC_JSON = {
+    'VOLEXITY_Apt_Malware_Macos_Lightspy_Json_Version',
+    'VOLEXITY_Apt_Malware_Macos_Lightspy_Json_Manifest',
+}
+DROP |= GENERIC_JSON
+BINARY_ONLY = {
+    'VOLEXITY_Apt_Malware_Macos_Lightspy_Lightloader_Decoded',
+    'VOLEXITY_Apt_Malware_Macos_Lightspy_Orchestrator_Decoded',
+    'VOLEXITY_Apt_Malware_Macos_Lightspy_Orchestrator_Decoded_Log_Strings',
+}
+REVIEW_ONLY = {'VOLEXITY_Apt_Malware_Macos_Noknok_Stage_1'}
+ASSETS = {'20261206': {
+    'core': 'edcf7089d95c724bd878dd67f8465989ef081757ccf521e7138db6ec0fabd871',
+    'extended': 'ed514270a34a3f17185de6a3df59ea53a5ea813b93b19a368996db5c1bb75c0b',
+}}
 SIGWORDS=re.compile(r'(?i)(MAL|APT|Implant|Backdoor|Downloader|Dropper|RANSOM|MALWARE|Stealer|Keydnap|Thiefquest|Snaketurla|Evilosx|Bella|Rustbucket|Smoothoperator|Gimmick|Iconic)')
 LICURL={'DRL-1.1':'https://github.com/SigmaHQ/Detection-Rule-License','BSD-2-Clause':'https://opensource.org/license/bsd-2-clause','Apache-2.0':'https://www.apache.org/licenses/LICENSE-2.0','MIT':'https://opensource.org/license/mit','GPL-3.0':'https://www.gnu.org/licenses/gpl-3.0.html'}
 def split_rules(text):
@@ -56,11 +71,19 @@ def split_rules(text):
     return out
 
 
-def download(tag, package):
+def download(tag, package, assets_dir=None):
     url = f"https://github.com/YARAHQ/yara-forge/releases/download/{tag}/yara-forge-rules-{package}.zip"
-    with urllib.request.urlopen(url, timeout=120) as response:
-        archive = zipfile.ZipFile(io.BytesIO(response.read()))
+    if assets_dir:
+        data = (Path(assets_dir) / (package + '.zip')).read_bytes()
+    else:
+        with urllib.request.urlopen(url, timeout=120) as response:
+            data = response.read(32 * 1024 * 1024 + 1)
+    if len(data) > 32 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != ASSETS[tag][package]:
+        raise ValueError('Rule asset checksum or size mismatch: ' + package)
+    archive = zipfile.ZipFile(io.BytesIO(data))
     name = next(n for n in archive.namelist() if n.endswith(".yar"))
+    if archive.getinfo(name).file_size > 64 * 1024 * 1024:
+        raise ValueError('Expanded rule asset exceeds limit')
     return archive.read(name).decode("utf-8", errors="replace")
 
 
@@ -97,13 +120,21 @@ def write(tag, selected, licenses):
     for x in selected:
         rule = x["rule"]
         q = re.search(r"quality\s*=\s*(\d+)", rule)
-        quality = int(q.group(1)) if q else 70
-        cls = "signature" if (quality >= 70 and SIGWORDS.search(x["name"])) else "behavior"
+        quality = int(q.group(1)) if q else 0
+        cls = "signature" if (quality >= 70 and SIGWORDS.search(x["name"]) and x['name'] not in REVIEW_ONLY) else "behavior"
         sev = "HIGH" if cls == "signature" else "MEDIUM"
         src = re.search(r'source_url\s*=\s*"([^"]+)"', rule)
         src = src.group(1) if src else x["repo"]
         rule = re.sub(r"\n\s*(severity|class|source|license)\s*=\s*[^\n]*", "", rule)
         rule = re.sub(r"(meta:\n)", lambda m: m.group(1) + f'\t\tclass = "{cls}"\n\t\tseverity = "{sev}"\n\t\tsource = "{src}"\n\t\tlicense = "{x["license"]}"\n', rule, count=1)
+        if x['name'] in BINARY_ONLY:
+            magic = ' or '.join(f'uint32(0) == {value}' for value in [
+                '0xfeedface', '0xfeedfacf', '0xcefaedfe', '0xcffaedfe',
+                '0xcafebabe', '0xbebafeca', '0xcafebabf', '0xbfbafeca'])
+            rule, count = re.subn(r'(\n\s*condition:\s*)(.*)(\n\})\s*$',
+                lambda m: m.group(1) + '(' + magic + ') and (\n' + m.group(2) + '\n\t\t)' + m.group(3),
+                rule, flags=re.S)
+            if count != 1: raise ValueError('Cannot apply binary-format guard: ' + x['name'])
         vendor = re.sub(r"[^a-z0-9]+", "_", x["repo"].rstrip("/").split("/")[-2].lower())
         groups[(vendor, x["repo"], x["license"])].append((x["imports"], rule))
     for (vendor, repo, lic), items in sorted(groups.items()):
@@ -122,11 +153,23 @@ def write(tag, selected, licenses):
 
 
 def main():
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    tag = sys.argv[1]
-    selected, licenses = select([download(tag, "core"), download(tag, "extended")])
-    print(write(tag, selected, licenses))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('tag', choices=sorted(ASSETS), help='Reviewed release; add checksum pins before importing a future tag')
+    parser.add_argument('--assets-dir', help='Verified local core.zip and extended.zip; no download')
+    args = parser.parse_args()
+    with open(os.path.join(ROOT, 'Nick/Core/YARAEngine/Vendor/YARA_VERSION.txt')) as f:
+        expected = re.search(r'^v([0-9.]+),', f.readline()).group(1)
+    if yara.YARA_VERSION != expected:
+        raise SystemExit('Use Scripts/install-yara-validation.py to match the native engine')
+    selected, licenses = select([download(args.tag, 'core', args.assets_dir), download(args.tag, 'extended', args.assets_dir)])
+    groups = write(args.tag, selected, licenses)
+    provenance = {'release': args.tag, 'assetSHA256': ASSETS[args.tag], 'ruleCount': len(selected),
+        'vendorCounts': groups, 'excludedGenericJSON': sorted(GENERIC_JSON),
+        'machOFormatRequired': sorted(BINARY_ONLY), 'reviewOnly': sorted(REVIEW_ONLY),
+        'rules': [{'id': x['name'], 'source': x['repo'], 'license': x['license']} for x in selected]}
+    with open(os.path.join(OUT, 'PROVENANCE.json'), 'w') as f:
+        json.dump(provenance, f, indent=2, sort_keys=True); f.write('\n')
+    print(groups)
 
 
 if __name__ == "__main__":

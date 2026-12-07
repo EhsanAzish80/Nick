@@ -27,3 +27,14 @@ python3 -m venv .ci-venv
 
 Review the diff before committing. A `signature` rule that matches anything in
 the benign corpus must be fixed, demoted to `behavior`, or dropped.
+
+## December 2026 review
+
+Pinned release: **20261206**, with asset SHA-256 values, rule IDs and source
+licenses recorded in `PROVENANCE.json`. The curated set contains 62 family
+rules (85 total including Nick's community rules); all prior 57 family IDs remain.
+Two generic LIGHTSPY JSON patterns were excluded. Three newly selected binary
+patterns require a Mach-O header for the entire condition. NOKNOK stage-one's
+broad URL alternative remains review-only behavior, never a signature verdict.
+This is a curated refresh, not the complete upstream feed or a claim of universal
+malware coverage. Native fixtures contain inert bytes and are never executed.
