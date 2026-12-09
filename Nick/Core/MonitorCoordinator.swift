@@ -32,8 +32,7 @@ final class MonitorCoordinator {
 
     // MARK: - Configuration
 
-    /// How often the pipeline evaluates the existing signal window for new alerts.
-    /// This is fast: no OS calls, just in-memory correlation.
+    /// How often the pipeline checks for new processes between full sweeps.
     static let pipelineTickInterval: TimeInterval = 5.0
 
     /// How often a full monitor sweep is triggered to refresh the signal window.
@@ -64,7 +63,11 @@ final class MonitorCoordinator {
     /// Empty until the first fast-check tick, which seeds the baseline.
     private var lastKnownPIDs: Set<Int32> = []
 
-    private static let log = Logger(
+    private let quickProcessQueue = DispatchQueue(
+        label: "com.ehsanazish.nick.quick-process-check", qos: .utility, autoreleaseFrequency: .workItem
+    )
+
+    nonisolated private static let log = Logger(
         subsystem: "com.ehsanazish.nick",
         category: "MonitorCoordinator"
     )
@@ -94,9 +97,9 @@ final class MonitorCoordinator {
     ///
     /// Launches a long-running `Task` using a **two-tier cadence**:
     ///
-    /// - **Fast tick** (every `pipelineTickInterval` = 5 s): evaluates the existing
-    ///   correlation window for new alerts. No OS syscalls — purely in-memory.
-    /// - **Deep scan** (every `deepScanInterval` = 60 s): runs all monitors
+    /// - **Fast tick** (every `pipelineTickInterval` = 5 s): checks new processes
+    ///   on a utility queue and ingests any signals.
+    /// - **Deep scan** (every `deepScanInterval`): runs all monitors
     ///   (`lsof`, process walk, persistence diff, system audit) to refresh the
     ///   signal window. The first tick after `startRealTimePipeline()` always
     ///   runs a deep scan.
@@ -129,9 +132,9 @@ final class MonitorCoordinator {
         }
 
         pipelineTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             Self.log.info("Real-time pipeline started (tick interval: \(Self.pipelineTickInterval)s)")
-            await MainActor.run { self.engine.activePipelineStatus = .running }
+            self.engine.activePipelineStatus = .running
 
             while !Task.isCancelled {
                 await self.tick()
@@ -139,7 +142,6 @@ final class MonitorCoordinator {
             }
 
             Self.log.info("Real-time pipeline stopped")
-            await MainActor.run { self.engine.activePipelineStatus = .stopped }
         }
     }
 
@@ -149,9 +151,7 @@ final class MonitorCoordinator {
         fileSystemWatcher = nil
         pipelineTask?.cancel()
         pipelineTask = nil
-        Task { @MainActor [weak self] in
-            self?.engine.activePipelineStatus = .stopped
-        }
+        engine.activePipelineStatus = .stopped
     }
 
     // MARK: - Private Pipeline Tick
@@ -176,40 +176,87 @@ final class MonitorCoordinator {
 
     // MARK: - Quick Process Tick
 
-    /// Performs a lightweight per-PID check for newly spawned suspicious processes.
-    ///
-    /// Uses `ProcessScanner.quickPIDList()` (pure sysctl, no path resolution) to diff
-    /// against the previous snapshot. For each new PID, `ProcessScanner.quickInfo(pid:)`
-    /// fetches name, path, and parent — then three inline checks fire:
-    ///   1. Executable launched from a temp directory
-    ///   2. LOLBin argument pattern (`LOLBinDetector`)
-    ///   3. Suspicious parent → child chain (`ParentChainAnalyzer`)
-    ///
-    /// Signals are ingested into the correlator and correlated immediately; each
-    /// resulting alert is pushed to `SecurityEngine` and delivered as a notification.
     private func quickTick() async {
-        let currentPIDs = ProcessScanner.quickPIDList()
-        defer { lastKnownPIDs = currentPIDs }
+        let newSignals = await collectQuickProcessSignals()
+        // A completed tick has already advanced the PID baseline. Finish
+        // ingestion so a cancellation after acceptance cannot lose evidence.
+        guard !newSignals.isEmpty else { return }
 
+        let newAlerts = await engine.ingestSignals(newSignals)
+        guard !newAlerts.isEmpty else { return }
+
+        for var alert in newAlerts {
+            let explanation = await engine.explainer.explain(alert: alert, topFeatures: [])
+            alert.explanation = explanation
+            await logger?.log(alert: alert, explanation: explanation)
+            await NotificationManager.shared.send(for: alert)
+            let (fmt, outs) = buildPipeline()
+            await emitAlert(alert, formatter: fmt, outputs: outs)
+            Self.log.info("Quick tick alert: \(alert.title) score=\(alert.score)")
+        }
+
+        await MainActor.run { [engine, newAlerts] in
+            engine.currentThreatScore = newAlerts.map { $0.score }.max() ?? engine.currentThreatScore
+            engine.lastScanDate = Date()
+        }
+    }
+
+    /// Process enumeration and evidence resolution can perform synchronous
+    /// system calls. Keep that work serial and off MainActor. Update the PID
+    /// baseline only when the current pipeline accepts the completed tick.
+    func collectQuickProcessSignals(
+        listPIDs: @escaping @Sendable () -> Set<Int32> = ProcessScanner.quickPIDList,
+        processInfo: @escaping @Sendable (Int32) -> NickProcessInfo? = ProcessScanner.quickInfo
+    ) async -> [ThreatSignal] {
+        guard !Task.isCancelled else { return [] }
+        let previousPIDs = lastKnownPIDs
+        let trustedProcesses = engine.trustedProcessList
+        let queue = quickProcessQueue
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let result: (pids: Set<Int32>, signals: [ThreatSignal])? = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                queue.async {
+                    continuation.resume(returning: Self.scanQuickProcesses(
+                        previousPIDs: previousPIDs,
+                        trustedProcessList: trustedProcesses,
+                        listPIDs: listPIDs,
+                        processInfo: processInfo,
+                        isCancelled: { cancelled.withLock { $0 } }
+                    ))
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+        guard !Task.isCancelled, let result else { return [] }
+        lastKnownPIDs = result.pids
+        return result.signals
+    }
+
+    nonisolated private static func scanQuickProcesses(
+        previousPIDs: Set<Int32>,
+        trustedProcessList: TrustedProcessList,
+        listPIDs: () -> Set<Int32>,
+        processInfo: (Int32) -> NickProcessInfo?,
+        isCancelled: () -> Bool
+    ) -> (pids: Set<Int32>, signals: [ThreatSignal])? {
+        guard !isCancelled() else { return nil }
+        let currentPIDs = listPIDs()
         // First call: seed baseline without emitting signals.
-        guard !lastKnownPIDs.isEmpty else { return }
-
-        let newPIDs = currentPIDs.subtracting(lastKnownPIDs)
-
+        guard !previousPIDs.isEmpty else { return (currentPIDs, []) }
+        let newPIDs = currentPIDs.subtracting(previousPIDs)
         Self.log.info("quickTick: \(currentPIDs.count) current PIDs, \(newPIDs.count) new")
-
-        guard !newPIDs.isEmpty else { return }
 
         var newSignals: [ThreatSignal] = []
 
         for pid in newPIDs {
-            guard let info = ProcessScanner.quickInfo(pid: pid) else { continue }
+            guard !isCancelled() else { return nil }
+            guard let info = processInfo(pid) else { continue }
+            guard !isCancelled() else { return nil }
 
             Self.log.info("quickTick: observed new PID \(pid)")
 
-            // Check 1: Executable in a writable temp directory, OR interpreter running
-            // a script whose first argument points to a temp-directory path.
-            // Catches: /tmp/evil (direct) AND /bin/bash /tmp/evil.sh (interpreter pattern).
+            // Check 1: Executable or interpreter argument in a writable temp directory.
             let p = info.path
             let isTempExec = !p.isEmpty && (p.hasPrefix("/tmp/") || p.hasPrefix("/private/tmp/")
                                             || p.hasPrefix("/var/tmp/")
@@ -250,10 +297,10 @@ final class MonitorCoordinator {
             }
 
             // Check 2: LOLBin argument patterns
-            let parentInfo = ProcessScanner.quickInfo(pid: info.parentPID)
+            let parentInfo = processInfo(info.parentPID)
             if let signal = LOLBinDetector.evaluate(
                 info, parentName: parentInfo?.name,
-                trustedProcessList: engine.trustedProcessList
+                trustedProcessList: trustedProcessList
             ) {
                 newSignals.append(signal)
             }
@@ -262,33 +309,17 @@ final class MonitorCoordinator {
             if let parent = parentInfo {
                 let chain = ParentChainAnalyzer.ProcessChain(processes: [parent, info])
                 if let signal = ParentChainAnalyzer.evaluateChain(
-                    chain, trustedProcessList: engine.trustedProcessList
+                    chain, trustedProcessList: trustedProcessList
                 ) {
                     newSignals.append(signal)
                 }
             }
         }
 
-        guard !newSignals.isEmpty else { return }
-
-        Self.log.info("Quick tick: \(newSignals.count) signal(s) from \(newPIDs.count) new PID(s)")
-        let newAlerts = await engine.ingestSignals(newSignals)
-        guard !newAlerts.isEmpty else { return }
-
-        for var alert in newAlerts {
-            let explanation = await engine.explainer.explain(alert: alert, topFeatures: [])
-            alert.explanation = explanation
-            await logger?.log(alert: alert, explanation: explanation)
-            await NotificationManager.shared.send(for: alert)
-            let (fmt, outs) = buildPipeline()
-            await emitAlert(alert, formatter: fmt, outputs: outs)
-            Self.log.info("Quick tick alert: \(alert.title) score=\(alert.score)")
+        if !newSignals.isEmpty {
+            Self.log.info("Quick tick: \(newSignals.count) signal(s) from \(newPIDs.count) new PID(s)")
         }
-
-        await MainActor.run { [engine, newAlerts] in
-            engine.currentThreatScore = newAlerts.map { $0.score }.max() ?? engine.currentThreatScore
-            engine.lastScanDate = Date()
-        }
+        return (currentPIDs, newSignals)
     }
 }
 
