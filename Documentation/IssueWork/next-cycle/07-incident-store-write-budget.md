@@ -1,6 +1,16 @@
 # Reduce incident-store writes and enforce the daily budget
 
-Step 07 of the [engineering plan](../2026-12-10-efficiency-and-trust-plan.md). Proposed acceptance record for the integration candidate.
+After compiler finalization in 06. [Engineering plan](../2026-12-10-efficiency-and-trust-plan.md)
+
+## Goal
+
+Reduce incident persistence writes while preserving durable evidence across upgrade, compaction, interruption and concurrent updates. Measure current save frequency, snapshot size and bytes written on the candidate baseline first.
+
+## Implementation
+
+1. Trace incident reads, revision-checked mutations, urgent acknowledgements and compaction. Attribute incident-store writes separately from health, endpoint events and other Nick writers.
+2. Compare the existing append-and-compact implementation with system SQLite against incident transaction and recovery requirements. Record the choice and rollback procedure before migrating a test copy.
+3. Implement a versioned, restart-safe migration and replay path. Preserve ownership, permissions, revision semantics, incident IDs, timestamps, occurrence counts, suppressions, acknowledgements, verdicts and tombstones.
 
 ## Acceptance
 
