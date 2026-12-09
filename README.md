@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://3nsofts.com/nick"><strong>Website and screenshots</strong></a>
+  <a href="https://nick.3nsofts.com/"><strong>Website and screenshots</strong></a>
   ·
   <a href="https://github.com/EhsanAzish80/Nick/releases/latest">Download Nick</a>
   ·
@@ -62,7 +62,7 @@ exports sanitized Markdown or JSON support bundles.
 ![Nick’s System Integrity Audit view in Advanced mode](Documentation/images/nick-system-audit.webp)
 
 This is an example of Nick after setup. See more app screenshots on the
-[Nick product page](https://3nsofts.com/nick).
+[Nick product page](https://nick.3nsofts.com/).
 
 On a fresh install, the walkthrough shows the approvals still needed. macOS
 may skip prompts you already approved.
