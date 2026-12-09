@@ -4,6 +4,10 @@ This branch starts at public main `b351f8d`. The next candidate must reconcile t
 
 [Next release milestone](https://github.com/EhsanAzish80/Nick/milestone/1) · [Implementation queue](../IssueWork/2026-12-10-efficiency-and-trust-plan.md)
 
+## Private candidate closeout
+
+The 5133–5139 cycle precedes the 5.2 implementation tracks. Tick each item on the [closeout checklist](../IssueWork/2026-12-10-efficiency-and-trust-plan.md#close-the-5133-private-cycle-first) against the exact candidate. Record the owner, source and evidence for any residual work before setting the cycle disposition.
+
 ## Existing fixes for integration
 
 | Issue | Existing implementation | Evidence and remaining check |
