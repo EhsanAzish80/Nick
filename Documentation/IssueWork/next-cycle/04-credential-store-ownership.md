@@ -1,6 +1,16 @@
 # Verify credential-store ownership for apps and helpers
 
-Step 04 of the [engineering plan](../2026-12-10-efficiency-and-trust-plan.md). Proposed acceptance record for the integration candidate.
+After 03 and the accepted 5.2.0 integration baseline. [Engineering plan](../2026-12-10-efficiency-and-trust-plan.md)
+
+## Goal
+
+Recognize a validated app or helper opening the exact credential store it owns. WhatsApp’s own-container cookie case affects authorization. Claude’s preview-cookie case affects alert delivery. Review those outcomes independently. Related issues are #129 and #197.
+
+## Implementation
+
+1. Record the current endpoint decision, durable evidence, delivery level and resulting Activity status for each existing fixture in Default and Strict Mode.
+2. Use the verified process identity, enclosing application, user and exact store to establish ownership. Retain the existing narrow mappings for stores whose ownership cannot be established from these facts.
+3. Run old and proposed decisions on the same inputs. Review any intentional difference individually before changing the production path.
 
 ## Acceptance
 
