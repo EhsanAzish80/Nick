@@ -1,6 +1,16 @@
 # Prepare the independent security review handoff
 
-Step 11 of the [engineering plan](../2026-12-10-efficiency-and-trust-plan.md). Proposed acceptance record for the integration candidate.
+Prepare the reviewer scope after the 03–07 identity, ownership and storage boundaries settle. Pin the evidence to the candidate for review. [Engineering plan](../2026-12-10-efficiency-and-trust-plan.md)
+
+## Goal
+
+Prepare an independent reviewer to assess the exact signed candidate and its privileged boundaries. The deliverable in this PR is the review handoff. Independent sign-off requires a reviewer-authored report and retest evidence.
+
+## Implementation
+
+1. Update `Documentation/EXTERNAL_SECURITY_REVIEW_SCOPE.md` after the identity, ownership and persistence changes settle. Pin the reviewed commit and build and map the app, extensions, XPC, storage, remediation and update boundaries to source.
+2. Assemble a private evidence index covering entitlements, signing requirements, package and symbol identifiers, prior assessments, protection tests and known limitations. Put only the shareable scope and process in the repository.
+3. Assign owners for findings, remediation and retest. Document the authorized disclosure channel and severity criteria. Ehsan selects the reviewer and authorizes the handoff.
 
 ## Acceptance
 
