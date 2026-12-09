@@ -31,7 +31,8 @@ final class RansomwareAtomicRenameTests: XCTestCase {
             )
             let atRename = now.addingTimeInterval(1)
             let atWorker = now.addingTimeInterval(15)
-            let creationEvidence = matchesClangDependency(source, destination)
+            // This is the identity supplied by Endpoint Security on the Mac Studio.
+            let creationEvidence = matchesClangDependency(source, destination, teamID: nil)
                 && tracker.hasRecentCreationByProcessInstance(path: source, pid: pid, pidVersion: 11, at: atRename)
             XCTAssertTrue(creationEvidence)
             tracker.cleanupExited(pid: pid)
@@ -49,12 +50,13 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         let source = cmakeTarget + "gguf.cpp.o-42e27dd3.d.tmp"
         let destination = cmakeTarget + "gguf.cpp.o.d"
         XCTAssertTrue(matchesClangDependency(source, destination))
-        XCTAssertFalse(matchesClangDependency(source, destination, validPlatform: false))
-        XCTAssertFalse(matchesClangDependency(source, destination, signingID: "com.apple.ditto"))
-        XCTAssertFalse(matchesClangDependency(source, destination, signingID: nil))
+        XCTAssertTrue(matchesClangDependency(source, destination, teamID: nil))
+        XCTAssertFalse(matchesClangDependency(source, destination, validPlatform: false, teamID: nil))
+        XCTAssertFalse(matchesClangDependency(source, destination, signingID: "com.apple.ditto", teamID: nil))
+        XCTAssertFalse(matchesClangDependency(source, destination, signingID: nil, teamID: nil))
         XCTAssertFalse(matchesClangDependency(source, destination, teamID: "OTHERTEAM"))
-        XCTAssertFalse(matchesClangDependency(source, destination, teamID: nil))
-        XCTAssertFalse(matchesClangDependency(source, destination, processPath: "/usr/bin/clang"))
+        XCTAssertFalse(matchesClangDependency(source, destination, teamID: ""))
+        XCTAssertFalse(matchesClangDependency(source, destination, teamID: nil, processPath: "/usr/bin/clang"))
         for (src, dst) in [
             (source, cmakeTarget + "other.cpp.o.d"),
             (source, cmakeTarget + "subdirectory/gguf.cpp.o.d"),
@@ -89,7 +91,7 @@ final class RansomwareAtomicRenameTests: XCTestCase {
                     path: source, at: createTime, pidVersion: version)
             }
             let atRename = now.addingTimeInterval(1)
-            let creationEvidence = isRegular && matchesClangDependency(source, destination)
+            let creationEvidence = isRegular && matchesClangDependency(source, destination, teamID: nil)
                 && tracker.hasRecentCreationByProcessInstance(path: source, pid: 42, pidVersion: 11, at: atRename)
             let evidence = BehaviorTracker.RenameReplacementEvidence(
                 sourceIsHighEntropyWithoutKnownMagic: replacement, destinationExisted: true,

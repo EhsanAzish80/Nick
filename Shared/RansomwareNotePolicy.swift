@@ -569,8 +569,11 @@ enum RansomwareRenamePolicy {
         isValidPlatformBinary: Bool, signingID: String?, teamID: String?,
         processPath: String, source: String, destination: String
     ) -> Bool {
-        guard isValidPlatformBinary, signingID == "com.apple.clang", teamID == "59GAB85EFG",
+        // Endpoint Security can omit the team token for Apple platform clang.
+        // If the kernel supplies a team, it must match the expected Xcode team.
+        guard isValidPlatformBinary, signingID == "com.apple.clang",
               processPath == "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang",
+              teamID == nil || teamID == "59GAB85EFG",
               source.hasSuffix(".d.tmp"), destination.hasSuffix(".o.d"),
               source.hasPrefix("/"), destination.hasPrefix("/"),
               ESCallbackPath.normalize(source) == source,
