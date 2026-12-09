@@ -1096,13 +1096,19 @@ final class ESEventHandler {
             let notifySrcPath = esString(msg.event.rename.source.pointee.path)
             fileScanner?.cache.invalidate(path: notifySrcPath)
             let notifyDestPath: String
+            let destinationSupportsRegularRename: Bool
             if msg.event.rename.destination_type == ES_DESTINATION_TYPE_EXISTING_FILE {
-                notifyDestPath = esString(msg.event.rename.destination.existing_file.pointee.path)
+                let destination = msg.event.rename.destination.existing_file.pointee
+                notifyDestPath = esString(destination.path)
+                destinationSupportsRegularRename = destination.stat.st_mode & S_IFMT == S_IFREG
             } else {
                 let dir  = esString(msg.event.rename.destination.new_path.dir.pointee.path)
                 let name = esString(msg.event.rename.destination.new_path.filename)
                 notifyDestPath = dir + "/" + name
+                destinationSupportsRegularRename = true
             }
+            let isRegularFileRename = destinationSupportsRegularRename
+                && msg.event.rename.source.pointee.stat.st_mode & S_IFMT == S_IFREG
             if xpcServer?.storageOperationRegistry.permits(
                 pid: pid,
                 pidVersion: processIdentity.pidVersion,
@@ -1164,13 +1170,20 @@ final class ESEventHandler {
                 ), DeveloperIDTrustValidator.shared.isValidated(path: processPath) {
                     return
                 }
+                let isClangDependencyFinalization = isRegularFileRename
+                    && RansomwareRenamePolicy.isClangDependencyFinalization(
+                        isValidPlatformBinary: renameActorIsPlatform && tamperActorIdentity.isValidIdentitySignature,
+                        signingID: renameSigningID, teamID: renameTeamID, processPath: processPath,
+                        source: notifySrcPath, destination: notifyDestPath
+                    )
                 self.behaviorTracker?.recordRename(
                     pid: pid, processGroupID: processGroupID, processPath: processPath,
                     source: notifySrcPath, destination: notifyDestPath,
                     burstScope: renameBurstScope,
                     replacementEvidence: self.behaviorTracker?.consumeRenameIntent(
                         pid: pid, source: notifySrcPath, destination: notifyDestPath
-                    )
+                    ),
+                    isRegularClangDependencyFinalization: isClangDependencyFinalization
                 )
                 self.processTree?.recordFileAccess(pid: pid, path: notifySrcPath, operation: "rename")
                 let browserIdentityCandidate = BrowserDownloadRenamePolicy.shouldIgnoreDestination(

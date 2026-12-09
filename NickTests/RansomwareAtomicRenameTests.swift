@@ -3,6 +3,93 @@ import Darwin
 @testable import Nick
 
 final class RansomwareAtomicRenameTests: XCTestCase {
+    private let clangPath = "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang"
+    private let cmakeTarget = "/Users/test/project/build/ggml/src/CMakeFiles/ggml-base.dir/"
+
+    private func matchesClangDependency(
+        _ source: String, _ destination: String, validPlatform: Bool = true,
+        signingID: String? = "com.apple.clang", teamID: String? = "59GAB85EFG", processPath: String? = nil
+    ) -> Bool {
+        RansomwareRenamePolicy.isClangDependencyFinalization(isValidPlatformBinary: validPlatform,
+            signingID: signingID, teamID: teamID, processPath: processPath ?? clangPath,
+            source: source, destination: destination)
+    }
+
+    func testClangDependencyFinalizationsDoNotRaiseRenameBurst() {
+        let tracker = BehaviorTracker()
+        let detector = RansomwareDetector(behaviorTracker: tracker)
+        let scope = BehaviorTracker.RenameBurstScope(
+            lineage: "build", destinationDirectory: String(cmakeTarget.dropLast())
+        )
+        let now = Date()
+        for index in 0..<RansomwareDetector.extensionBurstThreshold {
+            let pid = Int32(100 + index)
+            let source = cmakeTarget + "unit\(index).cpp.o-42e27dd3.d.tmp"
+            let destination = cmakeTarget + "unit\(index).cpp.o.d"
+            tracker.recordCreate(pid: pid, processGroupID: 50, processPath: clangPath, path: source, at: now)
+            tracker.recordRename(pid: pid, processGroupID: 50, processPath: clangPath,
+                source: source, destination: destination, burstScope: scope, at: now.addingTimeInterval(1),
+                isRegularClangDependencyFinalization: matchesClangDependency(source, destination))
+            XCTAssertNil(detector.evaluateRename(pid: pid, processPath: clangPath,
+                source: source, destination: destination, burstScope: scope, actorIsPlatformBinary: true))
+        }
+        XCTAssertNil(tracker.extensionChangeBurst(pid: -1, burstScope: scope))
+    }
+
+    func testClangDependencyClassificationRequiresExactCompilerIdentityAndNameShape() {
+        let source = cmakeTarget + "gguf.cpp.o-42e27dd3.d.tmp"
+        let destination = cmakeTarget + "gguf.cpp.o.d"
+        XCTAssertTrue(matchesClangDependency(source, destination))
+        XCTAssertFalse(matchesClangDependency(source, destination, validPlatform: false))
+        XCTAssertFalse(matchesClangDependency(source, destination, signingID: "com.apple.ditto"))
+        XCTAssertFalse(matchesClangDependency(source, destination, signingID: nil))
+        XCTAssertFalse(matchesClangDependency(source, destination, teamID: "OTHERTEAM"))
+        XCTAssertFalse(matchesClangDependency(source, destination, teamID: nil))
+        XCTAssertFalse(matchesClangDependency(source, destination, processPath: "/usr/bin/clang"))
+        for (src, dst) in [
+            (source, cmakeTarget + "other.cpp.o.d"),
+            (source, cmakeTarget + "subdirectory/gguf.cpp.o.d"),
+            (source, destination + ".locked"),
+            (source.replacingOccurrences(of: "42e27dd3", with: "42e27dd"), destination),
+            (source.replacingOccurrences(of: "42e27dd3", with: "42e27gg3"), destination),
+            (source.replacingOccurrences(of: "CMakeFiles", with: "outputs"),
+                destination.replacingOccurrences(of: "CMakeFiles", with: "outputs")),
+            (source.replacingOccurrences(of: "gguf.cpp", with: "report.pdf"),
+                destination.replacingOccurrences(of: "gguf.cpp", with: "report.pdf"))
+        ] {
+            XCTAssertFalse(matchesClangDependency(src, dst), "\(src) → \(dst)")
+        }
+    }
+
+    func testClangDependencyShapeNeedsRecentRegularCreateAndPreservesEncryptedReplacementEvidence() {
+        let now = Date()
+        for (creator, createTime, isRegular, replacement, expected) in [
+            (nil as Int32?, now, true, false, "d"),
+            (41, now, true, false, "d"),
+            (42, now.addingTimeInterval(-11), true, false, "d"),
+            (42, now.addingTimeInterval(2), true, false, "d"),
+            (42, now, false, false, "d"),
+            (42, now, true, true, "encrypted replacement")
+        ] {
+            let tracker = BehaviorTracker()
+            let source = cmakeTarget + "gguf.cpp.o-42e27dd3.d.tmp"
+            let destination = cmakeTarget + "gguf.cpp.o.d"
+            if let creator {
+                tracker.recordCreate(pid: creator, processGroupID: 50, processPath: clangPath,
+                    path: source, at: createTime)
+            }
+            let evidence = BehaviorTracker.RenameReplacementEvidence(
+                sourceIsHighEntropyWithoutKnownMagic: replacement, destinationExisted: true,
+                destinationWasHighEntropyWithoutKnownMagic: false
+            )
+            tracker.recordRename(pid: 42, processGroupID: 50, processPath: clangPath,
+                source: source, destination: destination, at: now.addingTimeInterval(1),
+                replacementEvidence: evidence,
+                isRegularClangDependencyFinalization: isRegular && matchesClangDependency(source, destination))
+            XCTAssertEqual(tracker.extensionChangeBurst(pid: 42)?.newExtension, expected)
+        }
+    }
+
     func testGradleClassRollbackDoesNotIntroduceAClassExtension() {
         let build = "/Users/test/project/android/app/build/"
         let cases = [

@@ -217,7 +217,8 @@ final class BehaviorTracker {
         destination: String,
         burstScope: RenameBurstScope? = nil,
         at timestamp: Date = Date(),
-        replacementEvidence: RenameReplacementEvidence? = nil
+        replacementEvidence: RenameReplacementEvidence? = nil,
+        isRegularClangDependencyFinalization: Bool = false
     ) {
         lock.lock()
         defer { lock.unlock() }
@@ -248,6 +249,9 @@ final class BehaviorTracker {
         let appendsExtensionToNamedFile = !(destination as NSString).pathExtension.isEmpty
             && !(destinationStem as NSString).pathExtension.isEmpty
             && !isExactTemporaryFinalization
+        let introducedExtension = Self.introducedExtension(source: source, destination: destination)
+        let isRecentClangDependency = introducedExtension == "d" && isRegularClangDependencyFinalization
+            && isAtomicSwap && creation.map { $0.pid == pid && $0.timestamp <= timestamp } == true
         let event = BehaviorEvent(
             timestamp: timestamp,
             type: .fileRename,
@@ -256,7 +260,7 @@ final class BehaviorTracker {
             countsTowardRenameBurst: !isAtomicSwap || appendsExtensionToNamedFile
                 || replacementEvidence?.indicatesEncryptedReplacement == true,
             encryptedReplacement: replacementEvidence?.indicatesEncryptedReplacement == true,
-            introducedRenameExtension: Self.introducedExtension(source: source, destination: destination)
+            introducedRenameExtension: isRecentClangDependency ? nil : introducedExtension
         )
         processTimelines[pid]?.events.append(event)
         if let burstScope {
