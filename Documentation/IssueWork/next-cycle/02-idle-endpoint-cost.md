@@ -1,13 +1,21 @@
-# Reduce idle Endpoint Security CPU cost
+# Reduce handler cost with equivalent early returns
 
-Step 02 of the [engineering plan](../2026-12-10-efficiency-and-trust-plan.md). Proposed acceptance record for the integration candidate.
+After 01, measure each cheap-field change with the combined gate. [Engineering plan](../2026-12-10-efficiency-and-trust-plan.md)
+
+## Goal
+
+Reduce the cost per delivered callback using facts already available on entry.
+
+## Implementation
+
+1. Identify a measured hot family and move cheap eligibility checks ahead of path conversion, identity resolution or queue submission where semantics allow it.
+2. Keep the current subscribed event set, client topology, reply owner and cache flags. Include diagnostics, recorder and state updates in the comparison.
 
 ## Acceptance
 
-- [ ] Three matched quiet windows meet the CPU target on both Macs. Background workload cost improves beyond reference variation at the same achieved rate. Check the app and filter for displaced work.
-- [ ] All required scorecard rows preserve their expected prevention, observation and benign outcomes. Replay deferred replies, one-time decisions and coverage during reconfiguration.
-- [ ] Full Xcode suite and exact-head CI pass; attach redacted before/after CPU, callback and latency distributions. If the baseline already meets the target, document the result and limit the change to a measured remaining cost.
+- [ ] Run 01 against the parent. At the same achieved workload, show the CPU/lag effect against the reference noise and account for work in the app and network filter.
+- [ ] All required scorecard rows and deterministic replay match for decisions, flags, findings and ordering. Every AUTH event gets one response. Check exact-head CI and the full Xcode suite.
 
 ## Evidence and rollback
 
-Keep a known-good subscription configuration and an uncached response path for reverting the affected optimization. Related issue #122 tracks separate backup evidence.
+Record the exact before/after commits and revert the individual early return if it removes required work.
