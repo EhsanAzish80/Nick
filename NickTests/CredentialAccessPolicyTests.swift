@@ -130,6 +130,75 @@ final class CredentialAccessPolicyTests: XCTestCase {
         }
     }
 
+    private let claudeHome = "/Users/fixture"
+    private let claudeHelperPath = "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"
+    private let claudeHelper = CredentialAccessPolicy.ValidatedIdentity(
+        bundleID: "com.anthropic.claudefordesktop.helper", teamID: "Q6L2SF6YDW",
+        signingValidated: true, isApplePlatform: false
+    )
+    private let claudeOwner = CredentialAccessPolicy.ValidatedIdentity(
+        bundleID: "com.anthropic.claudefordesktop", teamID: "Q6L2SF6YDW",
+        signingValidated: true, isApplePlatform: false
+    )
+
+    func testClaudeHelperOwnPreviewCookiesAreRoutineWithVerifiedContainingApp() {
+        let path = claudeHome + "/Library/Application Support/Claude/Partitions/launch-preview-static/Cookies"
+        XCTAssertEqual(CredentialAccessPolicy.sensitiveStore(at: path), .browserCookies)
+        // The prior attribution still identifies the helper in both positions.
+        XCTAssertNotNil(CredentialAccessPolicy.findingForOpen(
+            path: path, responsibleIdentity: claudeHelper, actorIdentity: claudeHelper))
+        XCTAssertTrue(CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+            path: path, actorPath: claudeHelperPath, actor: claudeHelper, actorUID: 501, fileUID: 501,
+            homeDirectory: { uid in
+                XCTAssertEqual(uid, 501)
+                return claudeHome
+            }, validatedContainingApp: { bundle in
+                XCTAssertEqual(bundle, "/Applications/Claude.app")
+                return claudeOwner
+            }
+        ))
+    }
+
+    func testClaudeHelperCannotQuietOtherStoresOrAnotherUsersCookies() {
+        for path in [
+            claudeHome + "/Library/Application Support/Google/Chrome/Default/Cookies",
+            claudeHome + "/Library/Application Support/Claude Other/Partitions/launch-preview-static/Cookies",
+            "/Users/other/Library/Application Support/Claude/Partitions/launch-preview-static/Cookies",
+            claudeHome + "/Library/Application Support/Claude/OrdinaryFolder/Cookies"
+        ] {
+            XCTAssertFalse(CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+                path: path, actorPath: claudeHelperPath, actor: claudeHelper, actorUID: 501, fileUID: 501,
+                homeDirectory: { _ in claudeHome }, validatedContainingApp: { _ in
+                    XCTFail("Unrelated stores must not run containing-app validation")
+                    return claudeOwner
+                }
+            ), path)
+            XCTAssertEqual(CredentialAccessPolicy.findingForOpen(
+                path: path, responsibleIdentity: claudeHelper, actorIdentity: claudeHelper)?.reason,
+                "credential_store_access", path)
+        }
+    }
+
+    func testClaudeCookieObservationRequiresTheVerifiedHelperOwnerAndFileUID() {
+        let path = claudeHome + "/Library/Application Support/Claude/Partitions/launch-preview-static/Cookies"
+        func routine(actor: CredentialAccessPolicy.ValidatedIdentity, actorPath: String,
+                     fileUID: UInt32, owner: CredentialAccessPolicy.ValidatedIdentity?) -> Bool {
+            CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+                path: path, actorPath: actorPath, actor: actor, actorUID: 501, fileUID: fileUID,
+                homeDirectory: { _ in claudeHome }, validatedContainingApp: { _ in owner }
+            )
+        }
+        let unverified = CredentialAccessPolicy.ValidatedIdentity(
+            bundleID: claudeHelper.bundleID, teamID: claudeHelper.teamID,
+            signingValidated: false, isApplePlatform: false
+        )
+        XCTAssertFalse(routine(actor: unverified, actorPath: claudeHelperPath, fileUID: 501, owner: claudeOwner))
+        XCTAssertFalse(routine(actor: claudeHelper, actorPath: "/tmp/Claude Helper", fileUID: 501, owner: claudeOwner))
+        XCTAssertFalse(routine(actor: claudeHelper, actorPath: claudeHelperPath, fileUID: 502, owner: claudeOwner))
+        XCTAssertFalse(routine(actor: claudeHelper, actorPath: claudeHelperPath, fileUID: 501, owner: nil))
+        XCTAssertFalse(routine(actor: claudeHelper, actorPath: claudeHelperPath, fileUID: 501, owner: claudeHelper))
+    }
+
     private let unknown = CredentialAccessPolicy.ValidatedIdentity(
         bundleID: nil, teamID: nil, signingValidated: false, isApplePlatform: false
     )

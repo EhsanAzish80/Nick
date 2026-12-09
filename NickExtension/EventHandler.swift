@@ -530,6 +530,8 @@ final class ESEventHandler {
                         responsiblePID: responsiblePid > 0 ? responsiblePid : nil,
                         processIdentity: processIdentity,
                         actorIdentity: tamperActorIdentity,
+                        actorUID: actorUID,
+                        actorDistributionValidated: credentialActorValidated,
                         sshReadOwner: isWriteOpen ? nil : (actorUID, fileUID),
                         observationTicket: ticket
                     )
@@ -2300,12 +2302,21 @@ final class ESEventHandler {
         responsiblePID: Int32?,
         processIdentity: ProcessInstanceIdentity,
         actorIdentity: TamperActorIdentity,
+        actorUID: UInt32,
+        actorDistributionValidated: Bool,
         sshReadOwner: (actor: UInt32, file: UInt32)?,
         observationTicket: CredentialObservationGate.Ticket
     ) {
         var delayedReview = false
         defer { if !delayedReview { credentialObservationGate.finish(observationTicket) } }
         EndpointSecurityClient.healthMetrics.recordCredentialOpenEvaluation()
+        if store == .browserCookies, actorDistributionValidated,
+           CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+                path: path, actorPath: actorPath, actor: Self.credentialIdentity(actorIdentity),
+                actorUID: actorUID, fileUID: observationTicket.key.owner,
+                homeDirectory: UserHomeDirectoryResolver.homeDirectory(for:),
+                validatedContainingApp: DeveloperIDTrustValidator.shared.validatedDistributionIdentity(path:)
+           ) { return }
         let attribution = processTree?.responsibleApp(
             actorPID: actorPID,
             responsiblePID: responsiblePID,

@@ -567,6 +567,41 @@ enum CredentialAccessPolicy {
         return store == .browserCookies || store == .browserLogins
     }
 
+    /// Observation only. The normal authorization decision is made before this
+    /// check. Only the verified embedded helper can use Claude's own cookie layout.
+    static func isRoutineClaudeCookieOpen(
+        path: String,
+        actorPath: String,
+        actor: ValidatedIdentity,
+        actorUID: UInt32,
+        fileUID: UInt32,
+        homeDirectory: (UInt32) -> String?,
+        validatedContainingApp: (String) -> ValidatedIdentity?
+    ) -> Bool {
+        let team = "Q6L2SF6YDW"
+        let helperPath = "/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"
+        guard actor.signingValidated, actor.teamID == team,
+              actor.bundleID == "com.anthropic.claudefordesktop.helper",
+              actorUID != 0, actorUID == fileUID,
+              actorPath.hasPrefix("/"), actorPath == ESCallbackPath.normalize(actorPath),
+              actorPath.hasSuffix(helperPath),
+              path.hasSuffix("/Cookies"), path == ESCallbackPath.normalize(path),
+              let home = homeDirectory(actorUID), home.hasPrefix("/") else { return false }
+        let profile = ESCallbackPath.normalize(home + "/Library/Application Support/Claude") + "/"
+        guard path.hasPrefix(profile) else { return false }
+        let relative = path.dropFirst(profile.count).split(separator: "/")
+        let cookie: ArraySlice<Substring>
+        if relative.first == "Partitions", relative.count >= 3, !relative[1].hasPrefix(".") {
+            cookie = relative.dropFirst(2)
+        } else {
+            cookie = relative[...]
+        }
+        guard cookie.elementsEqual(["Cookies"]) || cookie.elementsEqual(["Network", "Cookies"]) else { return false }
+        let bundle = String(actorPath.dropLast(helperPath.count))
+        guard bundle.hasSuffix(".app"), let owner = validatedContainingApp(bundle) else { return false }
+        return owner.signingValidated && owner.teamID == team && owner.bundleID == "com.anthropic.claudefordesktop"
+    }
+
     static func ownsStore(path: String, identity: ValidatedIdentity?) -> Bool {
         guard let identity,
               identity.signingValidated,
