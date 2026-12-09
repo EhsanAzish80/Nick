@@ -26,10 +26,19 @@ final class RansomwareAtomicRenameTests: XCTestCase {
             let pid = Int32(100 + index)
             let source = cmakeTarget + "unit\(index).cpp.o-42e27dd3.d.tmp"
             let destination = cmakeTarget + "unit\(index).cpp.o.d"
-            tracker.recordCreate(pid: pid, processGroupID: 50, processPath: clangPath, path: source, at: now)
+            tracker.recordCreate(
+                pid: pid, processGroupID: 50, processPath: clangPath, path: source, at: now, pidVersion: 11
+            )
+            let atRename = now.addingTimeInterval(1)
+            let atWorker = now.addingTimeInterval(15)
+            let creationEvidence = matchesClangDependency(source, destination)
+                && tracker.hasRecentCreationByProcessInstance(path: source, pid: pid, pidVersion: 11, at: atRename)
+            XCTAssertTrue(creationEvidence)
+            tracker.cleanupExited(pid: pid)
+            XCTAssertFalse(tracker.hasRecentCreationByProcessInstance(path: source, pid: pid, pidVersion: 11, at: atRename))
             tracker.recordRename(pid: pid, processGroupID: 50, processPath: clangPath,
-                source: source, destination: destination, burstScope: scope, at: now.addingTimeInterval(1),
-                isRegularClangDependencyFinalization: matchesClangDependency(source, destination))
+                source: source, destination: destination, burstScope: scope, at: atWorker,
+                hasClangDependencyCreationEvidence: creationEvidence)
             XCTAssertNil(detector.evaluateRename(pid: pid, processPath: clangPath,
                 source: source, destination: destination, burstScope: scope, actorIsPlatformBinary: true))
         }
@@ -63,29 +72,33 @@ final class RansomwareAtomicRenameTests: XCTestCase {
 
     func testClangDependencyShapeNeedsRecentRegularCreateAndPreservesEncryptedReplacementEvidence() {
         let now = Date()
-        for (creator, createTime, isRegular, replacement, expected) in [
-            (nil as Int32?, now, true, false, "d"),
-            (41, now, true, false, "d"),
-            (42, now.addingTimeInterval(-11), true, false, "d"),
-            (42, now.addingTimeInterval(2), true, false, "d"),
-            (42, now, false, false, "d"),
-            (42, now, true, true, "encrypted replacement")
+        for (creator, version, createTime, isRegular, replacement, expected) in [
+            (nil as Int32?, Int32(11), now, true, false, "d"),
+            (41, 11, now, true, false, "d"),
+            (42, 12, now, true, false, "d"),
+            (42, 11, now.addingTimeInterval(-11), true, false, "d"),
+            (42, 11, now.addingTimeInterval(2), true, false, "d"),
+            (42, 11, now, false, false, "d"),
+            (42, 11, now, true, true, "encrypted replacement")
         ] {
             let tracker = BehaviorTracker()
             let source = cmakeTarget + "gguf.cpp.o-42e27dd3.d.tmp"
             let destination = cmakeTarget + "gguf.cpp.o.d"
             if let creator {
                 tracker.recordCreate(pid: creator, processGroupID: 50, processPath: clangPath,
-                    path: source, at: createTime)
+                    path: source, at: createTime, pidVersion: version)
             }
+            let atRename = now.addingTimeInterval(1)
+            let creationEvidence = isRegular && matchesClangDependency(source, destination)
+                && tracker.hasRecentCreationByProcessInstance(path: source, pid: 42, pidVersion: 11, at: atRename)
             let evidence = BehaviorTracker.RenameReplacementEvidence(
                 sourceIsHighEntropyWithoutKnownMagic: replacement, destinationExisted: true,
                 destinationWasHighEntropyWithoutKnownMagic: false
             )
             tracker.recordRename(pid: 42, processGroupID: 50, processPath: clangPath,
-                source: source, destination: destination, at: now.addingTimeInterval(1),
+                source: source, destination: destination, at: atRename,
                 replacementEvidence: evidence,
-                isRegularClangDependencyFinalization: isRegular && matchesClangDependency(source, destination))
+                hasClangDependencyCreationEvidence: creationEvidence)
             XCTAssertEqual(tracker.extensionChangeBurst(pid: 42)?.newExtension, expected)
         }
     }

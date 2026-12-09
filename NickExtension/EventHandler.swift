@@ -637,7 +637,8 @@ final class ESEventHandler {
                 pid: pid,
                 processGroupID: processGroupID,
                 processPath: processPath,
-                path: filePath
+                path: filePath,
+                pidVersion: processIdentity.pidVersion
             )
 
             if isSuspicious {
@@ -1124,6 +1125,18 @@ final class ESEventHandler {
             let renameTeamID = esOptionalString(process.team_id)
             let renameSigningID = esOptionalString(process.signing_id)
             let renameBurstScope = renameBurstScope(for: notifyDestPath)
+            // A short-lived clang process may exit before dispatchQueue handles
+            // its rename. Match the exact paths and snapshot creation evidence
+            // before NOTIFY_EXIT can remove it. Other renames keep their usual path.
+            let hasClangDependencyCreationEvidence = isRegularFileRename
+                && RansomwareRenamePolicy.isClangDependencyFinalization(
+                    isValidPlatformBinary: renameActorIsPlatform && tamperActorIdentity.isValidIdentitySignature,
+                    signingID: renameSigningID, teamID: renameTeamID, processPath: processPath,
+                    source: notifySrcPath, destination: notifyDestPath
+                )
+                && behaviorTracker?.hasRecentCreationByProcessInstance(
+                    path: notifySrcPath, pid: pid, pidVersion: processIdentity.pidVersion, at: Date()
+                ) == true
             dispatchQueue.async { [weak self] in
                 guard let self else { return }
                 for path in [notifySrcPath, notifyDestPath]
@@ -1170,12 +1183,6 @@ final class ESEventHandler {
                 ), DeveloperIDTrustValidator.shared.isValidated(path: processPath) {
                     return
                 }
-                let isClangDependencyFinalization = isRegularFileRename
-                    && RansomwareRenamePolicy.isClangDependencyFinalization(
-                        isValidPlatformBinary: renameActorIsPlatform && tamperActorIdentity.isValidIdentitySignature,
-                        signingID: renameSigningID, teamID: renameTeamID, processPath: processPath,
-                        source: notifySrcPath, destination: notifyDestPath
-                    )
                 self.behaviorTracker?.recordRename(
                     pid: pid, processGroupID: processGroupID, processPath: processPath,
                     source: notifySrcPath, destination: notifyDestPath,
@@ -1183,7 +1190,7 @@ final class ESEventHandler {
                     replacementEvidence: self.behaviorTracker?.consumeRenameIntent(
                         pid: pid, source: notifySrcPath, destination: notifyDestPath
                     ),
-                    isRegularClangDependencyFinalization: isClangDependencyFinalization
+                    hasClangDependencyCreationEvidence: hasClangDependencyCreationEvidence
                 )
                 self.processTree?.recordFileAccess(pid: pid, path: notifySrcPath, operation: "rename")
                 let browserIdentityCandidate = BrowserDownloadRenamePolicy.shouldIgnoreDestination(

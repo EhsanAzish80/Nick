@@ -66,6 +66,7 @@ final class BehaviorTracker {
 
     private struct RecentCreation {
         let pid: Int32
+        let pidVersion: Int32?
         let processGroupID: Int32
         let timestamp: Date
     }
@@ -199,12 +200,13 @@ final class BehaviorTracker {
         processGroupID: Int32,
         processPath: String,
         path: String,
-        at timestamp: Date = Date()
+        at timestamp: Date = Date(),
+        pidVersion: Int32? = nil
     ) {
         lock.lock()
         defer { lock.unlock() }
         recentCreations.update(path: path, value: RecentCreation(
-            pid: pid, processGroupID: processGroupID, timestamp: timestamp
+            pid: pid, pidVersion: pidVersion, processGroupID: processGroupID, timestamp: timestamp
         ), timestamp: timestamp)
         pruneRecentCreations(now: timestamp)
     }
@@ -218,7 +220,7 @@ final class BehaviorTracker {
         burstScope: RenameBurstScope? = nil,
         at timestamp: Date = Date(),
         replacementEvidence: RenameReplacementEvidence? = nil,
-        isRegularClangDependencyFinalization: Bool = false
+        hasClangDependencyCreationEvidence: Bool = false
     ) {
         lock.lock()
         defer { lock.unlock() }
@@ -250,8 +252,7 @@ final class BehaviorTracker {
             && !(destinationStem as NSString).pathExtension.isEmpty
             && !isExactTemporaryFinalization
         let introducedExtension = Self.introducedExtension(source: source, destination: destination)
-        let isRecentClangDependency = introducedExtension == "d" && isRegularClangDependencyFinalization
-            && isAtomicSwap && creation.map { $0.pid == pid && $0.timestamp <= timestamp } == true
+        let isRecentClangDependency = introducedExtension == "d" && hasClangDependencyCreationEvidence
         let event = BehaviorEvent(
             timestamp: timestamp,
             type: .fileRename,
@@ -298,6 +299,18 @@ final class BehaviorTracker {
         if renameIntents.count > thresholds.maxEventsPerProcess * 2 {
             renameIntents.removeAll(keepingCapacity: true)
         }
+    }
+
+    /// Snapshot exact-actor evidence while NOTIFY_RENAME is being processed.
+    /// The compiler can exit before the queued rename evaluator runs.
+    func hasRecentCreationByProcessInstance(path: String, pid: Int32, pidVersion: Int32, at timestamp: Date) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let creation = recentCreations[path], creation.pid == pid, creation.pidVersion == pidVersion else {
+            return false
+        }
+        let age = timestamp.timeIntervalSince(creation.timestamp)
+        return age >= 0 && age <= 10
     }
 
     func wasRecentlyCreated(
