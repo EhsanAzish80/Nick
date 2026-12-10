@@ -12,7 +12,7 @@ import time
 import uuid
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from paths import permitted_path
+from paths import permitted_path, json_input
 
 
 def main():
@@ -20,22 +20,11 @@ def main():
     p.add_argument("--mode", choices=("credential-opens", "volume-scan"), required=True)
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--seconds", type=int, required=True)
-    p.add_argument("--helper", type=Path)
     p.add_argument("--image", type=Path)
     p.add_argument("--image-manifest", type=Path)
     p.add_argument("--manifest-sha256")
     a = p.parse_args()
     a.root = permitted_path(a.root, must_exist=False)
-    if a.helper:
-        a.helper = permitted_path(a.helper)
-        if a.helper.name != "reference-credential-reader":
-            raise RuntimeError("Unexpected diagnostic helper")
-        verification = subprocess.run(["/usr/bin/codesign", "-d", "--verbose=4", str(a.helper)],
-                                      check=True, capture_output=True, text=True)
-        if ("Identifier=com.ehsanazish.nick.reference-credential-reader" not in verification.stderr
-                or "TeamIdentifier=UXGW5V3BY6" not in verification.stderr):
-            raise RuntimeError("Unexpected diagnostic helper identity")
-        subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(a.helper)], check=True)
     if a.image:
         a.image = permitted_path(a.image)
         if a.image.suffix != ".sparsebundle" or not a.image.is_dir():
@@ -47,8 +36,13 @@ def main():
     a.root.mkdir(mode=0o700)
     started = time.monotonic()
     if a.mode == "credential-opens":
-        if not a.helper:
-            raise RuntimeError("Signed synthetic reader required")
+        helper = Path(__file__).resolve().parent / "reference-credential-reader"
+        verification = subprocess.run(["/usr/bin/codesign", "-d", "--verbose=4", str(helper)],
+                                      check=True, capture_output=True, text=True)
+        if ("Identifier=com.ehsanazish.nick.reference-credential-reader" not in verification.stderr
+                or "TeamIdentifier=UXGW5V3BY6" not in verification.stderr):
+            raise RuntimeError("Unexpected bundled diagnostic helper identity")
+        subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(helper)], check=True)
         nonce = uuid.uuid4().hex
         (a.root / ".nick-credential-diagnostic").write_text(nonce)
         for folder in ("Library", "Library/Keychains", ".ssh"):
@@ -56,7 +50,7 @@ def main():
         for name in ("Cookies", "Library/Keychains/synthetic.keychain-db", ".ssh/id_synthetic"):
             (a.root / name).write_bytes(b"Nick synthetic fixture only\n")
         result = json.loads(subprocess.check_output(
-            [str(a.helper), str(a.root), nonce, str(a.seconds), "4", "100"],
+            [str(Path(__file__).resolve().parent / "reference-credential-reader"), str(a.root), nonce, str(a.seconds), "4", "100"],
             text=True, timeout=a.seconds + 10))
         result["operations"] = result["opened"] + result["denied"]
         if result["otherErrors"]:
@@ -64,9 +58,9 @@ def main():
     else:
         if not a.image or not a.image_manifest or not a.manifest_sha256:
             raise RuntimeError("Pinned synthetic image manifest required")
-        if hashlib.sha256(a.image_manifest.read_bytes()).hexdigest() != a.manifest_sha256:
+        if hashlib.sha256(json_input(a.image_manifest).read_bytes()).hexdigest() != a.manifest_sha256:
             raise RuntimeError("Synthetic manifest changed")
-        marker = json.loads(a.image_manifest.read_text())
+        marker = json.loads(json_input(a.image_manifest).read_text())
         if marker.get("prepared") is not True or a.image.name not in marker["images"]:
             raise RuntimeError("Unprepared image")
         if a.image.parent.resolve() != a.image_manifest.parent.resolve():

@@ -45,7 +45,7 @@ def assemble(root, identity):
     manifest = read(root / "manifest.json")
     if identity["build"] != manifest["expected_build"]:
         raise ValueError("Evidence identity is not the planned build")
-    if hashlib.sha256(Path(manifest["installer"]).read_bytes()).hexdigest() != identity["installer_sha256"]:
+    if hashlib.sha256(permitted_path(manifest["installer"]).read_bytes()).hexdigest() != identity["installer_sha256"]:
         raise ValueError("Installer does not match verified identity")
     if manifest["source_commit"] != identity["commit"]:
         raise ValueError("Source commit does not match planned diagnostic baseline")

@@ -54,14 +54,14 @@ class CampaignTests(unittest.TestCase):
                 assembly.completed_scan([before, bad], receipt, 69)
 
     def test_worker_rejects_existing_directory_and_invalid_rate(self):
-        with tempfile.TemporaryDirectory() as root:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as root:
             with self.assertRaises(ValueError):
                 worker.run("creation-burst", Path(root), 1, 1)
             with self.assertRaises(ValueError):
                 worker.run("background", Path(root) / "new", 1, 1000)
 
     def test_synthetic_creation_worker_records_achieved_rate(self):
-        with tempfile.TemporaryDirectory() as root:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as root:
             path = Path(root) / "new"
             with patch.object(worker.time, "monotonic", side_effect=[0, 0, 0, 1, 1]),                     patch.object(worker.time, "sleep"):
                 result = worker.run("creation-burst", path, 1, 1)

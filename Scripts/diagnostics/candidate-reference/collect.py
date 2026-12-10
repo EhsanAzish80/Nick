@@ -91,6 +91,9 @@ def main():
         raise RuntimeError("50 GiB disk floor")
     os.umask(0o077)
     output.mkdir()
+    evidence_group = int(os.environ.get("SUDO_GID", str(os.getgid())))
+    os.chown(output, 0, evidence_group)
+    output.chmod(0o750)
     samples = []
     health_samples = []
     network_samples = []
@@ -225,7 +228,10 @@ def main():
                 summary["timing_unavailable_reason"] = str(error)
         except ValueError as error:
             summary.update(complete=False, stop_reason=str(error))
-    (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    summary_path = output / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+    os.chown(summary_path, 0, evidence_group)
+    summary_path.chmod(0o640)
     print(json.dumps(summary, indent=2))
     return 0 if summary["complete"] else 1
 

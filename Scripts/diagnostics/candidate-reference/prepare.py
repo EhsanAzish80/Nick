@@ -43,7 +43,16 @@ def main():
     if not fixture["prepared"] or len(fixture["images"]) != 1:
         raise RuntimeError("Prepared single-image fixture required")
     root = Path(tempfile.mkdtemp(prefix="Nick-PR201-ReferenceKit.", dir=args.scratch))
-    helper = root / "reference-credential-reader"
+    kit_here = root / "Scripts/diagnostics/candidate-reference"
+    kit_here.mkdir(parents=True)
+    for source in HERE.glob("*.py"):
+        shutil.copyfile(source, kit_here / source.name)
+    support = root / "Scripts/diagnostics/backup-repro"
+    support.mkdir()
+    for name in ("repro.py", "private_paths.py"):
+        shutil.copyfile(HERE.parent / "backup-repro" / name, support / name)
+    shutil.copyfile(SCRIPTS / "candidate_gate.py", root / "Scripts/candidate_gate.py")
+    helper = kit_here / "reference-credential-reader"
     subprocess.run(["/usr/bin/xcrun", "clang", "-O2", "-std=c11", "-pthread",
         str(SCRIPTS / "fixtures/helpers/diagnostic-credential-reader.c"), "-o", str(helper)], check=True)
     subprocess.run(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp",
@@ -51,7 +60,7 @@ def main():
         "--sign", "Developer ID Application: ehsan azish (UXGW5V3BY6)", str(helper)], check=True)
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(helper)], check=True)
     artifacts = [dict(path=str(path), sha256=digest(path)) for path in
-                 [HERE / "workload.py", HERE / "adapter.py", helper, args.fixture_manifest]]
+                 [kit_here / "workload.py", kit_here / "adapter.py", helper, args.fixture_manifest]]
     # Pin every sparsebundle data file, not only its descriptive marker.
     image = args.fixture_manifest.parent / fixture["images"][0]
     artifacts += [dict(path=str(path), sha256=digest(path))
@@ -59,13 +68,13 @@ def main():
     python = "/usr/bin/python3"
     adapters = {
         "quiet-idle": dict(argv=[], artifacts=artifacts),
-        "background": dict(argv=[python, "-IB", str(HERE / "workload.py"), "--mode", "background",
+        "background": dict(argv=[python, "-IB", str(kit_here / "workload.py"), "--mode", "background",
             "--root", "{run_root}", "--seconds", "600", "--rate", "1"], artifacts=artifacts),
-        "creation-burst": dict(argv=[python, "-IB", str(HERE / "workload.py"), "--mode", "creation-burst",
+        "creation-burst": dict(argv=[python, "-IB", str(kit_here / "workload.py"), "--mode", "creation-burst",
             "--root", "{run_root}", "--seconds", "300", "--rate", "100"], artifacts=artifacts),
-        "credential-opens": dict(argv=[python, "-IB", str(HERE / "adapter.py"), "--mode", "credential-opens",
-            "--root", "{run_root}", "--seconds", "300", "--helper", str(helper)], artifacts=artifacts),
-        "volume-scan": dict(argv=[python, "-IB", str(HERE / "adapter.py"), "--mode", "volume-scan",
+        "credential-opens": dict(argv=[python, "-IB", str(kit_here / "adapter.py"), "--mode", "credential-opens",
+            "--root", "{run_root}", "--seconds", "300"], artifacts=artifacts),
+        "volume-scan": dict(argv=[python, "-IB", str(kit_here / "adapter.py"), "--mode", "volume-scan",
             "--root", "{run_root}", "--seconds", "300", "--image", str(image),
             "--image-manifest", str(args.fixture_manifest), "--manifest-sha256", args.fixture_sha256],
             artifacts=artifacts),
@@ -85,7 +94,7 @@ def main():
         minimum_achieved_rates={"background": .95, "creation-burst": 95, "credential-opens": 95},
         baseline_label="public-5132 plus reviewed measurement-only telemetry",
         code_artifacts=[dict(path=str(path), sha256=digest(path))
-                        for path in sorted(HERE.glob("*.py"))])
+                        for path in sorted((root / "Scripts").rglob("*.py"))])
     (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(root / "manifest.json")
 

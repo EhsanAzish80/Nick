@@ -4,7 +4,7 @@ import os
 
 CHECKOUT = Path(__file__).resolve().parents[3]
 ROOTS = (CHECKOUT, Path("/Volumes/Lacie/AI-Scratch/codex"),
-         Path("/Volumes/Lacie/NickDiagnosticArchives-20261207"), Path("/private/tmp"), Path("/tmp").resolve())
+         Path("/Volumes/Lacie/NickDiagnosticArchives-20261207"))
 try:
     managed_temporary = os.confstr("CS_DARWIN_USER_TEMP_DIR")
     if managed_temporary:

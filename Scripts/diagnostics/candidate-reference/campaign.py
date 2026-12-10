@@ -70,7 +70,9 @@ def main():
             if sha(Path(artifact["path"])) != artifact["sha256"]:
                 raise RuntimeError("Workload artifact changed: " + name)
     installed_identity = verify(manifest)
+    os.umask(0o077)
     output.mkdir(mode=0o750)
+    output.chmod(0o750)
     os.chown(output, 0, int(os.environ["SUDO_GID"]))
     (output / "manifest.json").write_bytes(manifest_bytes)
     (output / "identity.json").write_text(json.dumps(installed_identity, indent=2))
@@ -107,7 +109,9 @@ def main():
         for item in plan():
             name = item["workload"]
             run = output / ("%02d-%s" % (item["repetition"], name))
-            run.mkdir(mode=0o700)
+            run.mkdir(mode=0o750)
+            os.chown(run, 0, gid)
+            run.chmod(0o750)
             adapter = adapters[name]
             capture(run / "warmup", item["warmup_seconds"])
             # Workloads run with the invoking user's privileges.
@@ -118,9 +122,8 @@ def main():
                            "--root", str(work), "--seconds", str(item["measurement_seconds"]),
                            "--rate", "1" if name == "background" else "100"]
             elif name == "credential-opens":
-                helper = permitted_path(args.manifest.parent / "reference-credential-reader")
                 command = ["/usr/bin/python3", "-IB", str(HERE / "adapter.py"), "--mode", name,
-                           "--root", str(work), "--seconds", "300", "--helper", str(helper)]
+                           "--root", str(work), "--seconds", "300"]
             elif name == "volume-scan":
                 image = permitted_path(manifest["synthetic_image"])
                 marker = json_input(manifest["synthetic_image_manifest"])
@@ -172,7 +175,10 @@ def main():
                 measurement_log.close()
             capture(run / "recovery", item["recovery_seconds"])
             receipts.append(dict(item, complete=True, path=str(run)))
-            (output / "progress.json").write_text(json.dumps(receipts, indent=2))
+            progress = output / "progress.json"
+            progress.write_text(json.dumps(receipts, indent=2))
+            os.chown(progress, 0, gid)
+            progress.chmod(0o640)
         if verify(manifest) != installed_identity:
             raise RuntimeError("Installed identity changed over the campaign")
         (output / "collection-complete.json").write_text(json.dumps(

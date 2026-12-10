@@ -17,14 +17,14 @@ class DiagnosticPathTests(unittest.TestCase):
                     paths.permitted_path(path)
 
     def test_symlink_escape_rejected(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as folder:
             link = Path(folder) / "escape.json"
             link.symlink_to("/etc/passwd")
             with self.assertRaises(ValueError):
                 paths.permitted_path(link)
 
     def test_json_files_in_approved_storage(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as folder:
             file = Path(folder) / "evidence.json"
             file.write_text("{}")
             self.assertEqual(paths.json_input(file), file.resolve())
