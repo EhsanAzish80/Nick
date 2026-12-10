@@ -302,6 +302,7 @@ final class ExtensionHealthMetrics: @unchecked Sendable {
         var startedAt = Date()
         var eventCounts: [String: UInt64] = [:]
         var authResponses = AuthResponseDiagnostics()
+        var authHistogram = CumulativeLatencyHistogram()
         var credentialOpenEvaluations: UInt64 = 0
         var credentialOpenFindings: UInt64 = 0
         var nickProtectedPathMaintenance: UInt64 = 0
@@ -362,7 +363,12 @@ final class ExtensionHealthMetrics: @unchecked Sendable {
         recordAuthResponseLatency(milliseconds: nanoseconds / 1_000_000)
     }
 
+    func authLatencyDistribution() -> [String: Any] {
+        lock.withLock { state.authHistogram.snapshot() }
+    }
+
     func recordAuthResponseLatency(milliseconds: Double) {
+        lock.withLock { state.authHistogram.record(milliseconds: milliseconds) }
         authLatencyWindow.record(milliseconds: milliseconds)
     }
 
