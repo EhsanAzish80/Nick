@@ -14,6 +14,9 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from distributions import health_interval
+from identity import runtime_rules_hash
 REPRO = HERE.parent / "backup-repro"
 sys.path.insert(0, str(REPRO))
 spec = importlib.util.spec_from_file_location("backup_sensor", REPRO / "repro.py")
@@ -89,10 +92,14 @@ def main():
     os.umask(0o077)
     output.mkdir()
     samples = []
+    health_samples = []
+    network_samples = []
     reason = None
     initial_reports = reports()
     settings = hashlib.sha256(SETTINGS.read_bytes()).hexdigest()
     health = sensor.read_health()
+    runtime_rules = runtime_rules_hash()
+    provenance = {key: health.get(key) for key in ("threatBundleVersion", "threatBundleSource", "signatureCatalogDate")}
     pid = health["processID"]
     with Path("/Applications/Nick.app/Contents/Info.plist").open("rb") as stream:
         if str(plistlib.load(stream)["CFBundleVersion"]) != args.expected_build:
@@ -105,14 +112,36 @@ def main():
         if len(lines) != 1 or "/" + args.expected_build + ")" not in lines[0]:
             raise RuntimeError("Active extension build mismatch: " + identifier)
     (output / "extensions.txt").write_text(extensions)
+    process_rows = subprocess.check_output(
+        ["/bin/ps", "-axo", "pid=,comm="], text=True, timeout=10).splitlines()
+    network_matches = [line.strip().split(None, 1) for line in process_rows
+                       if line.strip().endswith("/com.ehsanazish.nick.NickNetFilter")]
+    if len(network_matches) != 1:
+        raise RuntimeError("Cannot identify one Network Filter process")
+    network_pid = int(network_matches[0][0])
+    if not network_matches[0][1].startswith("/Library/SystemExtensions/"):
+        raise RuntimeError("Network Filter has an unexpected installed path")
     lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
     lib.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
     timebase = sensor.Timebase()
     if ctypes.CDLL("/usr/lib/libSystem.B.dylib").mach_timebase_info(ctypes.byref(timebase)) or not timebase.denom:
         raise RuntimeError("Invalid kernel timebase")
     factor = timebase.numer / timebase.denom
+    # Begin from a fresh publication so the cumulative timing interval starts
+    # after preflight rather than including earlier unrelated activity.
+    publication_before = health["updatedAt"]
+    publication_deadline = time.monotonic() + 45
+    while health["updatedAt"] <= publication_before:
+        if time.monotonic() >= publication_deadline:
+            raise RuntimeError("No fresh health publication")
+        time.sleep(.25)
+        health = sensor.read_health()
+        if health.get("processID") != pid or health.get("version") != args.expected_build:
+            raise RuntimeError("Extension changed during publication alignment")
     started = time.monotonic()
     initial_swap = None
+    minimum_free = min(shutil.disk_usage("/").free, shutil.disk_usage(output).free)
+    peak_swap_growth = 0
     print("Passive evidence:", output, flush=True)
     try:
         with (output / "samples.jsonl").open("x") as raw:
@@ -121,7 +150,19 @@ def main():
                 usage = sensor.Usage()
                 if lib.proc_pid_rusage(pid, 4, ctypes.byref(usage)):
                     raise RuntimeError("Process exited or passive rusage failed")
+                network_usage = sensor.Usage()
+                if lib.proc_pid_rusage(network_pid, 4, ctypes.byref(network_usage)):
+                    raise RuntimeError("Network Filter exited or passive rusage failed")
+                if network_samples and network_usage.proc_start_abstime != network_samples[0]["proc_start_abstime"]:
+                    raise RuntimeError("Network Filter process changed")
+                if network_usage.phys_footprint >= sensor.GIB:
+                    raise RuntimeError("Network Filter footprint ceiling")
+                network_row = dict(time=time.time(), monotonic=tick, pid=network_pid,
+                                   **{key: getattr(network_usage, key) for key in sensor.FIELDS})
+                network_samples.append(network_row)
+                raw.write(json.dumps(dict(kind="network-rusage", **network_row)) + "\n")
                 health = sensor.read_health()
+                health["kernelProcessStart"] = usage.proc_start_abstime
                 row = dict(time=time.time(), monotonic=tick, pid=pid,
                            **{key: getattr(usage, key) for key in sensor.FIELDS})
                 problem = sensor.gate(dict(row, health=health), pid, args.expected_build,
@@ -135,10 +176,16 @@ def main():
                 if hashlib.sha256(SETTINGS.read_bytes()).hexdigest() != settings:
                     raise RuntimeError("Settings changed")
                 if len(samples) % 10 == 0:
+                    if runtime_rules_hash() != runtime_rules:
+                        raise RuntimeError("Runtime signature database changed")
+                    if {key: health.get(key) for key in provenance} != provenance:
+                        raise RuntimeError("Threat intelligence provenance changed")
                     swap = sensor.swap_used_bytes(subprocess.check_output(
                         ["/usr/sbin/sysctl", "-n", "vm.swapusage"], text=True, timeout=5))
                     if initial_swap is None:
                         initial_swap = swap
+                    peak_swap_growth = max(peak_swap_growth, swap - initial_swap)
+                    minimum_free = min(minimum_free, shutil.disk_usage("/").free, shutil.disk_usage(output).free)
                     if swap - initial_swap >= sensor.GIB:
                         raise RuntimeError("Swap grew by 1 GiB")
                     vm = subprocess.check_output(["/usr/bin/vm_stat"], text=True, timeout=5)
@@ -149,10 +196,13 @@ def main():
                     if reports() != initial_reports:
                         raise RuntimeError("New or changed termination report")
                     # Preserve full original health; bounded slow histories are not percentile samples.
+                    health_samples.append(health)
                     raw.write(json.dumps(dict(kind="health", time=row["time"], health=health)) + "\n")
                 raw.write(json.dumps(dict(kind="rusage", **row)) + "\n")
                 raw.flush()
                 samples.append(row)
+                if len(samples) == 1:
+                    (output / "READY").write_text(str(tick))
                 if raw.tell() > 512 * 1024**2:
                     raise RuntimeError("Evidence byte limit")
                 if (output / "STOP").exists():
@@ -162,11 +212,17 @@ def main():
                 time.sleep(max(0, 1 - (time.monotonic() - tick)))
     except (Exception, KeyboardInterrupt) as error:
         reason = str(error) or "Interrupted"
-    summary = dict(complete=reason is None, stop_reason=reason, expected_build=args.expected_build,
+    summary = dict(minimum_disk_free_bytes=minimum_free, swap_growth_bytes=peak_swap_growth, complete=reason is None, stop_reason=reason, expected_build=args.expected_build,
                    settings_sha256=settings, reports_before=initial_reports, reports_after=reports())
     if len(samples) >= 2:
         try:
             summary.update(summarize(samples, factor))
+            summary["network_filter"] = summarize(network_samples, factor)
+            try:
+                summary["timing_metrics"] = health_interval(health_samples[0], health_samples[-1])
+                summary["unavailable_gate_metrics"] = []
+            except (KeyError, IndexError, ValueError) as error:
+                summary["timing_unavailable_reason"] = str(error)
         except ValueError as error:
             summary.update(complete=False, stop_reason=str(error))
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")

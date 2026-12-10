@@ -11,7 +11,8 @@ import statistics
 WORKLOADS = ("quiet-idle", "background", "credential-opens", "creation-burst", "volume-scan")
 METRICS = ("cpu_percent", "callbacks_per_second", "callback_lag_p99_ms",
            "auth_p99_ms", "auth_max_ms", "peak_footprint_bytes",
-           "recovery_excess_bytes", "writes_per_minute")
+           "recovery_excess_bytes", "writes_per_minute", "network_cpu_percent",
+           "network_peak_footprint_bytes", "network_writes_per_minute")
 REGRESSION_METRICS = tuple(m for m in METRICS if m != "auth_max_ms")
 DECISIONS = ("decision", "authorized_flags", "response_count", "durable_findings",
              "severity", "delivery", "benign_silent")
@@ -114,7 +115,10 @@ def evaluate(policy, reference, candidate):
                 name + ": reference repetitions have different identities or conditions")
         require(all(r["complete"] is True for r in repetitions),
                 name + ": incomplete reference repetition")
-        elapsed = run["conditions"]["measurement_seconds"]
+        elapsed = run.get("measured_elapsed_seconds", run["conditions"]["measurement_seconds"])
+        require(number(elapsed) and
+                run["conditions"]["measurement_seconds"] <= elapsed <= run["conditions"]["measurement_seconds"] + 5,
+                name + ": measurement duration outside declared window tolerance")
         require(number(elapsed) and elapsed > 0 and number(run["bytes_written"]),
                 name + ": invalid measured writes")
         if number(elapsed) and elapsed > 0 and number(run["bytes_written"]):
@@ -145,6 +149,8 @@ def evaluate(policy, reference, candidate):
                 require(measured <= budget["maximum"], name + ": over budget " + metric)
         require(run["metrics"]["peak_footprint_bytes"] < 1073741824,
                 name + ": footprint ceiling")
+        require(run["metrics"]["network_peak_footprint_bytes"] < 1073741824,
+                name + ": Network Filter footprint ceiling")
         require(run["minimum_disk_free_bytes"] >= 53687091200, name + ": disk floor")
         require(run["swap_growth_bytes"] <= 1073741824, name + ": swap ceiling")
     idle_values = [r["metrics"]["cpu_percent"] for r in baselines["quiet-idle"]["runs"]]

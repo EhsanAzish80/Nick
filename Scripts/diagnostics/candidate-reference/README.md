@@ -1,25 +1,29 @@
-# Passive reference collector
+# Passive reference campaign
 
-The collector reuses the rusage_info_v4 definition and safety parsers from the backup reproduction harness. It samples kernel process resource counters once per second and preserves full Nick health snapshots every ten samples. It inventories NickExtension .ips reports, rejects stale health, PID/start-time changes, settings changes, counter resets and sample gaps, and applies the established memory, disk, swap, evidence-size and runtime limits.
+Private baseline 5142 starts at public 5132 source and adds cumulative timing and event-loss counters. It is a diagnostic baseline. CPU measurements include that instrumentation. Subsequent candidates must carry the same measurement implementation.
 
-The default invocation prints a plan. It creates no files or workload.
+The collector samples both extensions with proc_pid_rusage once per second. It preserves original health JSON every ten samples and inventories NickExtension .ips reports. It checks kernel start identity, settings, signature-database state, threat provenance, health freshness and sample continuity. The established memory, disk, swap, evidence-size and time stops remain active.
 
-```sh
-/usr/bin/python3 -IB Scripts/diagnostics/candidate-reference/collect.py \
-  --expected-build 5132 --seconds 600 \
-  --output /Volumes/Lacie/AI-Scratch/codex/UNIQUE-SESSION
-```
+## Preparing and running
 
-For protected health and kernel counters, the operator runs the same command with sudo and --execute in Terminal. The parent directory must already exist on mounted LaCie. The collector requires a fresh session directory. A STOP file in that directory ends collection and records an incomplete result.
+prepare.py compiles and signs the synthetic credential reader, pins the signed package and component CDHashes, hashes the bundled resources, and pins every workload source and sparsebundle data file. Preparation creates a fresh kit on LaCie. Its manifest specifies offered rates of 100 credential opens and creates per second, with 95 per second as the minimum achieved rate. Background I/O is offered at one operation per second.
 
-The collector records physical footprint, lifetime and interval maxima, CPU counters, disk bytes, raw health and termination-report inventory. CPU and write rates use monotonic time and counter deltas. Lifetime maxima can predate the window, so the initial lifetime maximum is recorded separately. The collector samples Endpoint Security. It verifies both extension versions at startup. Network-filter per-component sampling and workload-phase adapters remain required.
+The signed-app argument points to the final signed installer payload’s Nick.app. This supplies the exact code hashes used by the package. The prepared image contains 69 synthetic files. None of the synthetic scripts are executed.
 
-## Public 5132 observability gap
+campaign.py defaults to a JSON plan. Execution requires a reviewed manifest and sudo in the operator’s Terminal. It verifies installed code, settings, resources, Mac and OS before starting. Each of the five workloads runs five times, with the schedule in Validation/Performance/README.md. Workload processes run as the invoking user. The sampler becomes ready before each measured workload starts. Phase transitions reject extension restarts.
 
-Inspection of the public 5132 source confirmed that FullCallbackTimingDiagnostics keeps a bounded history of callbacks exceeding duration or AUTH entry-lag thresholds. That history cannot establish the distribution of all callback-entry delays. The existing AUTH latency window also describes a retained window rather than a complete workload interval.
+The schedule contains four hours of warm-up, measurement and recovery. Fresh health-publication alignment and setup add time. Keep the Mac awake and available through the campaign. Close Xcode first. A STOP file in the campaign output requests a controlled stop. An interrupted run remains incomplete.
 
-The collector preserves these records and marks gate_ready=false. It supplies no callback-lag p99 from that truncated history. Callback rates by family/client, percentile coverage, fixture completion, achieved rates, warm-up and recovery boundaries still require validated adapters.
+## Percentile and event coverage
 
-Before the 25 physical reference repetitions, decide whether to measure unchanged public 5132 with those fields explicitly unverified, or create a 5132-based diagnostic build with aggregate timing counters. The latter is a different installed build and must be labeled accordingly. The full gate cannot pass until every required metric has adequate evidence.
+The public 5132 callback history retained only slow events. Baseline 5142 also publishes bounded cumulative histograms that count fast and slow events. The adapter subtracts cumulative bucket counts between fresh health publications, merges client distributions and reports the finite upper bound for p99. The report preserves the actual health interval separately from the kernel-resource interval. This is a bucket-bound percentile estimate, with the bucket edges versioned in the source.
 
-No privileged capture, downgrade or four-hour workload campaign has been started by adding these files.
+Empty distributions, bucket resets, invalid timing, counter saturation, changed clients, kernel event drops and unbounded percentile overflow reject the timing result. The AUTH maximum remains the observed lifetime maximum with a safety ceiling. The histogram and existing event-family counters supply interval callback rates by client and family.
+
+The sensor preserves initial lifetime high-water marks as well as sampled and interval peaks. An all-time high may predate the workload. Kernel resource rates use counter differences and actual monotonic elapsed time.
+
+## Turning collection into a gate input
+
+assemble.py reads the recorded identity, all 75 phase captures and workload receipts. It rejects missing phases, changed settings or processes, termination reports, unavailable timing, missed offered-rate minimums and unproven volume completion. A volume result must correlate one newly completed scan with the expected 69 files.
+
+It emits measured repetitions and hashes of their original sample files. It does not invent a frozen policy or installed protection replay. Review the raw five-run distributions, freeze the numeric budgets and full scorecard/replay inventory, then evaluate the combined candidate gate. PR 01 stays draft until that physical reference and protection acceptance are complete.
