@@ -10,7 +10,8 @@ import statistics
 WORKLOADS = ("quiet-idle", "background", "credential-opens", "creation-burst", "volume-scan")
 METRICS = ("cpu_percent", "callbacks_per_second", "callback_lag_p99_ms",
            "auth_p99_ms", "auth_max_ms", "peak_footprint_bytes",
-           "recovery_excess_bytes", "writes_24h_bytes")
+           "recovery_excess_bytes", "writes_per_minute")
+REGRESSION_METRICS = tuple(m for m in METRICS if m != "auth_max_ms")
 DECISIONS = ("decision", "authorized_flags", "response_count", "durable_findings",
              "severity", "delivery", "benign_silent")
 IDENTITY = ("build", "commit", "installer_sha256", "endpoint_build", "network_build",
@@ -43,7 +44,10 @@ def evaluate(policy, reference, candidate):
         if not condition:
             errors.append(message)
 
-    require(policy["schema"] == 1, "Unsupported policy")
+    require(policy["schema"] == 2, "Unsupported policy")
+    require(reference["acceptance"]["status"] == "accepted", "Reference build is not accepted")
+    require(reference["identity"]["commit"] == policy["reference_commit"],
+            "Reference is not the previous accepted build")
     require(policy["status"] == "frozen", "Reference budgets are not frozen")
     require(candidate["policy_sha256"] == digest(policy), "Wrong policy digest")
     require(candidate["reference_sha256"] == digest(reference), "Wrong reference digest")
@@ -59,6 +63,9 @@ def evaluate(policy, reference, candidate):
             "Active extension build mismatch")
     require(identity["macos"] == reference["macos"], "Different macOS baseline")
 
+    require(reference["identity"]["reference_mac"] == reference["reference_mac"]
+            and reference["identity"]["macos"] == reference["macos"],
+            "Inconsistent reference identity")
     runs = unique(candidate["workloads"], "workload")
     baselines = unique(reference["workloads"], "workload")
     require(set(runs) == set(WORKLOADS) == set(baselines), "Incomplete workload matrix")
@@ -71,16 +78,27 @@ def evaluate(policy, reference, candidate):
         require(run["restarts"] == 0 and run["event_gaps"] == 0,
                 name + ": lost continuity")
         require(run["conditions"] == baseline["conditions"], name + ": unmatched conditions")
+        require(all(run["conditions"][k] == policy["schedule"][name][k]
+                    for k in ("warmup_seconds", "measurement_seconds", "recovery_seconds")),
+                name + ": conditions differ from declared schedule")
         require(all(number(run["conditions"][k]) for k in CONDITIONS[1:])
                 and bool(run["conditions"]["fixture_sha256"]), name + ": invalid conditions")
         repetitions = baseline["runs"]
         require(len(repetitions) >= 5, name + ": fewer than five reference repetitions")
         require(len({r["run_id"] for r in repetitions}) == len(repetitions),
                 name + ": duplicate reference repetitions")
+        require(all(r["identity"] == reference["identity"] and
+                    r["conditions"] == baseline["conditions"] for r in repetitions),
+                name + ": reference repetitions have different identities or conditions")
         require(all(r["complete"] is True for r in repetitions),
                 name + ": incomplete reference repetition")
-        require(run["writes_elapsed_seconds"] >= 86400,
-                name + ": projected writes cannot pass the daily budget")
+        elapsed = run["conditions"]["measurement_seconds"]
+        require(number(elapsed) and elapsed > 0 and number(run["bytes_written"]),
+                name + ": invalid measured writes")
+        if number(elapsed) and elapsed > 0 and number(run["bytes_written"]):
+            require(math.isclose(run["metrics"]["writes_per_minute"],
+                                 run["bytes_written"] * 60 / elapsed, rel_tol=1e-9),
+                    name + ": write rate does not match measured bytes and interval")
         require(number(run["achieved_rate"]) and
                 run["achieved_rate"] >= run["conditions"]["target_rate"],
                 name + ": target rate not achieved")
@@ -94,17 +112,41 @@ def evaluate(policy, reference, candidate):
                     name + ": invalid " + metric)
             require(number(budget["maximum"]) and number(budget["noise_margin"]),
                     name + ": invalid budget")
-            if all(number(v) for v in values) and number(budget["noise_margin"]):
+            if metric in REGRESSION_METRICS and all(number(v) for v in values) and number(budget["noise_margin"]):
                 require(max(values) - min(values) <= budget["noise_margin"],
                         name + ": reference noise exceeds declared margin for " + metric)
+                if number(measured):
+                    require(measured <= statistics.median(values) + budget["noise_margin"],
+                            name + ": regression in " + metric)
             if number(measured) and number(budget["maximum"]):
                 require(measured <= budget["maximum"], name + ": over budget " + metric)
         require(run["metrics"]["peak_footprint_bytes"] < 1073741824,
                 name + ": footprint ceiling")
         require(run["minimum_disk_free_bytes"] >= 53687091200, name + ": disk floor")
         require(run["swap_growth_bytes"] <= 1073741824, name + ": swap ceiling")
-    require(policy["budgets"]["quiet-idle"]["cpu_percent"]["maximum"] <= 5,
-            "Quiet idle CPU budget exceeds target")
+    idle_values = [r["metrics"]["cpu_percent"] for r in baselines["quiet-idle"]["runs"]]
+    idle_target_enforced = reference["acceptance"]["idle_target_enforced"]
+    require(type(idle_target_enforced) is bool, "Invalid idle-target acceptance state")
+    if statistics.median(idle_values) <= 5:
+        require(idle_target_enforced is True, "Accepted reference must latch the idle target")
+    idle_cpu = runs["quiet-idle"]["metrics"]["cpu_percent"]
+    if idle_target_enforced:
+        require(idle_cpu <= 5, "Quiet idle CPU exceeds the accepted 5% target")
+    soak = candidate.get("release_soak")
+    if candidate["stage"] == "release":
+        require(isinstance(soak, dict), "Missing release background soak")
+        if isinstance(soak, dict):
+            require(soak["identity"] == identity and soak["complete"] is True,
+                    "Release soak incomplete or different candidate")
+            require(number(soak["elapsed_seconds"]) and soak["elapsed_seconds"] >= 86400,
+                    "Release soak is shorter than 24 hours")
+            require(number(soak["bytes_written"]) and
+                    soak["bytes_written"] <= policy["release_writes_maximum_bytes"],
+                    "Release soak exceeds daily write budget")
+            require(soak["restarts"] == 0 and soak["event_gaps"] == 0
+                    and soak["stop_reason"] is None, "Release soak lost continuity")
+    else:
+        require(candidate["stage"] == "pr", "Unknown gate stage")
     for section in ("scorecard", "replay"):
         evidence = candidate[section]
         require(evidence["identity"] == identity and evidence["complete"] is True,
@@ -117,12 +159,26 @@ def evaluate(policy, reference, candidate):
                 and observed[key]["evidence_sha256"],
                 "Scorecard result or evidence mismatch: " + key)
     expected = unique(required_events, "id")
+    overrides = unique(policy["reviewed_replay_changes"], "id")
+    require(set(overrides) <= set(expected), "Replay change references an unknown event")
+    for key, change in overrides.items():
+        require(bool(change["rationale"]) and bool(change["review_url"])
+                and change["candidate_commit"] == identity["commit"],
+                "Replay change is not reviewed for this candidate: " + key)
+        require(change["before"] == {k: expected[key][k] for k in DECISIONS},
+                "Replay change does not match the reference expectation: " + key)
+        expected[key] = dict(id=key, **change["after"])
     observed = unique(candidate["replay"]["events"], "id")
     require(set(expected) == set(observed), "Missing or unexpected replay event")
     for key in expected.keys() & observed.keys():
         require(all(expected[key][k] == observed[key][k] for k in DECISIONS),
                 "Replay decision mismatch: " + key)
     return {"passed": not errors, "failures": errors,
+            "stage": candidate["stage"],
+            "idle_cpu_target": {"maximum": 5, "measured": idle_cpu,
+                                "met": idle_cpu <= 5, "enforced": idle_target_enforced},
+            "release_soak_required": candidate["stage"] == "release",
+            "idle_target_enforced_on_acceptance": idle_target_enforced or idle_cpu <= 5,
             "candidate_sha256": digest(candidate), "policy_sha256": digest(policy),
             "reference_sha256": digest(reference),
             "reference_spread": {w["workload"]: {

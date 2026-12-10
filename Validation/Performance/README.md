@@ -1,32 +1,78 @@
 # Candidate performance and protection gate
 
-PR 01 supplies the offline evaluator in Scripts/candidate_gate.py. CI runs its synthetic regression tests. Installed reference measurements and production budgets are pending. The synthetic tests establish evaluator behavior and supply no performance claim about Nick.
-
-The evaluator combines five required workloads, installed scorecard outcomes by mode and event replay into one exit status. A failure in any section fails the report. Its inputs bind the build, commit, installer, active extensions, rules, settings, macOS and reference Mac. JSON duplicate fields are rejected.
+Scripts/candidate_gate.py evaluates externally measured evidence. CI runs synthetic regression tests. Installed reference measurements and production budgets remain pending. The synthetic checks establish evaluator behavior and supply no performance claim about Nick.
 
 Run from the repository root with independently reviewed input files.
 
 ```sh
 python3 -B Scripts/candidate_gate.py \
   --policy frozen-policy.json \
-  --reference reference-measurements.json \
+  --reference accepted-reference.json \
   --candidate candidate-evidence.json \
   --output candidate-verdict.json
 ```
 
-The test fixture in Scripts/tests/test_candidate_gate.py demonstrates the current input contract. Production records require a frozen policy, a digest of that policy and the reference measurements, at least five distinct complete reference repetitions per workload, and all required protection outcomes. Record each original input and the report with the candidate archive.
+The test fixture in Scripts/tests/test_candidate_gate.py demonstrates schema 2. Store the policy, reference, candidate inputs and verdict in the candidate archive. The gate binds build, commit, installer, both extensions, rules, settings, macOS and reference Mac. Duplicate JSON fields, missing required inputs and mismatched identities prevent a pass.
 
-Each workload includes CPU in percent of one core, callbacks per second, p99 callback lag, p99 and maximum AUTH latency, kernel lifetime footprint with process identity, excess footprint after recovery and measured 24-hour writes. The gate rejects shorter write projections as daily-budget evidence. Reference spread is published in the verdict. The quiet-idle CPU ceiling cannot exceed 5%. The fixture rate must be achieved, and workload conditions must match the reference. The 1 GiB footprint ceiling, 50 GiB disk floor and 1 GiB swap-growth ceiling apply.
+## Reference comparison and product ceilings
 
-The scorecard lists exact mode/technique IDs and expected results. Replay compares decisions, authorized masks, reply count, durable findings, severity, delivery and benign silence for every declared event. Neither section permits missing or extra rows.
+Every regression metric must satisfy both the previous accepted build’s median plus the predeclared noise margin and its absolute product ceiling. The report includes each reference median, minimum and maximum. At least five distinct complete repetitions are required for each workload. Every repetition must carry the accepted identity and matching conditions. The reference commit is pinned by the policy.
+
+Maximum AUTH latency is recorded and checked against a generous safety ceiling. It does not use the median-plus-margin regression check. AUTH p99, callback-entry p99 lag and all other regression metrics use both checks. Set the safety ceiling before evaluating a candidate.
+
+Quiet-idle CPU has a 5%-of-one-core target. Before an accepted reference meets that target, the gate permits incremental improvements above 5% subject to the reference comparison and declared safety ceiling. The verdict reports whether the target was met. When accepting a candidate that meets it, persist idle_target_enforced=true in its acceptance record. This flag stays true on subsequent accepted references, including OS re-baselines. Once latched, every candidate must meet 5%.
+
+The old cloud-active 5118 measurement supplies historical context. Quiet idle and controlled background activity require separate new measurements.
+
+## Workload schedule
+
+Use the following initial schedule for reference calibration. Copy these values into the versioned policy schedule before collecting runs. Candidate conditions must match the frozen schedule. Workload fixtures, offered rates and noise margins must also be declared before observing the candidate.
+
+| Workload | Warm-up | Measurement | Recovery |
+|---|---:|---:|---:|
+| Quiet idle | 60 s | 600 s | 60 s |
+| Controlled background | 60 s | 600 s | 60 s |
+| Credential opens and trust coalescing | 60 s | 300 s | 60 s |
+| Creation burst | 60 s | 300 s | 60 s |
+| Mounted-volume scan | 60 s | 300 s | 240 s |
+
+Five repetitions total 2880 seconds of warm-up, measurement and recovery per round, or **4 hours** across five rounds, excluding preparation and protection replay. Run one workload at a time. A volume fixture must finish within its declared window and receive its full recovery. An interrupted or incomplete run supplies no pass. Reduce the fixture before calibration if it cannot finish within the safety limits, and record the revised fixture digest before starting the five repetitions.
+
+An exceeded limit fails. Until the bounded borderline rerun rule is implemented, do not cherry-pick a replacement run.
+
+## Writes and release soak
+
+Short workloads record bytes actually written and measurement seconds. The gate checks writes_per_minute against bytes_written × 60 / measurement_seconds, then applies the reference comparison and ceiling. Short workloads have no daily-write requirement.
+
+A PR candidate uses stage=pr. A release candidate uses stage=release and adds one complete background soak lasting at least 86400 seconds, on the same candidate identity. The soak must meet release_writes_maximum_bytes with no restarts, event gaps or safety stop. Projections cannot replace this measurement. A PR-stage pass supplies no release-soak acceptance.
+
+The collector retains the existing 1 GiB footprint ceiling, 50 GiB disk floor, swap safeguards and runtime stops. The evaluator also checks the supplied safety evidence.
+
+## Intentional detection changes
+
+Keep the replay inventory in the versioned policy. Default comparison checks exact decisions, authorized flags, reply count, durable findings, severity, delivery and benign silence, with no extra or missing events.
+
+A PR that deliberately changes an outcome adds a reviewed_replay_changes entry for each affected event. Include the exact previous expectation, complete replacement expectation, rationale, review URL and candidate commit. The previous expectation must match the inventory. The override applies only to that candidate commit. Review this diff alongside the detector change. Required event IDs remain present. Scorecard outcome changes require a reviewed change to the versioned scorecard inventory.
+
+## Accepting a new reference
+
+After acceptance, archive the passing release verdict and all input artifacts. Create the next reference from that exact accepted build’s five matched workload repetitions. Record its accepted identity and acceptance decision, and carry forward the idle-target latch from the verdict. Update reference_commit and the reference digest in a reviewed policy change. Keep the previous reference and policy available for audit.
+
+A candidate cannot promote itself, change its margins or choose its own reference. The evaluator verifies the supplied acceptance record and policy binding. Independent artifact and reviewer verification belongs to the collector and acceptance process.
+
+## macOS re-baseline
+
+An OS mismatch fails the ordinary candidate check. On a point or major OS update, retain the previous reference and record the reason for a new calibration. Install the previously accepted Nick build on the new OS if supported, retain the same reference Mac, fixtures and conditions, and collect all five repetitions plus protection checks. Review new noise and timing measurements before accepting a replacement reference. Preserve the idle-target latch and product safety ceilings.
+
+If the accepted binary cannot run on the new OS, record that limitation and explicitly approve a new initial baseline. Avoid presenting that calibration as a measured improvement over the old OS.
 
 ## Remaining acceptance
 
-- Collect and archive five reference measurements for each workload on one reference Mac, including quiet idle and controlled background activity as separate conditions.
-- Freeze numeric budgets and noise margins before evaluating an optimization. Review the required scorecard and replay inventory independently of candidate output.
-- Add collector adapters that verify source artifacts, timestamps, elapsed time, phase completeness and installed identities independently. The current evaluator consumes supplied evidence and cannot attest that a measurement occurred.
-- Define and test the bounded borderline rerun rule. Until then, an exceeded maximum fails.
-- Bind full installed scorecard and production replay output to the candidate. The current synthetic examples cover one protected event and row, and cannot stand in for full protection acceptance.
-- Run the physical reference and candidate checks before marking PR 01 complete.
+- Collect five reference measurements for each workload on the reference Mac.
+- Freeze numeric ceilings and noise margins before evaluating optimization candidates.
+- Add collector adapters that verify artifacts, timestamps, intervals, phase completeness and installed identities independently.
+- Populate and review the full installed scorecard and production replay inventory.
+- Implement the bounded borderline rerun rule and acceptance-record tooling.
+- Run physical reference and candidate checks before marking PR 01 complete.
 
-Until these items are finished, keep PR 01 in draft. No production budget or passing installed-candidate result has been published.
+The current evaluator consumes supplied records. It cannot attest that a measurement or review occurred. Keep PR 01 in draft until those acceptance items are complete.
