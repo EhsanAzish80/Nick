@@ -51,6 +51,9 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Candidate gate evaluator regressions
+        run: python3 -B -m unittest discover -s Scripts/tests -p test_candidate_gate.py -v
+
       - name: Validate repository
         run: ./Scripts/validate-repository.sh
 
