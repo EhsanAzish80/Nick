@@ -10,10 +10,11 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 from candidate_gate import IDENTITY, WORKLOADS, no_duplicates
+from paths import permitted_path, json_input
 
 
 def read(path):
-    return json.loads(path.read_text(), object_pairs_hook=no_duplicates)
+    return json.loads(json_input(path).read_text(), object_pairs_hook=no_duplicates)
 
 
 def rusage(path):
@@ -129,7 +130,8 @@ def main():
     p.add_argument("--identity", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
-    result = assemble(args.campaign, read(args.identity))
+    result = assemble(permitted_path(args.campaign), read(args.identity))
+    args.output = permitted_path(args.output, must_exist=False)
     with args.output.open("x") as stream:
         json.dump(result, stream, indent=2)
         stream.write("\n")

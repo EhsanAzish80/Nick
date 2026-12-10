@@ -6,13 +6,14 @@ import plistlib
 from pathlib import Path
 import re
 import subprocess
+from paths import permitted_path
 
 APP = Path("/Applications/Nick.app")
 IDENTIFIERS = ("NickExtension", "NickNetFilter")
 
 
 def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(permitted_path(path).read_bytes()).hexdigest()
 
 
 def code_hash(bundle):
@@ -79,6 +80,6 @@ def verify(manifest):
     settings = Path("/Library/Application Support/com.ehsanazish.nick/state/settings.json")
     return dict(build=build, endpoint_build=build, network_build=build,
         commit=manifest["source_commit"], installer_sha256=manifest["installer_sha256"],
-        rules_sha256=hashlib.sha256((resources + runtime_rules_hash()).encode()).hexdigest(), settings_sha256=sha(settings),
+        rules_sha256=hashlib.sha256((resources + runtime_rules_hash()).encode()).hexdigest(), settings_sha256=hashlib.sha256(settings.read_bytes()).hexdigest(),
         macos=subprocess.check_output(["/usr/bin/sw_vers", "-buildVersion"], text=True).strip(),
         reference_mac=hashlib.sha256((platform.node() + "/" + platform.machine()).encode()).hexdigest())

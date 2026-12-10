@@ -13,11 +13,12 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from identity import expected_code, resources_hash
+from paths import permitted_path, json_input
 SCRIPTS = HERE.parents[1]
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(permitted_path(path).read_bytes()).hexdigest()
 
 
 def main():
@@ -30,6 +31,10 @@ def main():
     p.add_argument("--source-commit", required=True)
     p.add_argument("--scratch", type=Path, default=Path("/Volumes/Lacie/AI-Scratch/codex"))
     args = p.parse_args()
+    args.fixture_manifest = json_input(args.fixture_manifest)
+    args.installer = permitted_path(args.installer)
+    args.exported_app = permitted_path(args.exported_app)
+    args.scratch = permitted_path(args.scratch / "placeholder", must_exist=False).parent
     if not Path("/Volumes/Lacie").is_mount() or shutil.disk_usage(args.scratch).free < 50 * 1024**3:
         raise RuntimeError("Mounted LaCie with 50 GiB free is required")
     if digest(args.fixture_manifest) != args.fixture_sha256:
@@ -74,6 +79,7 @@ def main():
         fixture_sha256=hashlib.sha256(json.dumps(
             {"artifacts": artifacts, "adapters": adapters}, sort_keys=True).encode()).hexdigest(),
         image_manifest_sha256=args.fixture_sha256,
+        synthetic_image=str(image), synthetic_image_manifest=str(args.fixture_manifest),
         expected_volume_file_count=fixture["expectedFilesPerImage"],
         offered_rates={"background": 1, "creation-burst": 100, "credential-opens": 100},
         minimum_achieved_rates={"background": .95, "creation-burst": 95, "credential-opens": 95},

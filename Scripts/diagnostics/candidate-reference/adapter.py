@@ -10,6 +10,9 @@ import signal
 import subprocess
 import time
 import uuid
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from paths import permitted_path
 
 
 def main():
@@ -22,6 +25,23 @@ def main():
     p.add_argument("--image-manifest", type=Path)
     p.add_argument("--manifest-sha256")
     a = p.parse_args()
+    a.root = permitted_path(a.root, must_exist=False)
+    if a.helper:
+        a.helper = permitted_path(a.helper)
+        if a.helper.name != "reference-credential-reader":
+            raise RuntimeError("Unexpected diagnostic helper")
+        verification = subprocess.run(["/usr/bin/codesign", "-d", "--verbose=4", str(a.helper)],
+                                      check=True, capture_output=True, text=True)
+        if ("Identifier=com.ehsanazish.nick.reference-credential-reader" not in verification.stderr
+                or "TeamIdentifier=UXGW5V3BY6" not in verification.stderr):
+            raise RuntimeError("Unexpected diagnostic helper identity")
+        subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(a.helper)], check=True)
+    if a.image:
+        a.image = permitted_path(a.image)
+        if a.image.suffix != ".sparsebundle" or not a.image.is_dir():
+            raise RuntimeError("Expected a synthetic sparsebundle")
+    if a.image_manifest:
+        a.image_manifest = permitted_path(a.image_manifest)
     if not 1 <= a.seconds <= 300 or a.root.exists():
         raise RuntimeError("Invalid fresh fixture or duration")
     a.root.mkdir(mode=0o700)

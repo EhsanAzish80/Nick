@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import re
 import subprocess
 import sys
 import time
@@ -13,6 +14,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from identity import verify
+from paths import permitted_path, json_input
 SCHEDULE = {
     "quiet-idle": (60, 600, 60),
     "background": (60, 600, 60),
@@ -23,7 +25,7 @@ SCHEDULE = {
 
 
 def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(permitted_path(path).read_bytes()).hexdigest()
 
 
 def plan():
@@ -43,9 +45,12 @@ def main():
         return
     if os.geteuid() != 0 or not args.manifest:
         parser.error("Execution requires sudo in Terminal and a reviewed manifest")
+    args.manifest = json_input(args.manifest)
     manifest_bytes = args.manifest.read_bytes()
     manifest = json.loads(manifest_bytes)
     expected = manifest["expected_build"]
+    if not isinstance(expected, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", expected):
+        raise RuntimeError("Invalid expected build")
     if sha(Path(manifest["installer"])) != manifest["installer_sha256"]:
         raise RuntimeError("Pinned signed installer changed")
     for artifact in manifest["code_artifacts"]:
@@ -53,7 +58,7 @@ def main():
             raise RuntimeError("Campaign code changed since preparation")
     if subprocess.run(["/usr/bin/pgrep", "-x", "Xcode"], stdout=subprocess.DEVNULL).returncode == 0:
         raise RuntimeError("Close Xcode before reference measurement")
-    output = Path(manifest["output"])
+    output = permitted_path(manifest["output"], must_exist=False)
     if output.exists() or not output.resolve().is_relative_to(Path("/Volumes/Lacie/AI-Scratch/codex")):
         raise RuntimeError("Use a fresh campaign directory on LaCie")
     # Workload commands must be frozen by digest before entering privileged collection.
@@ -106,8 +111,25 @@ def main():
             adapter = adapters[name]
             capture(run / "warmup", item["warmup_seconds"])
             # Workloads run with the invoking user's privileges.
-            command = [part.replace("{run_root}", str(worker_root / run.name))
-                       for part in adapter["argv"]]
+            work = worker_root / run.name
+            command = None
+            if name in ("background", "creation-burst"):
+                command = ["/usr/bin/python3", "-IB", str(HERE / "workload.py"), "--mode", name,
+                           "--root", str(work), "--seconds", str(item["measurement_seconds"]),
+                           "--rate", "1" if name == "background" else "100"]
+            elif name == "credential-opens":
+                helper = permitted_path(args.manifest.parent / "reference-credential-reader")
+                command = ["/usr/bin/python3", "-IB", str(HERE / "adapter.py"), "--mode", name,
+                           "--root", str(work), "--seconds", "300", "--helper", str(helper)]
+            elif name == "volume-scan":
+                image = permitted_path(manifest["synthetic_image"])
+                marker = json_input(manifest["synthetic_image_manifest"])
+                marker_sha = manifest["image_manifest_sha256"]
+                if not isinstance(marker_sha, str) or not re.fullmatch(r"[a-f0-9]{64}", marker_sha):
+                    raise RuntimeError("Invalid synthetic manifest digest")
+                command = ["/usr/bin/python3", "-IB", str(HERE / "adapter.py"), "--mode", name,
+                           "--root", str(work), "--seconds", "300", "--image", str(image),
+                           "--image-manifest", str(marker), "--manifest-sha256", marker_sha]
             worker_log = (run / "workload.json").open("x")
             measurement_log = (run / "measurement-console.txt").open("x")
             sampler = subprocess.Popen([sys.executable, "-IB", str(HERE / "collect.py"),

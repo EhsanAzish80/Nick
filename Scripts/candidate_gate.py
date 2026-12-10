@@ -7,6 +7,9 @@ import json
 import math
 from pathlib import Path
 import statistics
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent / "diagnostics/candidate-reference"))
+from paths import json_input, permitted_path
 
 WORKLOADS = ("quiet-idle", "background", "credential-opens", "creation-burst", "volume-scan")
 METRICS = ("cpu_percent", "callbacks_per_second", "callback_lag_p99_ms",
@@ -237,12 +240,16 @@ def main():
         parser.add_argument("--" + name, required=True, type=Path)
     args = parser.parse_args()
     try:
-        inputs = [json.loads(p.read_text(), object_pairs_hook=no_duplicates)
+        inputs = [json.loads(json_input(p).read_text(), object_pairs_hook=no_duplicates)
                   for p in (args.policy, args.reference, args.candidate)]
         report = evaluate(*inputs)
     except (ValueError, KeyError, TypeError, IndexError, OSError) as error:
         report = {"passed": False, "failures": ["Invalid evidence: " + str(error)]}
-    args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    destination = permitted_path(args.output, must_exist=False)
+    if destination.suffix != ".json":
+        raise ValueError("Report output must be a JSON file")
+    with destination.open("x") as stream:
+        stream.write(json.dumps(report, indent=2, allow_nan=False) + "\n")
     return 0 if report["passed"] else 1
 
 

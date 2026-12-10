@@ -5,6 +5,7 @@ import copy
 import json
 from pathlib import Path
 from candidate_gate import WORKLOADS, digest, evaluate, no_duplicates
+from paths import json_input, permitted_path
 
 
 def promote(policy, reference, release, repetitions, review_url):
@@ -73,11 +74,11 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     def read(path):
-        return json.loads(path.read_text(), object_pairs_hook=no_duplicates)
+        return json.loads(json_input(path).read_text(), object_pairs_hook=no_duplicates)
     result = promote(read(args.policy), read(args.reference), read(args.release),
                      read(args.repetitions), args.review_url)
     # Exclusive creation preserves existing accepted records.
-    with args.output.open("x") as output:
+    with permitted_path(args.output, must_exist=False).open("x") as output:
         json.dump(result, output, indent=2, allow_nan=False)
         output.write("\n")
 

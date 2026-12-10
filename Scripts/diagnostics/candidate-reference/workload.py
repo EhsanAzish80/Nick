@@ -5,11 +5,15 @@ import json
 import os
 from pathlib import Path
 import time
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from paths import permitted_path
 
 
 def run(mode, root, seconds, rate):
     if root.exists() or not root.parent.is_dir() or not 1 <= seconds <= 600 or not 1 <= rate <= 100:
         raise ValueError("Invalid fresh workload directory, duration or rate")
+    root = permitted_path(root, must_exist=False)
     root.mkdir(mode=0o700)
     started = time.monotonic()
     operations = 0
