@@ -7,12 +7,22 @@ import os
 from pathlib import Path
 import plistlib
 import signal
+import re
 import subprocess
 import time
 import uuid
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from paths import permitted_path, json_input
+
+
+def image_argument(value):
+    image = permitted_path(value)
+    argument = str(image)
+    if (not image.is_dir() or image.suffix != ".sparsebundle"
+            or re.fullmatch(r"/[A-Za-z0-9_./ -]+\.sparsebundle", argument) is None):
+        raise ValueError("Expected a canonical synthetic sparsebundle path")
+    return argument
 
 
 def main():
@@ -72,7 +82,7 @@ def main():
         signal.signal(signal.SIGTERM, interrupted)
         mount_started = time.time()
         try:
-            output = subprocess.check_output(["/usr/bin/hdiutil", "attach", str(a.image),
+            output = subprocess.check_output(["/usr/bin/hdiutil", "attach", image_argument(a.image),
                 "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", str(mount), "-plist"],
                 timeout=90, stderr=subprocess.PIPE)
             mounted = True

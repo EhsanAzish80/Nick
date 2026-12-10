@@ -18,6 +18,7 @@ def module(name):
 campaign = module("campaign")
 worker = module("workload")
 assembly = module("assemble")
+adapter = module("adapter")
 
 
 class CampaignTests(unittest.TestCase):
@@ -52,6 +53,18 @@ class CampaignTests(unittest.TestCase):
                     dict(id=3, startedAt=11, endedAt=12, scanned=69))
             with self.assertRaises(ValueError):
                 assembly.completed_scan([before, bad], receipt, 69)
+
+    def test_image_argument_is_one_canonical_sparsebundle_path(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as root:
+            image = Path(root) / "synthetic image.sparsebundle"
+            image.mkdir()
+            self.assertEqual(adapter.image_argument(image), str(image.resolve()))
+            bad = Path(root) / "synthetic;argument.sparsebundle"
+            bad.mkdir()
+            with self.assertRaises(ValueError):
+                adapter.image_argument(bad)
+            with self.assertRaises(ValueError):
+                adapter.image_argument(Path("/etc"))
 
     def test_worker_rejects_existing_directory_and_invalid_rate(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as root:
