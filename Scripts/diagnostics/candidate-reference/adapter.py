@@ -97,7 +97,7 @@ def main():
         finally:
             if mounted or mount.is_mount():
                 subprocess.run(["/usr/bin/hdiutil", "detach", str(mount)], check=True, timeout=30,
-                               stdout=subprocess.DEVNULL)
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     elapsed = time.monotonic() - started
     result.update(elapsed_seconds=elapsed, achieved_rate=result["operations"] / elapsed,
                   complete=True, mode=a.mode)

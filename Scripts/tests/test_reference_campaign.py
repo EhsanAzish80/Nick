@@ -1,5 +1,11 @@
 import importlib.util
 import json
+import contextlib
+import hashlib
+import io
+import plistlib
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -65,6 +71,28 @@ class CampaignTests(unittest.TestCase):
                 adapter.image_argument(bad)
             with self.assertRaises(ValueError):
                 adapter.image_argument(Path("/etc"))
+
+    def test_volume_cleanup_warning_does_not_corrupt_receipt_json(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as root:
+            root = Path(root)
+            image = root / "fixture.sparsebundle"
+            image.mkdir()
+            marker = root / "fixture.json"
+            marker.write_text(json.dumps(dict(prepared=True, images=[image.name])))
+            def attach(argv, **kwargs):
+                mount = argv[argv.index("-mountpoint") + 1]
+                return plistlib.dumps({"system-entities": [{"mount-point": mount}]})
+            def detach(argv, **kwargs):
+                if kwargs.get("stderr") is not subprocess.PIPE:
+                    print("hdiutil: deprecated warning")
+                return subprocess.CompletedProcess(argv, 0)
+            output = io.StringIO()
+            argv = ["adapter", "--mode", "volume-scan", "--root", str(root / "work"),
+                    "--seconds", "300", "--image", str(image), "--image-manifest", str(marker),
+                    "--manifest-sha256", hashlib.sha256(marker.read_bytes()).hexdigest()]
+            with patch.object(sys, "argv", argv), patch.object(adapter.signal, "signal"),                     patch.object(adapter.time, "monotonic", side_effect=[0, 301, 301]),                     patch.object(adapter.subprocess, "check_output", side_effect=attach),                     patch.object(adapter.subprocess, "run", side_effect=detach),                     contextlib.redirect_stdout(output):
+                adapter.main()
+            self.assertTrue(json.loads(output.getvalue())["complete"])
 
     def test_worker_rejects_existing_directory_and_invalid_rate(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as root:
