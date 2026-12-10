@@ -68,6 +68,12 @@ def summarize(samples, factor):
                 gate_ready=False)
 
 
+def require_ready_health(health):
+    if not all(health.get(key) is True for key in
+               ("active", "fullDiskAccessReady", "yaraRulesReady", "emailScannerReady")):
+        raise RuntimeError("Protection readiness is incomplete")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected-build", required=True)
@@ -108,6 +114,7 @@ def main():
     provenance = {key: health.get(key) for key in ("threatBundleVersion", "threatBundleSource", "signatureCatalogDate")}
     error_counters = {key: health[key] for key in
                       ("authResponseErrorCount", "lateAuthResponseAttemptCount")}
+    require_ready_health(health)
     pid = health["processID"]
     with Path("/Applications/Nick.app/Contents/Info.plist").open("rb") as stream:
         if str(plistlib.load(stream)["CFBundleVersion"]) != args.expected_build:
@@ -175,6 +182,7 @@ def main():
                 network_samples.append(network_row)
                 raw.write(json.dumps(dict(kind="network-rusage", **network_row)) + "\n")
                 health = decode_health(HEALTH.read_bytes())
+                require_ready_health(health)
                 health["kernelProcessStart"] = usage.proc_start_abstime
                 if any(health.get(key) != value for key, value in error_counters.items()):
                     raise RuntimeError("AUTH response error or late-attempt counter changed")

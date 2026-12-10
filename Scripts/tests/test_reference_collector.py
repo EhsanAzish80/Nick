@@ -24,6 +24,16 @@ class ReferenceCollectorTests(unittest.TestCase):
         self.assertFalse(result["gate_ready"])
         self.assertIn("callback_lag_p99_ms", result["unavailable_gate_metrics"])
 
+    def test_disabled_or_missing_protection_cannot_supply_a_reference(self):
+        fields = ("active", "fullDiskAccessReady", "yaraRulesReady", "emailScannerReady")
+        ready = dict.fromkeys(fields, True)
+        collector.require_ready_health(ready)
+        for field in fields:
+            for invalid in (False, None, 1):
+                with self.subTest(field=field, invalid=invalid):
+                    with self.assertRaises(RuntimeError):
+                        collector.require_ready_health(dict(ready, **{field: invalid}))
+
     def test_restart_counter_reset_gap_and_missing_samples(self):
         for kind in ("restart", "reset", "gap", "empty"):
             with self.subTest(kind=kind):
