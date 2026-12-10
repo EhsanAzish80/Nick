@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Bounded passive candidate sampling. Does not launch workloads or attach a profiler."""
+import argparse
+import ctypes
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+REPRO = HERE.parent / "backup-repro"
+sys.path.insert(0, str(REPRO))
+spec = importlib.util.spec_from_file_location("backup_sensor", REPRO / "repro.py")
+sensor = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sensor)
+HEALTH = sensor.HEALTH
+SETTINGS = sensor.SETTINGS
+
+
+def reports():
+    result = {}
+    for folder in (Path("/Library/Logs/DiagnosticReports"),
+                   Path("/Library/Logs/DiagnosticReports/Retired")):
+        for path in folder.glob("*NickExtension*.ips"):
+            stat = path.stat()
+            result[str(path)] = dict(size=stat.st_size, mtime_ns=stat.st_mtime_ns)
+    return result
+
+
+def counter_delta(before, after, key):
+    if type(before[key]) is not int or type(after[key]) is not int or after[key] < before[key]:
+        raise ValueError("Counter reset or invalid counter: " + key)
+    return after[key] - before[key]
+
+
+def summarize(samples, factor):
+    if len(samples) < 2:
+        raise ValueError("Need at least two samples")
+    first, last = samples[0], samples[-1]
+    elapsed = last["monotonic"] - first["monotonic"]
+    if elapsed <= 0 or any(b["monotonic"] - a["monotonic"] > 5
+                          for a, b in zip(samples, samples[1:])):
+        raise ValueError("Invalid sample interval or gap")
+    if len({(s["pid"], s["proc_start_abstime"]) for s in samples}) != 1:
+        raise ValueError("Process changed")
+    cpu = counter_delta(first, last, "user_time") + counter_delta(first, last, "system_time")
+    writes = counter_delta(first, last, "diskio_byteswritten")
+    return dict(elapsed_seconds=elapsed, cpu_percent=100 * cpu * factor / 1e9 / elapsed,
+                bytes_written=writes, writes_per_minute=writes * 60 / elapsed,
+                peak_footprint_bytes=max(s["lifetime_max_phys_footprint"] for s in samples),
+                initial_lifetime_peak_bytes=first["lifetime_max_phys_footprint"],
+                sampled_peak_bytes=max(s["phys_footprint"] for s in samples),
+                end_footprint_bytes=last["phys_footprint"],
+                process_identity=dict(pid=first["pid"], start=first["proc_start_abstime"]),
+                unavailable_gate_metrics=["callback_lag_p99_ms"],
+                gate_ready=False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--expected-build", required=True)
+    parser.add_argument("--seconds", required=True, type=int)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--execute", action="store_true")
+    args = parser.parse_args()
+    if not 2 <= args.seconds <= 86460:
+        parser.error("Duration must be between 2 and 86460 seconds")
+    if not args.execute:
+        print(json.dumps(dict(action="plan", build=args.expected_build, seconds=args.seconds,
+                              output=str(args.output), passive=True)))
+        return
+    if os.geteuid() != 0:
+        raise RuntimeError("Protected health data requires sudo in Terminal")
+    if not Path("/Volumes/Lacie").is_mount():
+        raise RuntimeError("LaCie is not mounted")
+    output = args.output.resolve()
+    if not output.is_relative_to(Path("/Volumes/Lacie/AI-Scratch/codex")):
+        raise RuntimeError("Output must be in LaCie scratch storage")
+    if output.exists():
+        raise RuntimeError("Output already exists")
+    if min(shutil.disk_usage("/").free, shutil.disk_usage(output.parent).free) < 50 * sensor.GIB:
+        raise RuntimeError("50 GiB disk floor")
+    os.umask(0o077)
+    output.mkdir()
+    samples = []
+    reason = None
+    initial_reports = reports()
+    settings = hashlib.sha256(SETTINGS.read_bytes()).hexdigest()
+    health = sensor.read_health()
+    pid = health["processID"]
+    with Path("/Applications/Nick.app/Contents/Info.plist").open("rb") as stream:
+        if str(plistlib.load(stream)["CFBundleVersion"]) != args.expected_build:
+            raise RuntimeError("Installed app build mismatch")
+    extensions = subprocess.check_output(["/usr/bin/systemextensionsctl", "list"], text=True, timeout=10)
+    for identifier in ("NickExtension", "NickNetFilter"):
+        lines = [line for line in extensions.splitlines()
+                 if "com.ehsanazish.nick." + identifier + " " in line.replace("\t", " ")
+                 and "[activated enabled]" in line]
+        if len(lines) != 1 or "/" + args.expected_build + ")" not in lines[0]:
+            raise RuntimeError("Active extension build mismatch: " + identifier)
+    (output / "extensions.txt").write_text(extensions)
+    lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    lib.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+    timebase = sensor.Timebase()
+    if ctypes.CDLL("/usr/lib/libSystem.B.dylib").mach_timebase_info(ctypes.byref(timebase)) or not timebase.denom:
+        raise RuntimeError("Invalid kernel timebase")
+    factor = timebase.numer / timebase.denom
+    started = time.monotonic()
+    initial_swap = None
+    print("Passive evidence:", output, flush=True)
+    try:
+        with (output / "samples.jsonl").open("x") as raw:
+            while True:
+                tick = time.monotonic()
+                usage = sensor.Usage()
+                if lib.proc_pid_rusage(pid, 4, ctypes.byref(usage)):
+                    raise RuntimeError("Process exited or passive rusage failed")
+                health = sensor.read_health()
+                row = dict(time=time.time(), monotonic=tick, pid=pid,
+                           **{key: getattr(usage, key) for key in sensor.FIELDS})
+                problem = sensor.gate(dict(row, health=health), pid, args.expected_build,
+                                      sensor.GIB, shutil.disk_usage(output).free, time.time())
+                if problem or health.get("active") is not True:
+                    raise RuntimeError(problem or "Extension inactive")
+                if samples and usage.proc_start_abstime != samples[0]["proc_start_abstime"]:
+                    raise RuntimeError("Extension process changed")
+                if samples and tick - samples[-1]["monotonic"] > 5:
+                    raise RuntimeError("Sampling gap")
+                if hashlib.sha256(SETTINGS.read_bytes()).hexdigest() != settings:
+                    raise RuntimeError("Settings changed")
+                if len(samples) % 10 == 0:
+                    swap = sensor.swap_used_bytes(subprocess.check_output(
+                        ["/usr/sbin/sysctl", "-n", "vm.swapusage"], text=True, timeout=5))
+                    if initial_swap is None:
+                        initial_swap = swap
+                    if swap - initial_swap >= sensor.GIB:
+                        raise RuntimeError("Swap grew by 1 GiB")
+                    vm = subprocess.check_output(["/usr/bin/vm_stat"], text=True, timeout=5)
+                    if sensor.available_bytes(vm) < 512 * 1024**2:
+                        raise RuntimeError("Available memory below 512 MiB")
+                    if shutil.disk_usage("/").free < 50 * sensor.GIB:
+                        raise RuntimeError("Internal disk floor")
+                    if reports() != initial_reports:
+                        raise RuntimeError("New or changed termination report")
+                    # Preserve full original health; bounded slow histories are not percentile samples.
+                    raw.write(json.dumps(dict(kind="health", time=row["time"], health=health)) + "\n")
+                raw.write(json.dumps(dict(kind="rusage", **row)) + "\n")
+                raw.flush()
+                samples.append(row)
+                if raw.tell() > 512 * 1024**2:
+                    raise RuntimeError("Evidence byte limit")
+                if (output / "STOP").exists():
+                    raise RuntimeError("Operator stop")
+                if tick - started >= args.seconds:
+                    break
+                time.sleep(max(0, 1 - (time.monotonic() - tick)))
+    except (Exception, KeyboardInterrupt) as error:
+        reason = str(error) or "Interrupted"
+    summary = dict(complete=reason is None, stop_reason=reason, expected_build=args.expected_build,
+                   settings_sha256=settings, reports_before=initial_reports, reports_after=reports())
+    if len(samples) >= 2:
+        try:
+            summary.update(summarize(samples, factor))
+        except ValueError as error:
+            summary.update(complete=False, stop_reason=str(error))
+    (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["complete"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
