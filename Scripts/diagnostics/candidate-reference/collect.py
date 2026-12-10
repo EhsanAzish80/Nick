@@ -136,14 +136,15 @@ def main():
     # Begin from a fresh publication so the cumulative timing interval starts
     # after preflight rather than including earlier unrelated activity.
     publication_before = health["updatedAt"]
-    publication_deadline = time.monotonic() + 45
-    while health["updatedAt"] <= publication_before:
-        if time.monotonic() >= publication_deadline:
-            raise RuntimeError("No fresh health publication")
+    for _ in range(180):
         time.sleep(.25)
         health = decode_health(HEALTH.read_bytes())
         if health.get("processID") != pid or health.get("version") != args.expected_build:
             raise RuntimeError("Extension changed during publication alignment")
+        if health["updatedAt"] > publication_before:
+            break
+    else:
+        raise RuntimeError("No fresh health publication within 180 polling attempts")
     started = time.monotonic()
     initial_swap = None
     minimum_free = min(shutil.disk_usage("/").free, shutil.disk_usage(output).free)
