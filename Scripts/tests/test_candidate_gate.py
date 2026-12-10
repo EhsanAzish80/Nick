@@ -18,7 +18,7 @@ def fixture():
                     response_count=1, durable_findings=["credential-access"],
                     severity="high", delivery="interrupt", benign_silent=False)
     policy = dict(schema=2, status="frozen", reference_commit="accepted-reference",
-        reviewed_replay_changes=[], release_writes_maximum_bytes=50_000_000,
+        reviewed_replay_changes=[], reviewed_budget_changes=[], release_writes_maximum_bytes=50_000_000,
         schedule={name: dict(warmup_seconds=30, measurement_seconds=600,
                             recovery_seconds=240) for name in gate.WORKLOADS}, scorecard_rows=[
         dict(id="strict/T1486", expected="PREVENTED")],
@@ -171,6 +171,44 @@ class CandidateGateTests(unittest.TestCase):
         self.assertTrue(gate.evaluate(p, r, c)["idle_target_enforced_on_acceptance"])
         r["acceptance"]["idle_target_enforced"] = False
         c["reference_sha256"] = gate.digest(r)
+        self.assertFalse(gate.evaluate(p, r, c)["passed"])
+
+    def test_thirty_hour_soak_normalizes_daily_writes(self):
+        p, r, c = fixture()
+        c["stage"] = "release"
+        c["release_soak"] = dict(identity=c["identity"], complete=True,
+            elapsed_seconds=108000, bytes_written=62_500_000, restarts=0,
+            event_gaps=0, stop_reason=None)
+        result = gate.evaluate(p, r, c)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["normalized_soak_writes_24h_bytes"], 50_000_000)
+        c["release_soak"]["bytes_written"] += 1
+        self.assertFalse(gate.evaluate(p, r, c)["passed"])
+
+    def test_reviewed_cost_change_is_visible_and_scoped(self):
+        p, r, c = fixture()
+        c["workloads"][1]["metrics"]["cpu_percent"] = 8
+        self.assertFalse(gate.evaluate(p, r, c)["passed"])
+        p["reviewed_budget_changes"] = [dict(id="background-coverage",
+            workload="background", metric="cpu_percent",
+            before=copy.deepcopy(p["budgets"]["background"]["cpu_percent"]),
+            after=dict(maximum=10, noise_margin=2, regression_allowance=5),
+            rationale="Reviewed additional coverage", review_url="https://example.invalid/review",
+            candidate_commit=c["identity"]["commit"])]
+        c["policy_sha256"] = gate.digest(p)
+        self.assertTrue(gate.evaluate(p, r, c)["passed"])
+        change = p["reviewed_budget_changes"][0]
+        change["candidate_commit"] = "another-commit"
+        c["policy_sha256"] = gate.digest(p)
+        self.assertFalse(gate.evaluate(p, r, c)["passed"])
+
+    def test_cost_change_cannot_inflate_noise(self):
+        p, r, c = fixture()
+        p["reviewed_budget_changes"] = [dict(id="cost", workload="background",
+            metric="cpu_percent", before=copy.deepcopy(p["budgets"]["background"]["cpu_percent"]),
+            after=dict(maximum=10, noise_margin=9, regression_allowance=5),
+            rationale="reason", review_url="review", candidate_commit=c["identity"]["commit"])]
+        c["policy_sha256"] = gate.digest(p)
         self.assertFalse(gate.evaluate(p, r, c)["passed"])
 
     def test_nonfinite_input_rejected(self):

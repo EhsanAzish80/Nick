@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Evaluate externally measured candidate evidence. Never collect or infer a pass."""
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -66,6 +67,27 @@ def evaluate(policy, reference, candidate):
     require(reference["identity"]["reference_mac"] == reference["reference_mac"]
             and reference["identity"]["macos"] == reference["macos"],
             "Inconsistent reference identity")
+    budget_changes = unique(policy["reviewed_budget_changes"], "id")
+    effective_budgets = copy.deepcopy(policy["budgets"])
+    regression_allowances = {}
+    for key, change in budget_changes.items():
+        name, metric = change["workload"], change["metric"]
+        require(name in WORKLOADS and metric in METRICS, "Unknown reviewed cost metric: " + key)
+        require(bool(change["rationale"]) and bool(change["review_url"])
+                and change["candidate_commit"] == identity["commit"],
+                "Cost change is not reviewed for this candidate: " + key)
+        require(change["before"] == policy["budgets"][name][metric],
+                "Cost change does not match frozen budget: " + key)
+        require(set(change["after"]) == {"maximum", "noise_margin", "regression_allowance"},
+                "Incomplete reviewed cost change: " + key)
+        require(change["after"]["noise_margin"] == change["before"]["noise_margin"],
+                "Reviewed cost changes must preserve measured noise: " + key)
+        require(all(number(v) for v in change["after"].values()),
+                "Invalid reviewed cost change: " + key)
+        metric_key = (name, metric)
+        require(metric_key not in regression_allowances, "Duplicate reviewed cost metric: " + key)
+        regression_allowances[metric_key] = change["after"]["regression_allowance"]
+        effective_budgets[name][metric] = change["after"]
     runs = unique(candidate["workloads"], "workload")
     baselines = unique(reference["workloads"], "workload")
     require(set(runs) == set(WORKLOADS) == set(baselines), "Incomplete workload matrix")
@@ -107,7 +129,7 @@ def evaluate(policy, reference, candidate):
         for metric in METRICS:
             values = [r["metrics"][metric] for r in repetitions]
             measured = run["metrics"][metric]
-            budget = policy["budgets"][name][metric]
+            budget = effective_budgets[name][metric]
             require(all(number(v) for v in values) and number(measured),
                     name + ": invalid " + metric)
             require(number(budget["maximum"]) and number(budget["noise_margin"]),
@@ -116,7 +138,8 @@ def evaluate(policy, reference, candidate):
                 require(max(values) - min(values) <= budget["noise_margin"],
                         name + ": reference noise exceeds declared margin for " + metric)
                 if number(measured):
-                    require(measured <= statistics.median(values) + budget["noise_margin"],
+                    require(measured <= statistics.median(values) + budget["noise_margin"]
+                            + regression_allowances.get((name, metric), 0),
                             name + ": regression in " + metric)
             if number(measured) and number(budget["maximum"]):
                 require(measured <= budget["maximum"], name + ": over budget " + metric)
@@ -132,6 +155,7 @@ def evaluate(policy, reference, candidate):
     idle_cpu = runs["quiet-idle"]["metrics"]["cpu_percent"]
     if idle_target_enforced:
         require(idle_cpu <= 5, "Quiet idle CPU exceeds the accepted 5% target")
+    normalized_soak_writes = None
     soak = candidate.get("release_soak")
     if candidate["stage"] == "release":
         require(isinstance(soak, dict), "Missing release background soak")
@@ -140,9 +164,11 @@ def evaluate(policy, reference, candidate):
                     "Release soak incomplete or different candidate")
             require(number(soak["elapsed_seconds"]) and soak["elapsed_seconds"] >= 86400,
                     "Release soak is shorter than 24 hours")
-            require(number(soak["bytes_written"]) and
-                    soak["bytes_written"] <= policy["release_writes_maximum_bytes"],
-                    "Release soak exceeds daily write budget")
+            require(number(soak["bytes_written"]), "Invalid release soak write count")
+            if number(soak["elapsed_seconds"]) and soak["elapsed_seconds"] > 0 and number(soak["bytes_written"]):
+                normalized_soak_writes = soak["bytes_written"] * 86400 / soak["elapsed_seconds"]
+                require(normalized_soak_writes <= policy["release_writes_maximum_bytes"],
+                        "Release soak exceeds normalized daily write budget")
             require(soak["restarts"] == 0 and soak["event_gaps"] == 0
                     and soak["stop_reason"] is None, "Release soak lost continuity")
     else:
@@ -177,6 +203,8 @@ def evaluate(policy, reference, candidate):
             "stage": candidate["stage"],
             "idle_cpu_target": {"maximum": 5, "measured": idle_cpu,
                                 "met": idle_cpu <= 5, "enforced": idle_target_enforced},
+            "normalized_soak_writes_24h_bytes": normalized_soak_writes,
+            "reviewed_cost_changes": list(budget_changes.values()),
             "release_soak_required": candidate["stage"] == "release",
             "idle_target_enforced_on_acceptance": idle_target_enforced or idle_cpu <= 5,
             "candidate_sha256": digest(candidate), "policy_sha256": digest(policy),

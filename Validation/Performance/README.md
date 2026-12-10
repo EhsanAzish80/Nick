@@ -44,7 +44,7 @@ An exceeded limit fails. Until the bounded borderline rerun rule is implemented,
 
 Short workloads record bytes actually written and measurement seconds. The gate checks writes_per_minute against bytes_written × 60 / measurement_seconds, then applies the reference comparison and ceiling. Short workloads have no daily-write requirement.
 
-A PR candidate uses stage=pr. A release candidate uses stage=release and adds one complete background soak lasting at least 86400 seconds, on the same candidate identity. The soak must meet release_writes_maximum_bytes with no restarts, event gaps or safety stop. Projections cannot replace this measurement. A PR-stage pass supplies no release-soak acceptance.
+A PR candidate uses stage=pr. A release candidate uses stage=release and adds one complete background soak lasting at least 86400 seconds, on the same candidate identity. The soak must meet release_writes_maximum_bytes after normalizing measured bytes to 24 hours as bytes_written × 86400 / elapsed_seconds, with no restarts, event gaps or safety stop. A 30-hour observation therefore uses its daily rate. The report includes this normalized value. Projections cannot replace this measurement. A PR-stage pass supplies no release-soak acceptance.
 
 The collector retains the existing 1 GiB footprint ceiling, 50 GiB disk floor, swap safeguards and runtime stops. The evaluator also checks the supplied safety evidence.
 
@@ -54,11 +54,29 @@ Keep the replay inventory in the versioned policy. Default comparison checks exa
 
 A PR that deliberately changes an outcome adds a reviewed_replay_changes entry for each affected event. Include the exact previous expectation, complete replacement expectation, rationale, review URL and candidate commit. The previous expectation must match the inventory. The override applies only to that candidate commit. Review this diff alongside the detector change. Required event IDs remain present. Scorecard outcome changes require a reviewed change to the versioned scorecard inventory.
 
+## Reviewed cost changes
+
+A coverage change may deliberately increase a measured cost. Declare each such change in the versioned policy’s reviewed_budget_changes array. Include a unique id, workload, metric, exact before budget, after maximum, unchanged noise_margin, explicit regression_allowance, rationale, review_url and candidate_commit. The allowance is added to the reference median plus noise margin for this candidate. The after maximum remains an independent ceiling.
+
+Review this entry with the code change. A mismatched before value, different candidate commit, changed noise margin, duplicate workload/metric or unknown metric fails. The report includes applied cost changes. Hard memory, disk, swap and already-enforced idle-target limits remain in force.
+
 ## Accepting a new reference
 
-After acceptance, archive the passing release verdict and all input artifacts. Create the next reference from that exact accepted build’s five matched workload repetitions. Record its accepted identity and acceptance decision, and carry forward the idle-target latch from the verdict. Update reference_commit and the reference digest in a reviewed policy change. Keep the previous reference and policy available for audit.
+After acceptance, archive the passing release verdict and all input artifacts. Use the promotion script with the exact release record and a JSON array of five measured candidate records. Each record must include a distinct run_id and all workloads. It may use stage=pr. The accepted release itself requires the daily soak.
 
-A candidate cannot promote itself, change its margins or choose its own reference. The evaluator verifies the supplied acceptance record and policy binding. Independent artifact and reviewer verification belongs to the collector and acceptance process.
+```sh
+python3 -B Scripts/promote_candidate_reference.py \
+  --policy frozen-policy.json \
+  --reference accepted-reference.json \
+  --release accepted-release.json \
+  --repetitions accepted-build-repetitions.json \
+  --review-url https://github.com/OWNER/REPO/pull/NUMBER \
+  --output proposed-next-reference.json
+```
+
+The output contains the next reference, next policy and input digests. Exclusive output creation preserves existing records. The script reevaluates the release and each repetition, requires identical candidate identities, carries forward the idle-target latch, preserves noise margins and records the acceptance review. Reviewed cost ceilings and replay expectations become the accepted baseline. Temporary regression allowances and candidate-specific overrides are cleared. The generated reference is self-checked against all repetitions before writing. Review and commit this output, keeping the previous reference and policy available for audit.
+
+Reference promotion is a separate, explicit acceptance command. A routine candidate evaluation cannot promote itself, change its margins or choose its own reference. The evaluator verifies the supplied acceptance record and policy binding. Independent artifact and reviewer verification belongs to the collector and acceptance process.
 
 ## macOS re-baseline
 
@@ -72,7 +90,17 @@ If the accepted binary cannot run on the new OS, record that limitation and expl
 - Freeze numeric ceilings and noise margins before evaluating optimization candidates.
 - Add collector adapters that verify artifacts, timestamps, intervals, phase completeness and installed identities independently.
 - Populate and review the full installed scorecard and production replay inventory.
-- Implement the bounded borderline rerun rule and acceptance-record tooling.
+- Implement the bounded borderline rerun rule.
 - Run physical reference and candidate checks before marking PR 01 complete.
 
 The current evaluator consumes supplied records. It cannot attest that a measurement or review occurred. Keep PR 01 in draft until those acceptance items are complete.
+
+## First reference and passive collectors
+
+The first physical calibration uses public build 5132 on the Mac Studio, with all five workloads and five repetitions at the declared schedule. The current private 5139 installation supplies no 5132 baseline. Verify both active extensions after installing the public package.
+
+The existing collector in Scripts/diagnostics/backup-repro/repro.py uses proc_pid_rusage and includes footprint, lifetime and interval maxima, CPU counters, disk counters, health JSON and termination-report inventory. Reuse those mechanisms in the gate adapters. Preserve raw samples and process start identity so cumulative peaks and counters retain their meaning. Compute CPU and byte rates from counter differences and monotonic elapsed time, checking counter resets and sampling gaps.
+
+Adapters must independently bind the installed app and both extensions, signed package, rules and settings. Include health freshness, callback counts, latency history, new .ips reports and process changes. Retain the established memory, disk, swap and time safeguards. These observations require protected-file access through the operator’s Terminal. Do not attach a task profiler to the extension.
+
+Initial calibration is a distinct bootstrap operation. It supplies the five measured repetitions, protection inventory and independently accepted public-build identity for the initial reference. Do not fabricate a passing candidate-to-reference comparison before that reference exists. Budget freezing and the first evaluation require review of the raw baseline and spread. PR 01 stays draft until the adapters and the real reference have been validated.
