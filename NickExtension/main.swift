@@ -120,6 +120,7 @@ func writeExtensionHealth() {
         health["authResponseP99Milliseconds"] = p99
     }
     health["authResponseRetainedSampleCount"] = esMetrics.authResponseRetainedSampleCount
+    health["cumulativeEventCounts"] = EndpointSecurityClient.healthMetrics.eventCountSnapshot()
     health["cumulativeLatencyDistributions"] = [
         "authResponse": EndpointSecurityClient.healthMetrics.authLatencyDistribution(),
         "callbackEntryLag": [
