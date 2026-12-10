@@ -45,27 +45,56 @@ def counter_delta(before, after, key):
     return after[key] - before[key]
 
 
+class ResourceAccumulator:
+    """Retain scalar endpoints and peaks, independently of capture duration."""
+    def __init__(self):
+        self.first = None
+        self.last = None
+        self.count = 0
+        self.sampled_peak = 0
+        self.lifetime_peak = 0
+        self.interval_peak = 0
+
+    def add(self, row):
+        if self.last is not None:
+            if ((row["pid"], row["proc_start_abstime"]) !=
+                    (self.first["pid"], self.first["proc_start_abstime"])):
+                raise ValueError("Process changed")
+            interval = row["monotonic"] - self.last["monotonic"]
+            if not 0 < interval <= 5:
+                raise ValueError("Invalid sample interval or gap")
+            for key in ("user_time", "system_time", "diskio_byteswritten"):
+                counter_delta(self.last, row, key)
+        else:
+            self.first = dict(row)
+        self.last = dict(row)
+        self.count += 1
+        self.sampled_peak = max(self.sampled_peak, row["phys_footprint"])
+        self.lifetime_peak = max(self.lifetime_peak, row["lifetime_max_phys_footprint"])
+        self.interval_peak = max(self.interval_peak, row.get("interval_max_phys_footprint", 0))
+
+    def summary(self, factor):
+        if self.count < 2:
+            raise ValueError("Need at least two samples")
+        first, last = self.first, self.last
+        elapsed = last["monotonic"] - first["monotonic"]
+        cpu = counter_delta(first, last, "user_time") + counter_delta(first, last, "system_time")
+        writes = counter_delta(first, last, "diskio_byteswritten")
+        return dict(elapsed_seconds=elapsed, cpu_percent=100 * cpu * factor / 1e9 / elapsed,
+                    bytes_written=writes, writes_per_minute=writes * 60 / elapsed,
+                    peak_footprint_bytes=self.lifetime_peak,
+                    initial_lifetime_peak_bytes=first["lifetime_max_phys_footprint"],
+                    sampled_peak_bytes=self.sampled_peak, interval_peak_bytes=self.interval_peak,
+                    end_footprint_bytes=last["phys_footprint"],
+                    process_identity=dict(pid=first["pid"], start=first["proc_start_abstime"]),
+                    unavailable_gate_metrics=["callback_lag_p99_ms"], gate_ready=False)
+
+
 def summarize(samples, factor):
-    if len(samples) < 2:
-        raise ValueError("Need at least two samples")
-    first, last = samples[0], samples[-1]
-    elapsed = last["monotonic"] - first["monotonic"]
-    if elapsed <= 0 or any(b["monotonic"] - a["monotonic"] > 5
-                          for a, b in zip(samples, samples[1:])):
-        raise ValueError("Invalid sample interval or gap")
-    if len({(s["pid"], s["proc_start_abstime"]) for s in samples}) != 1:
-        raise ValueError("Process changed")
-    cpu = counter_delta(first, last, "user_time") + counter_delta(first, last, "system_time")
-    writes = counter_delta(first, last, "diskio_byteswritten")
-    return dict(elapsed_seconds=elapsed, cpu_percent=100 * cpu * factor / 1e9 / elapsed,
-                bytes_written=writes, writes_per_minute=writes * 60 / elapsed,
-                peak_footprint_bytes=max(s["lifetime_max_phys_footprint"] for s in samples),
-                initial_lifetime_peak_bytes=first["lifetime_max_phys_footprint"],
-                sampled_peak_bytes=max(s["phys_footprint"] for s in samples),
-                end_footprint_bytes=last["phys_footprint"],
-                process_identity=dict(pid=first["pid"], start=first["proc_start_abstime"]),
-                unavailable_gate_metrics=["callback_lag_p99_ms"],
-                gate_ready=False)
+    accumulator = ResourceAccumulator()
+    for row in samples:
+        accumulator.add(row)
+    return accumulator.summary(factor)
 
 
 def require_ready_health(health):
@@ -80,9 +109,12 @@ def main():
     parser.add_argument("--seconds", required=True, type=int)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--minimum-seconds", type=int)
     args = parser.parse_args()
     if not 2 <= args.seconds <= 86460:
         parser.error("Duration must be between 2 and 86460 seconds")
+    if args.minimum_seconds is not None and not 2 <= args.minimum_seconds <= args.seconds:
+        parser.error("Minimum duration must fit inside the hard runtime ceiling")
     if not args.execute:
         print(json.dumps(dict(action="plan", build=args.expected_build, seconds=args.seconds,
                               output=str(args.output), passive=True)))
@@ -103,9 +135,9 @@ def main():
     evidence_group = int(os.environ.get("SUDO_GID", str(os.getgid())))
     os.chown(output, 0, evidence_group)
     output.chmod(0o750)
-    samples = []
+    samples = ResourceAccumulator()
     health_samples = []
-    network_samples = []
+    network_samples = ResourceAccumulator()
     reason = None
     initial_reports = reports()
     settings = hashlib.sha256(SETTINGS.read_bytes()).hexdigest()
@@ -173,13 +205,17 @@ def main():
                 network_usage = sensor.Usage()
                 if lib.proc_pid_rusage(network_pid, 4, ctypes.byref(network_usage)):
                     raise RuntimeError("Network Filter exited or passive rusage failed")
-                if network_samples and network_usage.proc_start_abstime != network_samples[0]["proc_start_abstime"]:
+                if network_samples.count and network_usage.proc_start_abstime != network_samples.first["proc_start_abstime"]:
                     raise RuntimeError("Network Filter process changed")
                 if network_usage.phys_footprint >= sensor.GIB:
                     raise RuntimeError("Network Filter footprint ceiling")
                 network_row = dict(time=time.time(), monotonic=tick, pid=network_pid,
-                                   **{key: getattr(network_usage, key) for key in sensor.FIELDS})
-                network_samples.append(network_row)
+                                   **{key: getattr(network_usage, key) for key in (
+                                       "user_time", "system_time", "phys_footprint",
+                                       "lifetime_max_phys_footprint", "interval_max_phys_footprint",
+                                       "diskio_bytesread", "diskio_byteswritten", "proc_start_abstime",
+                                       "resident_size", "pageins")})
+                network_samples.add(network_row)
                 raw.write(json.dumps(dict(kind="network-rusage", **network_row)) + "\n")
                 health = decode_health(HEALTH.read_bytes())
                 require_ready_health(health)
@@ -187,18 +223,22 @@ def main():
                 if any(health.get(key) != value for key, value in error_counters.items()):
                     raise RuntimeError("AUTH response error or late-attempt counter changed")
                 row = dict(time=time.time(), monotonic=tick, pid=pid,
-                           **{key: getattr(usage, key) for key in sensor.FIELDS})
+                           **{key: getattr(usage, key) for key in (
+                                       "user_time", "system_time", "phys_footprint",
+                                       "lifetime_max_phys_footprint", "interval_max_phys_footprint",
+                                       "diskio_bytesread", "diskio_byteswritten", "proc_start_abstime",
+                                       "resident_size", "pageins")})
                 problem = sensor.gate(dict(row, health=health), pid, args.expected_build,
                                       sensor.GIB, shutil.disk_usage(output).free, time.time())
                 if problem or health.get("active") is not True:
                     raise RuntimeError(problem or "Extension inactive")
-                if samples and usage.proc_start_abstime != samples[0]["proc_start_abstime"]:
+                if samples.count and usage.proc_start_abstime != samples.first["proc_start_abstime"]:
                     raise RuntimeError("Extension process changed")
-                if samples and tick - samples[-1]["monotonic"] > 5:
+                if samples.count and tick - samples.last["monotonic"] > 5:
                     raise RuntimeError("Sampling gap")
                 if hashlib.sha256(SETTINGS.read_bytes()).hexdigest() != settings:
                     raise RuntimeError("Settings changed")
-                if len(samples) % 10 == 0:
+                if samples.count % 10 == 0:
                     if runtime_rules_hash() != runtime_rules:
                         raise RuntimeError("Runtime signature database changed")
                     if {key: health.get(key) for key in provenance} != provenance:
@@ -219,30 +259,43 @@ def main():
                     if reports() != initial_reports:
                         raise RuntimeError("New or changed termination report")
                     # Preserve full original health; bounded slow histories are not percentile samples.
-                    health_samples.append(health)
-                    raw.write(json.dumps(dict(kind="health", time=row["time"], health=health)) + "\n")
+                    if not health_samples or health["updatedAt"] != health_samples[-1]["updatedAt"]:
+                        if len(health_samples) < 2:
+                            health_samples.append(health)
+                        else:
+                            health_samples[-1] = health
+                        raw.write(json.dumps(dict(kind="health", time=row["time"], monotonic=tick, health=health)) + "\n")
                 raw.write(json.dumps(dict(kind="rusage", **row)) + "\n")
                 raw.flush()
-                samples.append(row)
-                if len(samples) == 1:
-                    (output / "READY").write_text(str(tick))
+                samples.add(row)
+                if samples.count == 1:
+                    started = tick
+                    ready = output / "READY.next"
+                    ready.write_text(str(tick))
+                    ready.replace(output / "READY")
                 if raw.tell() > 512 * 1024**2:
                     raise RuntimeError("Evidence byte limit")
                 if (output / "STOP").exists():
                     raise RuntimeError("Operator stop")
+                if (output / "FINISH").exists():
+                    if args.minimum_seconds is None or tick - started < args.minimum_seconds:
+                        raise RuntimeError("Controller finished before the minimum observation window")
+                    break
                 if tick - started >= args.seconds:
+                    if args.minimum_seconds is not None:
+                        raise RuntimeError("Controller did not finish before the runtime ceiling")
                     break
                 time.sleep(max(0, 1 - (time.monotonic() - tick)))
     except (Exception, KeyboardInterrupt) as error:
         reason = str(error) or "Interrupted"
     context_stop.set()
     context_thread.join(timeout=5)
-    summary = dict(minimum_disk_free_bytes=minimum_free, swap_growth_bytes=peak_swap_growth, complete=reason is None, stop_reason=reason, expected_build=args.expected_build,
+    summary = dict(nanoseconds_per_cpu_tick=factor, minimum_disk_free_bytes=minimum_free, swap_growth_bytes=peak_swap_growth, complete=reason is None, stop_reason=reason, expected_build=args.expected_build,
                    settings_sha256=settings, reports_before=initial_reports, reports_after=reports())
-    if len(samples) >= 2:
+    if samples.count >= 2:
         try:
-            summary.update(summarize(samples, factor))
-            summary["network_filter"] = summarize(network_samples, factor)
+            summary.update(samples.summary(factor))
+            summary["network_filter"] = network_samples.summary(factor)
             try:
                 summary["timing_metrics"] = health_interval(health_samples[0], health_samples[-1])
                 summary["unavailable_gate_metrics"] = []

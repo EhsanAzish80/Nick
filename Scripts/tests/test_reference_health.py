@@ -49,6 +49,12 @@ class HealthDecoderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             health.decode(b'{"_nickHealthFormat":"unknown"}')
 
+    def test_expanded_observer_record_can_exceed_stored_envelope_limit(self):
+        record = dict(version="5142", data="a" * 70000, kernelProcessStart=42)
+        self.assertEqual(health.expand_sample(dict(health=record))["data"], "a" * 70000)
+        with self.assertRaises(ValueError):
+            health.decode(json.dumps(record).encode())
+
     def test_initial_preflight_observer_metadata_is_preserved(self):
         wrapped = envelope(dict(version="5142", counts=[1]))
         wrapped["kernelProcessStart"] = 42

@@ -45,7 +45,13 @@ def expand_sample(record):
     """Also read observer metadata used by the initial preflight sensor."""
     raw = dict(record["health"])
     start = raw.pop("kernelProcessStart", record.get("kernelProcessStart"))
-    result = decode(json.dumps(raw).encode())
+    serialized = json.dumps(raw, separators=(",", ":")).encode()
+    if FORMAT in raw:
+        result = decode(serialized)
+    else:
+        if len(serialized) > 131072:
+            raise ValueError("Expanded observer health exceeds the publication limit")
+        result = raw
     if start is None:
         raise ValueError("Missing observed kernel start identity")
     result["kernelProcessStart"] = start

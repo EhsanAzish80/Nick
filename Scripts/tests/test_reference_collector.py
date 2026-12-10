@@ -34,6 +34,18 @@ class ReferenceCollectorTests(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         collector.require_ready_health(dict(ready, **{field: invalid}))
 
+    def test_streamed_summary_preserves_midwindow_peaks(self):
+        rows = samples()
+        rows[1]["phys_footprint"] = 900
+        accumulator = collector.ResourceAccumulator()
+        for row in rows:
+            accumulator.add(row)
+        result = accumulator.summary(1)
+        self.assertEqual(result["sampled_peak_bytes"], 900)
+        self.assertEqual(result["end_footprint_bytes"], 500)
+        self.assertEqual(result["bytes_written"], 200)
+        self.assertEqual(accumulator.count, 3)
+
     def test_restart_counter_reset_gap_and_missing_samples(self):
         for kind in ("restart", "reset", "gap", "empty"):
             with self.subTest(kind=kind):
