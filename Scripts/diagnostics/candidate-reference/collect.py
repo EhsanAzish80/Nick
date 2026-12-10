@@ -12,12 +12,14 @@ import shutil
 import subprocess
 import sys
 import time
+import threading
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from distributions import health_interval
 from identity import runtime_rules_hash
 from health import decode as decode_health
+from context import observe
 REPRO = HERE.parent / "backup-repro"
 sys.path.insert(0, str(REPRO))
 spec = importlib.util.spec_from_file_location("backup_sensor", REPRO / "repro.py")
@@ -149,6 +151,10 @@ def main():
     initial_swap = None
     minimum_free = min(shutil.disk_usage("/").free, shutil.disk_usage(output).free)
     peak_swap_growth = 0
+    context_stop = threading.Event()
+    context_thread = threading.Thread(target=observe,
+        args=(context_stop, output / "host-context.jsonl"), daemon=True)
+    context_thread.start()
     print("Passive evidence:", output, flush=True)
     try:
         with (output / "samples.jsonl").open("x") as raw:
@@ -221,6 +227,8 @@ def main():
                 time.sleep(max(0, 1 - (time.monotonic() - tick)))
     except (Exception, KeyboardInterrupt) as error:
         reason = str(error) or "Interrupted"
+    context_stop.set()
+    context_thread.join(timeout=5)
     summary = dict(minimum_disk_free_bytes=minimum_free, swap_growth_bytes=peak_swap_growth, complete=reason is None, stop_reason=reason, expected_build=args.expected_build,
                    settings_sha256=settings, reports_before=initial_reports, reports_after=reports())
     if len(samples) >= 2:

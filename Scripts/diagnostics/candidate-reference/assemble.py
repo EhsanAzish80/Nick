@@ -66,6 +66,14 @@ def assemble(root, identity):
                 observed_processes.add((summary["process_identity"]["pid"],
                     summary["process_identity"]["start"], summary["network_filter"]["process_identity"]["pid"],
                     summary["network_filter"]["process_identity"]["start"]))
+            context = [json.loads(line) for line in
+                       (run / "measurement/host-context.jsonl").read_text().splitlines()]
+            if not context or any(not item["complete"] for item in context):
+                raise ValueError("Ambient-load context unavailable")
+            if workload == "quiet-idle" and any(item["backup_running"]
+                    or item["build_cpu_percent"] > 1 or item["cloud_cpu_percent"] > 5
+                    for item in context):
+                raise ValueError("Quiet-idle window contained backup, build or cloud activity")
             measured = summaries["measurement"]
             if measured["unavailable_gate_metrics"]:
                 raise ValueError("Required timing metrics unavailable: " + str(run))
