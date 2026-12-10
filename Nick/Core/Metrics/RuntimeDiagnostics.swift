@@ -413,6 +413,10 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
     private var overwritten: UInt64 = 0, completed: UInt64 = 0, mismatches: UInt64 = 0
     private var maximum: Record?
     private var entryLagHistogram = CumulativeLatencyHistogram()
+    private var lastSequenceByEvent: [UInt32: UInt64] = [:]
+    private var droppedEvents: UInt64 = 0
+    private var sequenceResets: UInt64 = 0
+    private var sequenceUnavailable: UInt64 = 0
     private struct CallbackThread { var first: UInt64; var last: UInt64; var callbacks: UInt64 }
     private var threadRecords: [UInt64: CallbackThread] = [:]
     private var threadOrder: [UInt64] = []
@@ -423,8 +427,24 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
         self.capacity = capacity; factor = nanosecondsPerTick / 1e6
         history = Array(repeating: nil, count: capacity)
     }
-    func begin(event: UInt32, auth: Bool, message: UInt64, entry: UInt64, threadID: UInt64? = nil) {
+    func begin(event: UInt32, auth: Bool, message: UInt64, entry: UInt64, threadID: UInt64? = nil, sequence: UInt64? = nil) {
         lock.withLock {
+            if let sequence {
+                if let previousSequence = lastSequenceByEvent[event] {
+                    if sequence <= previousSequence {
+                        sequenceResets &+= 1
+                    } else if sequence - previousSequence > 1 {
+                        droppedEvents &+= sequence - previousSequence - 1
+                    }
+                }
+                if lastSequenceByEvent[event] != nil || lastSequenceByEvent.count < 256 {
+                    lastSequenceByEvent[event] = sequence
+                } else {
+                    sequenceUnavailable &+= 1
+                }
+            } else {
+                sequenceUnavailable &+= 1
+            }
             if let id = threadID {
                 if id == 0 { threadLookupFailures &+= 1 }
                 else if var record = threadRecords[id] {
@@ -471,7 +491,13 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
         }
     }
     func entryLagDistribution() -> [String: Any] {
-        lock.withLock { entryLagHistogram.snapshot() }
+        lock.withLock {
+            var result = entryLagHistogram.snapshot()
+            result["droppedEvents"] = droppedEvents
+            result["sequenceResets"] = sequenceResets
+            result["sequenceUnavailable"] = sequenceUnavailable
+            return result
+        }
     }
 
     func snapshot() -> [String: Any] {

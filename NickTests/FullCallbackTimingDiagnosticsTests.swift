@@ -15,6 +15,20 @@ final class FullCallbackTimingDiagnosticsTests: XCTestCase {
         XCTAssertTrue(JSONSerialization.isValidJSONObject(histogram))
     }
 
+    func testEventSequenceGapsArePerFamily() throws {
+        let diagnostics = FullCallbackTimingDiagnostics(nanosecondsPerTick: 1_000_000)
+        diagnostics.begin(event: 1, auth: false, message: 0, entry: 1, sequence: 10)
+        diagnostics.finish(entry: 1, end: 2)
+        diagnostics.begin(event: 2, auth: false, message: 0, entry: 3, sequence: 90)
+        diagnostics.finish(entry: 3, end: 4)
+        diagnostics.begin(event: 1, auth: false, message: 0, entry: 5, sequence: 13)
+        diagnostics.finish(entry: 5, end: 6)
+        let snapshot = diagnostics.entryLagDistribution()
+        XCTAssertEqual(snapshot["droppedEvents"] as? UInt64, 2)
+        XCTAssertEqual(snapshot["sequenceResets"] as? UInt64, 0)
+        XCTAssertEqual(snapshot["sequenceUnavailable"] as? UInt64, 0)
+    }
+
     func testHistogramBoundariesInvalidSamplesAndOverflowBucket() throws {
         var histogram = CumulativeLatencyHistogram()
         histogram.record(milliseconds: 0.01)
