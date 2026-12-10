@@ -87,7 +87,8 @@ final class EndpointSecurityClient {
 #endif
             timings?.begin(event: message.pointee.event_type.rawValue,
                            auth: message.pointee.action_type == ES_ACTION_TYPE_AUTH,
-                           message: message.pointee.mach_time, entry: callbackEnteredAt, threadID: callbackThreadID)
+                           message: message.pointee.mach_time, entry: callbackEnteredAt, threadID: callbackThreadID,
+                           sequence: message.pointee.version >= 2 ? message.pointee.seq_num : nil)
             defer { timings?.finish(entry: callbackEnteredAt, end: mach_absolute_time()) }
             // This block runs on an ES-internal serial queue — keep it fast.
             autoreleasepool {
