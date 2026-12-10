@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from distributions import health_interval
 from identity import runtime_rules_hash
+from health import decode as decode_health
 REPRO = HERE.parent / "backup-repro"
 sys.path.insert(0, str(REPRO))
 spec = importlib.util.spec_from_file_location("backup_sensor", REPRO / "repro.py")
@@ -100,9 +101,11 @@ def main():
     reason = None
     initial_reports = reports()
     settings = hashlib.sha256(SETTINGS.read_bytes()).hexdigest()
-    health = sensor.read_health()
+    health = decode_health(HEALTH.read_bytes())
     runtime_rules = runtime_rules_hash()
     provenance = {key: health.get(key) for key in ("threatBundleVersion", "threatBundleSource", "signatureCatalogDate")}
+    error_counters = {key: health[key] for key in
+                      ("authResponseErrorCount", "lateAuthResponseAttemptCount")}
     pid = health["processID"]
     with Path("/Applications/Nick.app/Contents/Info.plist").open("rb") as stream:
         if str(plistlib.load(stream)["CFBundleVersion"]) != args.expected_build:
@@ -138,7 +141,7 @@ def main():
         if time.monotonic() >= publication_deadline:
             raise RuntimeError("No fresh health publication")
         time.sleep(.25)
-        health = sensor.read_health()
+        health = decode_health(HEALTH.read_bytes())
         if health.get("processID") != pid or health.get("version") != args.expected_build:
             raise RuntimeError("Extension changed during publication alignment")
     started = time.monotonic()
@@ -164,8 +167,10 @@ def main():
                                    **{key: getattr(network_usage, key) for key in sensor.FIELDS})
                 network_samples.append(network_row)
                 raw.write(json.dumps(dict(kind="network-rusage", **network_row)) + "\n")
-                health = sensor.read_health()
+                health = decode_health(HEALTH.read_bytes())
                 health["kernelProcessStart"] = usage.proc_start_abstime
+                if any(health.get(key) != value for key, value in error_counters.items()):
+                    raise RuntimeError("AUTH response error or late-attempt counter changed")
                 row = dict(time=time.time(), monotonic=tick, pid=pid,
                            **{key: getattr(usage, key) for key in sensor.FIELDS})
                 problem = sensor.gate(dict(row, health=health), pid, args.expected_build,

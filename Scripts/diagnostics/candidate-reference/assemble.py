@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 from candidate_gate import IDENTITY, WORKLOADS, no_duplicates
 from paths import permitted_path, json_input
+from health import expand_sample
 
 
 def read(path):
@@ -24,7 +25,7 @@ def rusage(path):
 
 def health(path):
     with path.open() as stream:
-        return [json.loads(line)["health"] for line in stream if '"kind": "health"' in line]
+        return [expand_sample(json.loads(line)) for line in stream if '"kind": "health"' in line]
 
 
 def completed_scan(snapshots, receipt, expected_files):
