@@ -120,6 +120,13 @@ func writeExtensionHealth() {
         health["authResponseP99Milliseconds"] = p99
     }
     health["authResponseRetainedSampleCount"] = esMetrics.authResponseRetainedSampleCount
+    health["cumulativeLatencyDistributions"] = [
+        "authResponse": EndpointSecurityClient.healthMetrics.authLatencyDistribution(),
+        "callbackEntryLag": [
+            "primary": EndpointSecurityClient.primaryCallbackTimings.entryLagDistribution(),
+            "shellProfileWrite": EndpointSecurityClient.shellCallbackTimings.entryLagDistribution()
+        ]
+    ]
     health["slowAuthResponseDiagnostics"] = EndpointSecurityClient.slowAuthResponses.snapshot()
     health["fullCallbackTimingDiagnostics"] = [
         "primary": EndpointSecurityClient.primaryCallbackTimings.snapshot(),
