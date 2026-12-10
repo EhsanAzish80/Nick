@@ -363,6 +363,10 @@ final class ExtensionHealthMetrics: @unchecked Sendable {
         recordAuthResponseLatency(milliseconds: nanoseconds / 1_000_000)
     }
 
+    func eventCountSnapshot() -> [String: UInt64] {
+        lock.withLock { state.eventCounts }
+    }
+
     func authLatencyDistribution() -> [String: Any] {
         lock.withLock { state.authHistogram.snapshot() }
     }
