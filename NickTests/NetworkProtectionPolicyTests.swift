@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 @testable import Nick
 
 private actor NetworkSubmissionCounter {
@@ -700,23 +701,26 @@ final class UnifiedSourceFindingTests: XCTestCase {
         XCTAssertEqual(newlyActionable.map(\.id), [alert.id], "Newly actionable findings trigger notification delivery")
     }
 
-    func test_notificationTapHasMainWindowNavigationReceiver() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let mainWindow = try String(
-            contentsOf: root.appendingPathComponent("Nick/App/MainWindowView.swift"),
-            encoding: .utf8
-        )
-        let simpleActivity = try String(
-            contentsOf: root.appendingPathComponent("Nick/App/Simple/SimpleActivityView.swift"),
-            encoding: .utf8
-        )
-
-        XCTAssertTrue(mainWindow.contains("publisher(for: .nickNavigateToAlert)"))
-        XCTAssertTrue(mainWindow.contains("simpleSelection = .activity"))
-        XCTAssertTrue(mainWindow.contains("selectedSection = .alerts"))
-        XCTAssertTrue(simpleActivity.contains("presentPendingNotificationAlert"))
+    func test_notificationTapHasMainWindowNavigationReceiver() async {
+        let previousWindow = NSApp.nickMainWindow
+        let previousDelegate = previousWindow?.delegate
+        let previousVisible = previousWindow?.isVisible ?? false
+        let previousPolicy = NSApp.activationPolicy()
+        defer {
+            previousWindow?.delegate = previousDelegate
+            if !previousVisible { previousWindow?.orderOut(nil) }
+            NSApp.setActivationPolicy(previousPolicy)
+        }
+        let delegate = AppDelegate()
+        delegate.openMainWindowAction = {}
+        let center = NotificationCenter()
+        let id = UUID()
+        // There is no view receiver yet, as during cold scene construction.
+        delegate.openAlert(id, notificationCenter: center)
+        XCTAssertEqual(delegate.notificationNavigation.alertID, id)
+        XCTAssertEqual(delegate.notificationNavigation.take(), id)
+        XCTAssertNil(delegate.notificationNavigation.take())
+        try? await Task.sleep(for: .milliseconds(150))
     }
 
     func test_phishingObservationBecomesReviewableNetworkEvidence() {

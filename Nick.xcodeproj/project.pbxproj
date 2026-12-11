@@ -554,6 +554,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = DE67B373B019832FAC9F285C /* Build configuration list for PBXNativeTarget "NickTests" */;
 			buildPhases = (
+				E50909000000000000000001 /* Build disposable UI watchdog */,
 				E318E54F97094451CD5E4844 /* Sources */,
 			);
 			buildRules = (
@@ -648,6 +649,20 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		E50909000000000000000001 /* Build disposable UI watchdog */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/NickTests/Support/UIResponsivenessProbe.swift",
+				"$(SRCROOT)/Scripts/fixtures/ui-watchdog/main.swift",
+			);
+			name = "Build disposable UI watchdog";
+			outputPaths = ("$(BUILT_PRODUCTS_DIR)/NickUIWatchdogProbe",);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\n/usr/bin/xcrun swiftc -O -module-cache-path \"${DERIVED_FILE_DIR}/UIWatchdogModuleCache\" \"${SRCROOT}/NickTests/Support/UIResponsivenessProbe.swift\" \"${SRCROOT}/Scripts/fixtures/ui-watchdog/main.swift\" -o \"${BUILT_PRODUCTS_DIR}/NickUIWatchdogProbe\"\n";
+		};
 		AA9900BB11CC2233DDEE0001 /* Strip XAttrs */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
