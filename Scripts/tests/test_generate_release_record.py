@@ -16,11 +16,11 @@ class ReleaseRecordTests(unittest.TestCase):
         self.root=Path(self.temp.name)
         package=self.root/'private.pkg';package.write_bytes(b'SYNTHETIC PACKAGE - NOT AN INSTALLER')
         self.identity=dict(build='9999',commit='a'*40,installer_sha256=m.sha(package))
-        self.spec=dict(version='9.9.9',channel='private',identity=self.identity,package=str(package),required_ci=['build-and-test'],receipts={})
+        self.spec=dict(version='9.9.9',channel='private',identity=self.identity,package=str(package),required_ci=['build-and-test'],required_ci_apps={'build-and-test':'github-actions'},receipts={})
         uuid='00000000-0000-0000-0000-000000000001'
         payloads=dict(notarization=dict(status='Accepted',jobId=uuid,sha256=m.sha(package)),
             stapling=dict(exit_code=0,installer_sha256=m.sha(package)),gatekeeper=dict(exit_code=0,installer_sha256=m.sha(package)),
-            ci=dict(runs=[dict(name='build-and-test',head_sha='a'*40,conclusion='success',status='completed')]),
+            ci=dict(runs=[dict(name='build-and-test',head_sha='a'*40,conclusion='success',status='completed',app_slug='github-actions')]),
             xcode=dict(total=10,passed=9,skipped=1,failed=0),
             symbols=dict(components={key:dict(binary_uuids={'arm64':uuid},dsym_uuids={'arm64':uuid}) for key in ('Nick','NickExtension','NickNetFilter')}))
         self.protection=self.write('adapted.json',dict(scorecard=dict(identity=self.identity,complete=True,rows=[{'id':'synthetic'}]),replay=dict(identity=self.identity,complete=True,events=[{'id':'synthetic'}])))
@@ -47,6 +47,9 @@ class ReleaseRecordTests(unittest.TestCase):
         first=m.generate(self.spec);second=m.generate(self.spec)
         self.assertEqual(first,second);self.assertTrue(first[0]['complete'])
         self.assertFalse(first[0]['publication_authorized'])
+        self.assertFalse(first[0]['signoff_ready'])
+        self.assertTrue(first[0]['manual_verification_required'])
+        self.assertTrue(first[0]['ready_for_maintainer_review'])
         self.assertEqual(m.markdown(first[1]),m.markdown(second[1]))
 
     def test_public_allowlist_omits_private_paths_identifiers_urls_and_secrets(self):

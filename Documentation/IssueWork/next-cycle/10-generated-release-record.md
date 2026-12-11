@@ -62,3 +62,28 @@ Validation: eight new offline tests pass for determinism, privacy allowlisting, 
 changed sources/package, wrong-head CI, failed Xcode results, dSYM mismatch, wrong-package notarization,
 PR-only gate rejection and duplicate JSON. The branch's complete Python suite passes 62 tests.
 Remaining: connect real packaging receipt producers, add a sanitized archived sample and verify exact-head CI.
+
+
+## Packaging integration checkpoint
+
+`Packaging/release.sh` now calls the native producer in `capture_release_evidence.py`. Source must be clean
+before/after archive. The producer records actual notarytool submission/log, pre-stapling bytes and final
+package association, stapler/Gatekeeper/signature output, and each app/extension binary/dSYM UUID pair.
+Default build output is a unique mounted LaCie directory. Existing manual Terminal verification remains.
+
+Native Xcode and exact-head GitHub producers feed the finalizer. Xcode sessions preserve all result-bundle
+file hashes and use native summary totals (including Swift Testing and skips). Latest CI attempts are selected
+by exact commit/name. Direct CLI flags or pipeline input paths replace hand-written receipt construction.
+The finalizer validates all inputs through the deterministic generator, emitting a private and allowlisted
+public record. Neither complete data nor successful command capture authorizes sign-off/publication.
+
+The native integration is exercised with synthetic command outputs: successful changed-hash stapling chain,
+wrong-package rejection before staple, skipped notarization, dirty/changed source, dSYM mismatch, latest CI
+failure, native test counts, complete producer-to-record join and modified xcresult rejection. Python suite:
+73 tests pass. `zsh -n Packaging/release.sh` passes. A real new packaging/notarization run is intentionally
+pending the next authorized candidate build; no installer was built or submitted for this tooling work.
+
+The required CI producers are pinned to GitHub Actions and SonarQube Cloud's actual app identities, not
+only check names. A same-named unrelated app cannot substitute a success. Retries cannot overwrite the
+retained submitted package. Sanitized synthetic public/incomplete examples and their fixture-source hash
+inventory are in `Validation/ReleaseRecord`; they are examples only, not evidence for a production build.

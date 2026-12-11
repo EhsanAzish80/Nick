@@ -1,0 +1,18 @@
+{
+  "fixture_source": "Scripts/tests/test_generate_release_record.py",
+  "fixture_source_sha256": "ea8e5596f66bba719901751c5dd73a369dcd5888ac8f62e2f8f4824e84a11cd3",
+  "missing_in_incomplete_example": "xcode",
+  "native_fixture_source": "Scripts/tests/test_native_release_evidence.py",
+  "native_fixture_source_sha256": "28646ee4959906856363c3da005b1554a5021f783c07126b4bc98c653d9fb0a0",
+  "receipt_roles": [
+    "notarization",
+    "stapling",
+    "gatekeeper",
+    "ci",
+    "xcode",
+    "symbols",
+    "protection",
+    "performance"
+  ],
+  "synthetic": true
+}

@@ -8,16 +8,23 @@ PROJECT_DIR=${SCRIPT_DIR:h}
 # Xcode's signing products must live outside the workspace's File Provider
 # volume. The provider can attach FinderInfo between a cleanup phase and the
 # following CodeSign command, making an otherwise clean archive fail.
-# Use /private/tmp explicitly. The per-user TMPDIR lives under a managed
-# filesystem on current macOS builds and can synthesize AppleDouble sidecars
-# while pkgbuild walks signed bundles.
+# Use explicit, task-local paths on LaCie. TMPDIR alone does not redirect
+# Xcode products or the package staging paths. Keep all pre-signing metadata
+# cleanup and package-payload audits below.
 EXPECTED_VERSION=${EXPECTED_VERSION:-4.6.3}
 EXPECTED_BUILD=${EXPECTED_BUILD:-430}
 [[ "${EXPECTED_BUILD}" == <-> ]] || {
   print -u2 "Release build must be a positive integer; received '${EXPECTED_BUILD}'."
   exit 1
 }
-BUILD_DIR=${BUILD_DIR:-"/private/tmp/NickBuild-${EXPECTED_BUILD}"}
+if [[ -z "${BUILD_DIR:-}" ]]; then
+  [[ -d /Volumes/Lacie/AI-Scratch/codex && -w /Volumes/Lacie/AI-Scratch/codex ]] && \
+    /usr/bin/python3 -IB -c 'from pathlib import Path; raise SystemExit(0 if Path("/Volumes/Lacie").is_mount() else 1)' || {
+    print -u2 "LaCie scratch storage is unavailable. Set an approved BUILD_DIR before building."
+    exit 1
+  }
+  BUILD_DIR=$(mktemp -d "/Volumes/Lacie/AI-Scratch/codex/NickBuild-${EXPECTED_BUILD}.XXXXXXXX")
+fi
 ARCHIVE_PATH=${ARCHIVE_PATH:-"${BUILD_DIR}/Nick.xcarchive"}
 DERIVED_DATA_PATH=${DERIVED_DATA_PATH:-"${BUILD_DIR}/DerivedData"}
 EXPORT_PATH=${EXPORT_PATH:-"${BUILD_DIR}/Export"}
@@ -34,6 +41,9 @@ SPARKLE_BIN=${SPARKLE_BIN:-"${DERIVED_DATA_PATH}/SourcePackages/artifacts/sparkl
 "${PROJECT_DIR}/Scripts/validate-extension-build.sh" "${EXPECTED_BUILD}"
 
 mkdir -p "${BUILD_DIR}"
+RELEASE_EVIDENCE="${BUILD_DIR}/ReleaseEvidence"
+/usr/bin/python3 -IB "${PROJECT_DIR}/Scripts/capture_release_evidence.py" begin \
+  --project "${PROJECT_DIR}" --output "${RELEASE_EVIDENCE}"
 
 # A release archive must never reuse products whose resource forks or Finder
 # metadata were materialized by an earlier Xcode/File Provider build. Reusing
@@ -197,15 +207,25 @@ OUTPUT_PACKAGE_SHA=$(shasum -a 256 "${OUTPUT_PATH}" | awk '{print $1}')
   exit 1
 }
 
+# The producer runs the same native verification steps, retaining JSON/logs and
+# the submitted bytes before stapling changes the package digest. No publication.
+EVIDENCE_ARGUMENTS=(
+  package --project "${PROJECT_DIR}" --package "${OUTPUT_PATH}"
+  --archive "${ARCHIVE_PATH}" --app "${NICK_APP}"
+  --evidence "${RELEASE_EVIDENCE}" --version "${EXPECTED_VERSION}"
+  --build "${EXPECTED_BUILD}" --channel "${RELEASE_CHANNEL:-private}"
+)
 if [[ "${NOTARIZE}" == "1" ]]; then
-  xcrun notarytool submit "${OUTPUT_PATH}" \
-    --keychain-profile "${NOTARY_PROFILE}" \
-    --wait
-  xcrun stapler staple "${OUTPUT_PATH}"
-  xcrun stapler validate "${OUTPUT_PATH}"
-  spctl -a -vv -t install "${OUTPUT_PATH}"
+  EVIDENCE_ARGUMENTS+=(--notarize --notary-profile "${NOTARY_PROFILE}")
 else
-  print "Skipping Apple notarization (NOTARIZE=${NOTARIZE})."
+  print "Skipping Apple notarization (NOTARIZE=${NOTARIZE}); evidence remains incomplete."
+fi
+/usr/bin/python3 -IB "${PROJECT_DIR}/Scripts/capture_release_evidence.py" "${EVIDENCE_ARGUMENTS[@]}"
+if [[ -n "${RELEASE_VALIDATION_INPUTS:-}" ]]; then
+  /usr/bin/python3 -IB "${PROJECT_DIR}/Scripts/capture_release_evidence.py" finalize \
+    --packaging-manifest "${RELEASE_EVIDENCE}/packaging-manifest.json" \
+    --validation-inputs "${RELEASE_VALIDATION_INPUTS}" \
+    --output "${RELEASE_EVIDENCE}/candidate-validation"
 fi
 
 print
@@ -226,7 +246,7 @@ print "Authoritative verification — run these exact commands in Ehsan's Termin
 print "P=${(q)OUTPUT_PATH}"
 print 'shasum -a 256 "$P"'
 print 'pkgutil --check-signature "$P"'
-print 'D=$(mktemp -d)'
+print 'D=$(mktemp -d /Volumes/Lacie/AI-Scratch/codex/NickVerify.XXXXXXXX)'
 print 'pkgutil --expand-full "$P" "$D/x"'
 print 'codesign --verify --deep --strict --verbose=2 "$D/x/Payload/Applications/Nick.app"'
 print

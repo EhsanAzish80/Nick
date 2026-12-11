@@ -93,7 +93,23 @@ def generate(spec):
             if kind not in ('protection', 'performance') and load(sources[0]['path']) != data:
                 raise ValueError('Receipt payload differs from its pinned producer output')
             if kind == 'notarization':
-                if (data['status'] != 'Accepted' or data['sha256'] != identity['installer_sha256']
+                submitted_sha = identity['installer_sha256']
+                if 'finalization' in receipt:
+                    finalization = receipt['finalization']
+                    association_path = path(finalization['path'])
+                    if (sha(association_path) != finalization['sha256']
+                            or not any(path(source['path']) == association_path for source in sources)):
+                        raise ValueError('Package finalization source changed or unpinned')
+                    association = load(association_path)
+                    submitted = path(association['submitted_package'])
+                    submitted_sha = association['submission_sha256']
+                    if (association['operation'] != 'stapler-staple' or association['exit_code'] != 0
+                            or association['final_sha256'] != identity['installer_sha256']
+                            or association['notarization_id'] != data.get('jobId', data.get('id'))
+                            or sha(submitted) != submitted_sha
+                            or not any(path(source['path']) == submitted for source in sources)):
+                        raise ValueError('Submitted-to-stapled package chain does not match')
+                if (data['status'] != 'Accepted' or data['sha256'] != submitted_sha
                         or not re.fullmatch(UUID_PATTERN, data.get('jobId', data.get('id', '')))):
                     raise ValueError('Notarization was not accepted')
             elif kind in ('stapling', 'gatekeeper'):
@@ -103,13 +119,16 @@ def generate(spec):
             elif kind == 'ci':
                 required = spec['required_ci']
                 runs = data['runs']
+                producers = spec['required_ci_apps']
+                if set(producers) != set(required):
+                    raise ValueError('Required CI producer inventory differs')
                 if not required or len(set(required)) != len(required):
                     raise ValueError('Required CI inventory is missing or duplicated')
                 names = [run['name'] for run in runs]
                 if set(names) != set(required) or len(names) != len(set(names)):
                     raise ValueError('CI inventory does not match required checks')
                 if any(run['head_sha'] != identity['commit'] or run['conclusion'] != 'success'
-                       or run['status'] != 'completed' for run in runs):
+                       or run['status'] != 'completed' or run['app_slug'] != producers[run['name']] for run in runs):
                     raise ValueError('CI is not successful on the exact source commit')
             elif kind == 'xcode':
                 counts = [data[key] for key in ('total', 'passed', 'skipped', 'failed')]
@@ -148,7 +167,8 @@ def generate(spec):
         except (OSError, ValueError, KeyError, TypeError) as error:
             errors.append(kind + ': ' + str(error))
     record = dict(schema=1, identity=identity, version=spec['version'], channel=spec['channel'],
-        complete=not errors, signoff_ready=not errors, publication_authorized=False,
+        complete=not errors, ready_for_maintainer_review=not errors, signoff_ready=False,
+        manual_verification_required=True, publication_authorized=False,
         failures=errors, receipts=receipts, inventory=sorted(inventory, key=lambda item:(item['role'],item['path'])))
     # The public record is constructed from a closed field allowlist. Raw receipt
     # fields, source paths, machine identifiers, private URLs and notes never enter it.
