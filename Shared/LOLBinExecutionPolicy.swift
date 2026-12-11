@@ -427,6 +427,17 @@ enum CredentialAccessPolicy {
         let isApplePlatform: Bool
     }
 
+    /// Ordinary opens cannot produce a credential decision. Classify the target
+    /// first, before allocating cdhash data or consulting identity caches. This
+    /// gates credential identity work only, never the AUTH response or other rules.
+    static func prepareIdentityForOpen(
+        store: Store?,
+        resolve: () -> ValidatedIdentity
+    ) -> ValidatedIdentity? {
+        guard store != nil else { return nil }
+        return resolve()
+    }
+
     enum Store: String, Equatable, Sendable {
         case browserCookies = "Browser cookies"
         case browserLogins = "Browser saved logins"
