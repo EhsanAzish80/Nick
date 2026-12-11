@@ -37,6 +37,7 @@ class NativeReleaseEvidenceTests(unittest.TestCase):
             archive=self.archive,build='9999',version='9.9.9',channel='private',notarize=True,notary_profile='TEST_PROFILE')
 
     def fake_run(self,argv,output,stem,timeout=120,read_output=True):
+        m.validated_command(argv)
         self.calls.append(argv)
         if stem=='notary-submit':text=json.dumps(dict(status='Accepted',id=UUID))
         elif stem=='notary-log':text=json.dumps(dict(status='Accepted',jobId=UUID,sha256='b'*64 if self.bad_notary else self.before))
@@ -142,6 +143,23 @@ class NativeReleaseEvidenceTests(unittest.TestCase):
         (test_output/'Tests.xcresult/data').write_bytes(b'CHANGED')
         args.output=self.root/'changed'
         with self.assertRaisesRegex(ValueError,'xcresult content changed'):m.finalize(args)
+
+    def test_unknown_commands_option_operands_and_noncanonical_paths_are_rejected(self):
+        commands=[['/bin/sh','-c','echo unsafe'],
+                  ['/usr/bin/xcrun','notarytool','submit',str(self.package),'--keychain-profile','--password','--wait','--output-format','json'],
+                  ['/usr/bin/dwarfdump','--uuid','/etc/passwd'],
+                  ['/usr/sbin/pkgutil','--check-signature','-untrusted'],
+                  ['gh','api','--paginate','--slurp','repos/other/repo/commits/'+('a'*40)+'/check-runs']]
+        for command in commands:
+            with self.subTest(command=command), self.assertRaises(ValueError):m.validated_command(command)
+
+    def test_external_path_is_rejected_before_resolving_or_stating(self):
+        with patch.object(m.Path,'resolve',side_effect=AssertionError('outside filesystem was probed')):
+            with self.assertRaises(ValueError):m.confined_path('/etc/private-token')
+        # Internal symlinks may not escape the approved evidence roots.
+        link=self.root/'escape';link.symlink_to('/etc',target_is_directory=True)
+        with self.assertRaises(ValueError):m.directory(link)
+        with self.assertRaises(ValueError):m.record.path('/etc/passwd')
 
     def test_source_capture_rejects_dirty_checkout(self):
         with patch.object(m.subprocess,'check_output',side_effect=['a'*40,' M Shared/policy.swift']):

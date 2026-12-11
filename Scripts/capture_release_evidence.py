@@ -2,6 +2,7 @@
 """Capture native packaging receipts and assemble validation inputs; never publish."""
 import argparse
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -13,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate_release_record as record
 
 CI_PRODUCERS = {'build-and-test':'github-actions', 'SonarCloud Code Analysis':'sonarqubecloud'}
+APPROVED_ROOTS=(Path(__file__).resolve().parents[1],Path('/Volumes/Lacie/AI-Scratch/codex'),
+                Path('/Volumes/Lacie/NickDiagnosticArchives-20261207'))
 
 
 def write(path, value):
@@ -21,10 +24,19 @@ def write(path, value):
         stream.write('\n')
 
 
+def confined_path(value):
+    # Check the lexical path before resolve/stat can disclose outside filesystem state.
+    lexical=Path(os.path.normpath(str(value)))
+    if not lexical.is_absolute() or not any(lexical != root and lexical.is_relative_to(root) for root in APPROVED_ROOTS):
+        raise ValueError('Path is outside approved evidence storage')
+    resolved=lexical.resolve()
+    if not any(resolved != root and resolved.is_relative_to(root) for root in APPROVED_ROOTS):
+        raise ValueError('Evidence symlink leaves approved storage')
+    return resolved
+
+
 def directory(value, fresh=False):
-    p=Path(value).resolve()
-    if not any(p != root and p.is_relative_to(root) for root in record.ROOTS):
-        raise ValueError('Use checkout or approved LaCie evidence storage')
+    p=confined_path(value)
     if fresh:
         p.mkdir(mode=0o700)
     elif not p.is_dir():
@@ -33,7 +45,7 @@ def directory(value, fresh=False):
 
 
 def source_context(project):
-    project=Path(project).resolve(strict=True)
+    project=Path(project)
     if project != Path(__file__).resolve().parents[1]:
         raise ValueError("Source project must match this evidence producer checkout")
     commit=subprocess.check_output(['/usr/bin/git','-C',str(project),'rev-parse','HEAD'],text=True).strip()
@@ -43,7 +55,52 @@ def source_context(project):
     return dict(project=str(project),commit=commit,source_clean=True)
 
 
+def command_path(value):
+    if not isinstance(value,str) or not re.fullmatch(r"/[A-Za-z0-9_./ -]+",value):
+        raise ValueError('Native command needs an absolute canonical artifact path')
+    canonical=confined_path(value)
+    if str(canonical)!=value:
+        raise ValueError('Native command path must be canonical')
+
+
+def validated_command(argv):
+    # Fixed command forms, not a general command runner. Every operand is typed.
+    if not isinstance(argv,list) or not all(isinstance(value,str) for value in argv):
+        raise ValueError('Invalid native command')
+    if len(argv)==3 and argv[:2] in (["/usr/bin/dwarfdump","--uuid"], ["/usr/sbin/pkgutil","--check-signature"]):
+        command_path(argv[2])
+    elif len(argv)==6 and argv[:5]==["/usr/sbin/spctl","-a","-vv","-t","install"]:
+        command_path(argv[5])
+    elif len(argv)==4 and argv[:2]==["/usr/bin/xcrun","stapler"] and argv[2] in ('staple','validate'):
+        command_path(argv[3])
+    elif len(argv)==9 and argv[:3]==["/usr/bin/xcrun","notarytool","submit"] and argv[4]=='--keychain-profile' and argv[6:]==['--wait','--output-format','json']:
+        command_path(argv[3]);profile_argument(argv[5])
+    elif len(argv)==6 and argv[:3]==["/usr/bin/xcrun","notarytool","log"] and argv[4]=='--keychain-profile':
+        if not re.fullmatch(record.UUID_PATTERN,argv[3]):
+            raise ValueError('Invalid notarization job ID')
+        profile_argument(argv[5])
+    elif len(argv)==7 and argv[:6]==["/usr/bin/xcrun","xcresulttool","get","test-results","summary","--path"]:
+        command_path(argv[6])
+    elif len(argv)==16 and argv[:4]==["/usr/bin/xcrun","xcodebuild","test","-project"]:
+        if (argv[5:10]!=['-scheme','Nick','-destination','platform=macOS','-derivedDataPath']
+                or argv[11]!='-resultBundlePath' or argv[14:]!=['CODE_SIGNING_ALLOWED=NO','ONLY_ACTIVE_ARCH=YES']
+                or not re.fullmatch(r'CURRENT_PROJECT_VERSION=[1-9][0-9]{0,8}',argv[13])):
+            raise ValueError('Unsupported Xcode test arguments')
+        for index in (4,10,12):command_path(argv[index])
+    elif len(argv)==5 and argv[:4]==['gh','api','--paginate','--slurp'] and re.fullmatch(r'repos/EhsanAzish80/Nick/commits/[a-f0-9]{40}/check-runs',argv[4]):
+        pass
+    else:
+        raise ValueError('Unsupported native command or arguments')
+    return tuple(argv)
+
+
+def profile_argument(value):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_. -]{0,79}',value):
+        raise ValueError('Invalid Keychain profile name')
+
+
 def run(argv, output, stem, timeout=120, read_output=True):
+    argv=validated_command(argv)
     stdout=output/(stem+'.stdout.txt');stderr=output/(stem+'.stderr.txt')
     with stdout.open('x') as out, stderr.open('x') as err:
         result=subprocess.run(argv,stdin=subprocess.DEVNULL,stdout=out,stderr=err,text=True,timeout=timeout)
@@ -200,7 +257,7 @@ def finalize(args):
     for key in ('ci_native','xcode_session','protection','candidate','verdict'):
         value=getattr(args,key,None)
         if value:
-            if key in inputs and Path(inputs[key]).resolve()!=Path(value).resolve():
+            if key in inputs and record.path(inputs[key])!=record.path(value):
                 raise ValueError('Conflicting validation inputs')
             inputs[key]=str(record.path(value))
     output=directory(args.output,fresh=True)

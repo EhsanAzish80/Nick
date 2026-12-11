@@ -7,6 +7,7 @@ Receipts describe their producer's observations; this is not remote attestation.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -18,8 +19,11 @@ ROOTS = (Path(__file__).resolve().parents[1], Path('/Volumes/Lacie/AI-Scratch/co
 
 
 def path(value):
-    p = Path(value).expanduser().resolve(strict=True)
-    if not p.is_file() or not any(p != root and p.is_relative_to(root) for root in ROOTS):
+    lexical = Path(os.path.normpath(str(value)))
+    if not lexical.is_absolute() or not any(lexical != root and lexical.is_relative_to(root) for root in ROOTS):
+        raise ValueError('Evidence path is outside approved storage')
+    p = lexical.resolve(strict=True)
+    if not any(p != root and p.is_relative_to(root) for root in ROOTS) or not p.is_file():
         raise ValueError('Evidence must be a file under the checkout or approved LaCie storage')
     return p
 
@@ -198,7 +202,10 @@ def main():
     parser.add_argument('--output-dir',required=True,type=Path)
     args=parser.parse_args()
     record,public=generate(load(args.manifest))
-    output=args.output_dir.resolve()
+    output=Path(os.path.normpath(str(args.output_dir)))
+    if not output.is_absolute() or not any(output != root and output.is_relative_to(root) for root in ROOTS):
+        parser.error("Output must be under approved storage")
+    output=output.resolve()
     if not any(output != root and output.is_relative_to(root) for root in ROOTS):
         parser.error('Output must be under the checkout or approved LaCie storage')
     output.mkdir(mode=0o700)

@@ -90,7 +90,8 @@ immutable release artifact changes.
 `release.sh` now creates `BUILD_DIR/ReleaseEvidence` before archiving and refuses an uncommitted or
 changed source checkout. Without an explicit `BUILD_DIR`, it requires mounted/writable LaCie and creates
 a unique directory under `/Volumes/Lacie/AI-Scratch/codex`. Existing archive/export/package audits remain.
-No generated evidence step publishes or changes the appcast.
+No generated evidence step publishes or changes the appcast. Native producers accept canonical absolute
+artifact paths under the approved roots and fixed command forms.
 
 The packaging producer captures the actual notarytool submission JSON and Accepted log, keeps the exact
 submitted package bytes, runs stapling/validation/Gatekeeper, and records the final package hash. Apple's
