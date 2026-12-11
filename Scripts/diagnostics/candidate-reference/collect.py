@@ -16,6 +16,7 @@ import threading
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from shared_clock import monotonic as shared_monotonic
 from distributions import health_interval
 from identity import runtime_rules_hash
 from health import decode as decode_health
@@ -186,7 +187,7 @@ def main():
             break
     else:
         raise RuntimeError("No fresh health publication within 180 polling attempts")
-    started = time.monotonic()
+    started = shared_monotonic()
     initial_swap = None
     minimum_free = min(shutil.disk_usage("/").free, shutil.disk_usage(output).free)
     peak_swap_growth = 0
@@ -198,7 +199,7 @@ def main():
     try:
         with (output / "samples.jsonl").open("x") as raw:
             while True:
-                tick = time.monotonic()
+                tick = shared_monotonic()
                 usage = sensor.Usage()
                 if lib.proc_pid_rusage(pid, 4, ctypes.byref(usage)):
                     raise RuntimeError("Process exited or passive rusage failed")
@@ -285,7 +286,7 @@ def main():
                     if args.minimum_seconds is not None:
                         raise RuntimeError("Controller did not finish before the runtime ceiling")
                     break
-                time.sleep(max(0, 1 - (time.monotonic() - tick)))
+                time.sleep(max(0, 1 - (shared_monotonic() - tick)))
     except (Exception, KeyboardInterrupt) as error:
         reason = str(error) or "Interrupted"
     context_stop.set()

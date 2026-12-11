@@ -13,6 +13,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from shared_clock import monotonic as shared_monotonic
 from identity import verify
 from paths import permitted_path, json_input
 from phases import split
@@ -62,9 +63,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--smoke", action="store_true", help="Three-minute idle handshake check; never reference evidence")
     args = parser.parse_args()
+    schedule = [dict(repetition=1, workload="quiet-idle", warmup_seconds=60,
+                     measurement_seconds=60, recovery_seconds=60)] if args.smoke else plan()
     if not args.execute:
-        print(json.dumps(dict(runs=plan(), total_seconds=14400,
+        print(json.dumps(dict(runs=schedule, total_seconds=180 if args.smoke else 14400,
                               status="requires pinned diagnostic build and reviewed manifest"), indent=2))
         return
     if os.geteuid() != 0 or not args.manifest:
@@ -111,7 +115,7 @@ def main():
         os.setuid(uid)
 
     print("Reference campaign:", output, flush=True)
-    for item in plan():
+    for item in schedule:
         run = output / ("%02d-%s" % (item["repetition"], item["workload"]))
         run.mkdir(mode=0o750)
         os.chown(run, 0, gid)
@@ -133,21 +137,21 @@ def main():
                     if sampler.poll() is not None:
                         raise RuntimeError("Passive sampler stopped before phase completion")
 
-                ready_deadline = time.monotonic() + 65
+                ready_deadline = shared_monotonic() + 65
                 while not (capture / "READY").exists():
                     check()
-                    if time.monotonic() >= ready_deadline:
+                    if shared_monotonic() >= ready_deadline:
                         raise RuntimeError("Sampler did not become ready")
                     time.sleep(.1)
                 beginning = float((capture / "READY").read_text())
 
                 def wait_until(deadline):
-                    while time.monotonic() < deadline:
+                    while shared_monotonic() < deadline:
                         check()
                         time.sleep(.1)
 
                 wait_until(beginning + item["warmup_seconds"])
-                measurement_start = time.monotonic()
+                measurement_start = shared_monotonic()
                 command = workload_command(item["workload"], worker_root / run.name,
                                            args.manifest.parent, manifest, item["measurement_seconds"])
                 if command:
@@ -156,16 +160,16 @@ def main():
                     worker_deadline = measurement_start + item["measurement_seconds"] + 15
                     while worker.poll() is None:
                         check()
-                        if time.monotonic() >= worker_deadline:
+                        if shared_monotonic() >= worker_deadline:
                             raise RuntimeError("Workload exceeded its runtime")
                         time.sleep(.1)
                     if worker.returncode:
                         raise RuntimeError("Workload failed")
                 else:
                     wait_until(measurement_start + item["measurement_seconds"])
-                measurement_end = time.monotonic()
+                measurement_end = shared_monotonic()
                 wait_until(measurement_end + item["recovery_seconds"])
-                recovery_end = time.monotonic()
+                recovery_end = shared_monotonic()
                 boundaries = dict(warmup=[beginning, measurement_start],
                                   measurement=[measurement_start, measurement_end],
                                   recovery=[measurement_end, recovery_end])
@@ -202,7 +206,7 @@ def main():
     if verify(manifest) != installed_identity:
         raise RuntimeError("Installed identity changed")
     (output / "collection-complete.json").write_text(json.dumps(
-        dict(collected=True, gate_pass=False, runs=receipts,
+        dict(collected=True, gate_pass=False, smoke_only=args.smoke, runs=receipts,
              note="Requires protection replay and frozen budget evaluation"), indent=2))
 
 

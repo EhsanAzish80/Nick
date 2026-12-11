@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+from shared_clock import monotonic as shared_monotonic
 
 CLOUD_NAMES = {"bird", "cloudd", "fileproviderd", "backupd", "bzfilelist", "bztransmit",
                "Google Drive", "GoogleDriveFS", "Dropbox", "photoanalysisd", "photolibraryd"}
@@ -33,7 +34,7 @@ def process_load(text):
 def observe(stop, destination):
     with destination.open("x") as stream:
         while not stop.is_set():
-            row = dict(time=time.time(), monotonic=time.monotonic(), complete=False)
+            row = dict(time=time.time(), monotonic=shared_monotonic(), complete=False)
             try:
                 output = subprocess.check_output(["/bin/ps", "-axo", "comm=,%cpu="],
                                                  text=True, timeout=2)
