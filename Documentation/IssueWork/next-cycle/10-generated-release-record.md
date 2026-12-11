@@ -22,3 +22,43 @@ Make the release record reproducible from the artifacts that are actually tested
 ## Evidence and rollback
 
 Attach a sanitized sample, its input inventory and the result for a deliberately mismatched fixture. If a generated record is wrong, retain its source receipts and use the documented manual verification process until the generator passes.
+
+## Offline implementation checkpoint
+
+`Scripts/generate_release_record.py` now joins pinned local receipts into deterministic private JSON,
+allowlisted public JSON and Markdown. It has no build, signing, network, upload, appcast or release action.
+The manifest supplies version/channel, exact build/commit/package identity, package path, required CI names
+and a path/SHA-256 for each required receipt: notarization, stapling, gatekeeper, CI, Xcode, symbols,
+protection and performance. A fresh output directory is required. Missing evidence emits an incomplete
+record and exit 2; complete inputs emit exit 0 without authorizing publication.
+
+Every receipt has `kind`, `complete`, `identity` (build, commit, installer_sha256), non-empty `sources`
+(path/SHA-256 pairs) and `payload`. Pin the native producer output as the first source. For notarization,
+stapling, Gatekeeper, CI, Xcode and symbols, that decoded source must equal the payload. Notarization
+requires an Accepted log with the same package SHA-256 and job ID. Verification receipts contain exit_code
+and installer_sha256. CI payloads contain exact required runs (name, head_sha, status, conclusion). Xcode
+payloads contain total/passed/skipped/failed. Symbol payloads contain Nick/NickExtension/NickNetFilter
+binary_uuids and dsym_uuids maps by architecture; all pairs must match.
+
+Protection payloads point to `adapted_evidence` from PR 201. Performance payloads point to `candidate` and
+`verdict` from PR 201. Each path must be a pinned source. PR-only performance passes cannot substitute for
+a release-stage candidate and passing verdict tied by the canonical candidate digest. Private paths,
+raw receipt extensions, machine identifiers and distribution URLs never enter the public field allowlist.
+Human change summaries and known limits remain separate reviewed prose.
+
+These local hashes establish consistent archived inputs, not authenticity of arbitrary supplied claims.
+The generator does not contact Apple or GitHub or independently repeat signing/notarization operations.
+Producer adapters in the packaging pipeline must supply genuine native outputs and association receipts;
+retain the existing manual verification until that integration is validated. No production sign-off is
+claimed from the synthetic test receipts.
+
+```sh
+/usr/bin/python3 -B Scripts/generate_release_record.py \
+  --manifest /Volumes/Lacie/AI-Scratch/codex/TASK/record-input.json \
+  --output-dir /Volumes/Lacie/AI-Scratch/codex/TASK/generated-record
+```
+
+Validation: eight new offline tests pass for determinism, privacy allowlisting, every missing receipt,
+changed sources/package, wrong-head CI, failed Xcode results, dSYM mismatch, wrong-package notarization,
+PR-only gate rejection and duplicate JSON. The branch's complete Python suite passes 62 tests.
+Remaining: connect real packaging receipt producers, add a sanitized archived sample and verify exact-head CI.
