@@ -72,3 +72,18 @@ The fresh exporter and receipt adapter are implemented. Physical scorecard/repla
 production replay instrumentation/inventory review, five-run reference calibration and frozen
 budgets remain acceptance work; PR 201 stays draft. Tonight's previously frozen passive kit is
 unchanged by these offline adapters.
+
+## One unattended overnight command
+
+Use `sudo /usr/bin/python3 -IB KIT/Scripts/diagnostics/candidate-reference/overnight.py --manifest KIT/manifest.json --execute`.
+The frozen kit verifies itself, launches a detached bounded child and holds a temporary sleep assertion.
+Terminal may close after startup. No scheduled automation, settings mutation, profiler or upload is involved.
+The child runs all 25 reference windows, assembles the observations and writes one `REPORT.md`, `report.json`,
+source hashes and status alongside the campaign. A five-hour overall ceiling supplements each stage's safety
+limits. A timeout requests controlled cleanup before terminating only its own child process group.
+
+A collection/analysis failure stays explicit. Success means complete measurements, never a frozen-policy or
+protection pass. Current baseline 5142 does not include 02a. Interactive protection-mode/UI checks and tests
+requiring an uninstalled candidate appear as pending in the report; the launcher does not manufacture them.
+The report preserves the original evidence paths. Running the same command twice refuses to overwrite them.
+Use the launcher's default dry plan without `--execute` to inspect the report path and maximum runtime.
