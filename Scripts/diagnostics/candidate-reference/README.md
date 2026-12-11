@@ -33,8 +33,8 @@ It emits measured repetitions and hashes of their original sample files. It does
 `validate-installed-scorecard.py --expected-build BUILD --gate-manifest MANIFEST --gate-output FRESH.json`
 records the explicitly selected installed fixtures. Add `--strict` only when Strict Mode is already on.
 The recorder verifies the signed installed candidate before and after the run. It does not change
-settings, acknowledge incidents, modify incident history or update repository progress documents
-in gate mode. It does not import old PASS rows. Skips, field evidence, missing matches and unfinished
+settings, acknowledge or rewrite existing incidents, or update repository progress documents
+in gate mode. Executed fixtures can append new findings through Nick normally. It does not import old PASS rows. Skips, field evidence, missing matches and unfinished
 rows cannot become fresh gate evidence. Each successful observation includes the fixture digest,
 observation window and durable matched-record/prevention proof. Deletion retains both creation
 and deletion evidence. Keep these potentially identifying artifacts local.

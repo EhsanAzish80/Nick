@@ -1291,7 +1291,7 @@ def main() -> int:
 
     if gate_identity is not None:
         gate_capture.finish(results, gate_proofs, decode_privileged_payload(SETTINGS.read_bytes()))
-        print(f"Fresh machine evidence written to {args.gate_output}; history unchanged.")
+        print(f"Fresh machine evidence written to {args.gate_output}; existing incidents were not edited.")
         return 0
     results = retain_completed_results(old_results, results)
     update_progress(techniques, results)

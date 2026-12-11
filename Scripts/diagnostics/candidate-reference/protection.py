@@ -119,7 +119,9 @@ def adapt(identity, settings_digest, inventory, scorecards, replays):
         raise ValueError("Missing, duplicate or unexpected protection cases")
     return dict(scorecard=dict(identity=identity, complete=True, rows=rows),
                 replay=dict(identity=identity, complete=True, events=events),
-                inventory_sha256=digest(inventory))
+                inventory_sha256=digest(inventory),
+                source_report_sha256s=dict(scorecards=[digest(r) for r in scorecards],
+                                          replays=[digest(r) for r in replays]))
 
 
 def main():
