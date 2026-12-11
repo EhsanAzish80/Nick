@@ -24,3 +24,7 @@ Give Nick's call sites one consistent way to request verified identity facts for
 ## Evidence and rollback
 
 Attach the purpose-to-requirement matrix and redacted comparison. Revert an individual caller migration if it changes a decision; preserve its regression case.
+
+## Preparatory audit
+
+The [source inventory and migration contract](03-identity-policy-inventory.md) records the current purpose-specific requirements, cache lifetimes and unresolved policy decisions. This preparation does not satisfy the policy-decision or service acceptance checks above. Consumer migrations remain after the agreed prerequisites.
