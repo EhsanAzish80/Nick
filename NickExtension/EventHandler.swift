@@ -23,10 +23,10 @@ import os
 ///
 /// **Threading rule:**
 /// - `handle(message:)` is called on the ES-internal serial queue.
-/// - ALL data is extracted from `message` synchronously before returning.
-/// - `esClient?.respond(to:allow:)` is called synchronously.
-/// - Only value-typed copies are passed to `dispatchQueue.async` blocks —
-///   the `UnsafePointer<es_message_t>` is NEVER captured in an async closure.
+/// - Immediate paths copy ES data before returning and respond on the callback.
+/// - Credential/prelaunch workers use the explicit RetainedMessage owner; its
+///   worker and independent watchdog arbitrate through DeferredAuthReply.
+/// - Observation blocks on dispatchQueue receive copied values, not ES pointers.
 final class ESEventHandler {
 
     // MARK: - Dependencies
