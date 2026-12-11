@@ -27,3 +27,48 @@ The sensor preserves initial lifetime high-water marks as well as sampled and in
 assemble.py reads the recorded identity, all 75 phase captures and workload receipts. It rejects missing phases, changed settings or processes, termination reports, unavailable timing, missed offered-rate minimums and unproven volume completion. A volume result must correlate one newly completed scan with the expected 69 files.
 
 It emits measured repetitions and hashes of their original sample files. It does not invent a frozen policy or installed protection replay. Review the raw five-run distributions, freeze the numeric budgets and full scorecard/replay inventory, then evaluate the combined candidate gate. PR 01 stays draft until that physical reference and protection acceptance are complete.
+
+## Protection adapters (separate from the passive campaign)
+
+`validate-installed-scorecard.py --expected-build BUILD --gate-manifest MANIFEST --gate-output FRESH.json`
+records the explicitly selected installed fixtures. Add `--strict` only when Strict Mode is already on.
+The recorder verifies the signed installed candidate before and after the run. It does not change
+settings, acknowledge incidents, modify incident history or update repository progress documents
+in gate mode. It does not import old PASS rows. Skips, field evidence, missing matches and unfinished
+rows cannot become fresh gate evidence. Each successful observation includes the fixture digest,
+observation window and durable matched-record/prevention proof. Deletion retains both creation
+and deletion evidence. Keep these potentially identifying artifacts local.
+
+`protection.py` combines fresh scorecard reports and **production decision observations** with a
+reviewed inventory. Inputs use `--identity`, `--settings-except-mode-sha256`, `--inventory`, repeated
+`--scorecard`/`--replay` and a fresh `--output`. The inventory's `scorecard_rows` entries contain `id`
+and `fixture_sha256`. Its `replay_events` entries contain `id`, `fixture_sha256` and `producer_sha256`.
+Use the same IDs and expectations in the versioned gate policy. Inventory and policy changes must
+be reviewed with the PR. Exact inventories reject missing, duplicate or unexpected cases.
+
+Each replay report has schema=1, kind=production-decision-replay, complete, identity,
+inventory_sha256 and events. Each event carries all seven `DECISIONS` fields from candidate_gate.py,
+an observation_artifact JSON path and observation_sha256. That artifact must independently contain
+the same fields, id, complete, identity, fixture_sha256 and producer_sha256 from the actual production
+replay harness. The adapter checks artifact bytes and provenance; it does not execute manifest
+commands. Preserve the raw producer output and review its source. These local digests bind artifacts,
+but are not signatures or remote attestation. A supplied identity is not proof of an installed replay.
+
+An XCTest success alone is deliberately insufficient: the current app-side ReplayHarnessTests do
+not measure kernel authorized flags or ES response ownership. Do not synthesize those fields from
+expected outcomes. Until the production replay producer supplies every required observation, the
+combined protection gate cannot pass. Adapter tests use explicitly synthetic receipts and establish
+validation behavior only.
+
+Normal and strict scorecards record their actual raw settings digests. Their candidate binary,
+rules, OS and Mac must match. The only allowed configuration difference is `strictModeEnabled`;
+`blockingKillSwitch` must be explicitly false. Derive the expected settings-except-mode digest from
+the decoded candidate settings snapshot, preserving every other key. Mode switching remains an
+explicit operator step outside the adapter. A mode's settings must remain byte-identical during
+its capture. The combined output binds both sections to the performance candidate identity while
+retaining the source files as provenance. No individual report can substitute for the full inventory.
+
+The fresh exporter and receipt adapter are implemented. Physical scorecard/replay evidence,
+production replay instrumentation/inventory review, five-run reference calibration and frozen
+budgets remain acceptance work; PR 201 stays draft. Tonight's previously frozen passive kit is
+unchanged by these offline adapters.

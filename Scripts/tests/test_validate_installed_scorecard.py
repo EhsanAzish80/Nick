@@ -576,6 +576,19 @@ class InstalledBuildTests(unittest.TestCase):
         self.assertEqual(app, MODULE.EXPECTED_BUILD)
         self.assertEqual(set(extensions), set(MODULE.EXPECTED_EXTENSIONS))
 
+    def test_installed_build_header_uses_explicit_candidate_build(self):
+        build = "5142"
+        output = self.EXTENSION_OUTPUT.replace(MODULE.EXPECTED_BUILD, build)
+        with tempfile.TemporaryDirectory(prefix="nick-build-header-") as directory:
+            info = Path(directory) / "Info.plist"
+            info.write_bytes(plistlib.dumps({"CFBundleVersion": build}))
+            completed = subprocess.CompletedProcess([], 0, output, "")
+            with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
+                app, _ = MODULE.installed_build_header(info, expected_build=build)
+                self.assertEqual(app, build)
+                with self.assertRaises(RuntimeError):
+                    MODULE.installed_build_header(info, expected_build="5139")
+
     def test_installed_build_header_refuses_any_component_mismatch(self):
         output = self.EXTENSION_OUTPUT.replace(f"NickNetFilter (5.1.0/{MODULE.EXPECTED_BUILD})",
                                                "NickNetFilter (5.1.0/5068)")
