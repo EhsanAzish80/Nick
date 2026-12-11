@@ -15,9 +15,13 @@ Make the Endpoint Security handler reviewable by separating exec, file, credenti
 ## Acceptance
 
 - [ ] Reference and candidate produce identical allow/deny decisions, authorized flags, ordered findings and durable outcomes on every replay.
-- [ ] Every AUTH path attempts exactly one response. Existing deferred-ownership and watchdog regressions pass.
+- [ ] Every AUTH path selects exactly one final outcome; only the existing bounded same-decision communication-error retry is permitted. Existing deferred-ownership and watchdog regressions pass.
 - [ ] Full Xcode suite and exact-head CI pass. The installed candidate clears the performance and protection checks for the affected paths.
 
 ## Evidence and rollback
 
 Attach the event-to-handler map, a redacted before/after comparison and test totals for the tested commit. Revert the affected extraction if its replay diverges, then rerun that family and the full equivalence suite.
+
+## Preparation
+
+See the [event, reply-ownership and extraction contract](08-handler-extraction-contract.md). Refresh it against accepted 02b routing before moving the first family; preparation does not satisfy replay or installed-validation acceptance.
