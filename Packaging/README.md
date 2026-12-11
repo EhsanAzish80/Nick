@@ -134,7 +134,7 @@ Once the installed gate artifacts exist, finalize the record in one command; no 
 `--capture-ci` reads GitHub's native check-run API for the exact source commit. The latest attempt of each
 required check must be completed successfully, from the pinned GitHub Actions/SonarQube Cloud app identity. Alternatively supply `--ci-native` with the saved API output.
 The test session must match the source commit/build, and modified result bundles are rejected. Protection
-uses PR 201's adapted evidence; performance requires its exact candidate-bound release-stage verdict.
+uses PR 201's adapted evidence and must equal the exact scorecard/replay sections used in the gated candidate; performance requires its exact candidate-bound release-stage verdict.
 Missing required receipts produce an incomplete record and exit 2. Changed provenance or malformed native evidence stops earlier with a nonzero exit. Source logs and the generated private record
 retain details; the public Markdown/JSON uses a closed allowlist without private paths or distribution URLs.
 

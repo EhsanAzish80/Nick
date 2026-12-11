@@ -170,6 +170,11 @@ def generate(spec):
             inventory.append(dict(role=kind, path=str(p), sha256=actual_sha))
         except (OSError, ValueError, KeyError, TypeError) as error:
             errors.append(kind + ': ' + str(error))
+    if 'protection' in receipts and 'performance' in receipts:
+        adapted=load(receipts['protection']['payload']['adapted_evidence'])
+        gated=load(receipts['performance']['payload']['candidate'])
+        if any(adapted.get(section)!=gated.get(section) for section in ('scorecard','replay')):
+            errors.append('Protection report differs from the evidence used in the candidate gate')
     record = dict(schema=1, identity=identity, version=spec['version'], channel=spec['channel'],
         complete=not errors, ready_for_maintainer_review=not errors, signoff_ready=False,
         manual_verification_required=True, publication_authorized=False,

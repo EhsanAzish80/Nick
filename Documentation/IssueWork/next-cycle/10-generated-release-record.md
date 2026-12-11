@@ -80,7 +80,7 @@ public record. Neither complete data nor successful command capture authorizes s
 The native integration is exercised with synthetic command outputs: successful changed-hash stapling chain,
 wrong-package rejection before staple, skipped notarization, dirty/changed source, dSYM mismatch, latest CI
 failure, native test counts, complete producer-to-record join and modified xcresult rejection. Python suite:
-75 tests pass. `zsh -n Packaging/release.sh` passes. A real new packaging/notarization run is intentionally
+76 tests pass. `zsh -n Packaging/release.sh` passes. A real new packaging/notarization run is intentionally
 pending the next authorized candidate build; no installer was built or submitted for this tooling work.
 
 The required CI producers are pinned to GitHub Actions and SonarQube Cloud's actual app identities, not
@@ -92,3 +92,6 @@ Native execution is restricted to fixed command forms with typed canonical-path/
 Lexical confinement occurs before filesystem resolution/probing, with a second guard against symlink escapes.
 All native integration fixtures exercise that same command validator; outside/relative/option-like paths and
 unrecognized commands are rejected. These guards address the new-head Sonar input-validation findings.
+
+The release record also requires the attached protection sections to equal the scorecard/replay sections
+actually used by the passing candidate gate. A different observation from the same build is rejected.

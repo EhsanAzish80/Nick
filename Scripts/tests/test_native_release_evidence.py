@@ -132,7 +132,7 @@ class NativeReleaseEvidenceTests(unittest.TestCase):
             for i,name in enumerate(spec['required_ci'])]))
         protection=self.root/'protection.json';m.write(protection,dict(scorecard=dict(identity=identity,complete=True,rows=[{'id':'synthetic'}]),
                                                                     replay=dict(identity=identity,complete=True,events=[{'id':'synthetic'}])))
-        candidate=self.root/'candidate.json';m.write(candidate,dict(identity=identity,stage='release'))
+        candidate=self.root/'candidate.json';m.write(candidate,dict(identity=identity,stage='release',**m.record.load(protection)))
         verdict=self.root/'verdict.json';m.write(verdict,dict(stage='release',passed=True,candidate_sha256=m.record.canonical(m.record.load(candidate))))
         inputs=self.root/'validation.json';m.write(inputs,dict(source_commit='a'*40,ci_native=str(ci),
             xcode_session=str(test_output/'test-session.json'),protection=str(protection),candidate=str(candidate),verdict=str(verdict)))

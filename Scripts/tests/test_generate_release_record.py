@@ -24,7 +24,7 @@ class ReleaseRecordTests(unittest.TestCase):
             xcode=dict(total=10,passed=9,skipped=1,failed=0),
             symbols=dict(components={key:dict(binary_uuids={'arm64':uuid},dsym_uuids={'arm64':uuid}) for key in ('Nick','NickExtension','NickNetFilter')}))
         self.protection=self.write('adapted.json',dict(scorecard=dict(identity=self.identity,complete=True,rows=[{'id':'synthetic'}]),replay=dict(identity=self.identity,complete=True,events=[{'id':'synthetic'}])))
-        self.candidate=self.write('candidate.json',dict(identity=self.identity,stage='release'))
+        self.candidate=self.write('candidate.json',dict(identity=self.identity,stage='release',**m.load(self.protection)))
         self.verdict=self.write('verdict.json',dict(stage='release',passed=True,candidate_sha256=m.canonical(m.load(self.candidate))))
         payloads['protection']=dict(adapted_evidence=str(self.protection))
         payloads['performance']=dict(candidate=str(self.candidate),verdict=str(self.verdict))
@@ -90,6 +90,15 @@ class ReleaseRecordTests(unittest.TestCase):
         data=m.load(self.root/'notarization-producer.json');data['sha256']='b'*64
         self.receipt('notarization',data)
         self.assertIn('not accepted',' '.join(m.generate(self.spec)[0]['failures']))
+
+    def test_same_build_protection_must_be_the_exact_gated_observation(self):
+        observed=m.load(self.protection)
+        observed['replay']['events']=[{'id':'different-observation'}]
+        self.write(self.protection.name,observed)
+        self.receipt('protection',dict(adapted_evidence=str(self.protection)))
+        report,_=m.generate(self.spec)
+        self.assertFalse(report['complete'])
+        self.assertIn('used in the candidate gate',' '.join(report['failures']))
 
     def test_duplicate_fields_are_rejected(self):
         p=self.root/'duplicate.json';p.write_text('{"build":1,"build":2}')

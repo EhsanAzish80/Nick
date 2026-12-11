@@ -1,9 +1,9 @@
 {
   "fixture_source": "Scripts/tests/test_generate_release_record.py",
-  "fixture_source_sha256": "ea8e5596f66bba719901751c5dd73a369dcd5888ac8f62e2f8f4824e84a11cd3",
+  "fixture_source_sha256": "514f29f439ab41645139e64e8afe21904993a0ba706328934544d410c30d3e0e",
   "missing_in_incomplete_example": "xcode",
   "native_fixture_source": "Scripts/tests/test_native_release_evidence.py",
-  "native_fixture_source_sha256": "9668ac76ca7b1d8b1568119730e6fb85cb74e68ad280e4ee7ebe033f714e3650",
+  "native_fixture_source_sha256": "13a9da77ea4f5225f1b2117828c1dafcbf550e3f2dd2bf575c639439bc41b30e",
   "receipt_roles": [
     "notarization",
     "stapling",
