@@ -28,3 +28,5 @@ Attach the purpose-to-requirement matrix and redacted comparison. Revert an indi
 ## Preparatory audit
 
 The [source inventory and migration contract](03-identity-policy-inventory.md) records the current purpose-specific requirements, cache lifetimes and unresolved policy decisions. This preparation does not satisfy the policy-decision or service acceptance checks above. Consumer migrations remain after the agreed prerequisites.
+
+The [cache invalidation review](03-cache-invalidation-review.md) records current gaps, four executed cache regressions and the remaining shared-service test matrix.

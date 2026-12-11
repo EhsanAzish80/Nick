@@ -69,7 +69,8 @@ final class SignatureValidator: @unchecked Sendable {
     ///
     /// Results are cached for `cacheTTL` seconds (default: 5 minutes). After the
     /// TTL expires the binary is re-evaluated on the next call. The cache key is
-    /// the absolute path string; there is no inode-based staleness check.
+    /// the absolute path plus device/inode, size and modification time; a changed
+    /// file identity forces re-evaluation before the TTL expires.
     ///
     /// - Parameter binaryPath: Absolute path to the Mach-O binary.
     /// - Returns: A `SigningStatus` value describing the binary's signing state.

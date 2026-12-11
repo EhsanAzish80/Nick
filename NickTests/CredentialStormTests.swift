@@ -113,4 +113,77 @@ final class CredentialStormTests: XCTestCase {
         cache.complete(101, value: 101, cache: false, now: 0)
         guard case .load = cache.lookupOrReserve(101, now: 0) else { return XCTFail("Changed image result cached") }
     }
+    func testPositiveAttributionExpiresAtExactBoundaryAndRefreshes() {
+        let cache = BoundedAttributionCache<String, String>(ttl: 5)
+        guard case .load = cache.lookupOrReserve("image", now: 10) else { return XCTFail() }
+        cache.complete("image", value: "validated", now: 11)
+        guard case .hit(let value) = cache.lookupOrReserve("image", now: 15.999) else { return XCTFail() }
+        XCTAssertEqual(value, "validated")
+        guard case .load = cache.lookupOrReserve("image", now: 16) else {
+            return XCTFail("An expired positive attribution must be revalidated")
+        }
+        cache.complete("image", value: nil, now: 16)
+        guard case .hit(let value) = cache.lookupOrReserve("image", now: 17) else { return XCTFail() }
+        XCTAssertNil(value, "A failed refresh must not recover the old positive result")
+    }
+
+    func testChangedImageCompletionReleasesReservationWithoutPublishingTrust() {
+        let cache = BoundedAttributionCache<String, String>(maximumInFlight: 1)
+        guard case .load = cache.lookupOrReserve("old-image", now: 1) else { return XCTFail() }
+        cache.complete("old-image", value: "stale", cache: false, now: 2)
+        XCTAssertEqual(cache.snapshot()["inFlight"] as? Int, 0)
+        XCTAssertEqual(cache.snapshot()["entries"] as? Int, 0)
+        guard case .load = cache.lookupOrReserve("new-image", now: 2) else { return XCTFail() }
+        cache.complete("new-image", value: "fresh", now: 2)
+        guard case .load = cache.lookupOrReserve("old-image", now: 3) else {
+            return XCTFail("Discarded result became trusted")
+        }
+        cache.complete("old-image", value: nil, cache: false, now: 3)
+    }
+
+    func testBusyAttributionDoesNotPoisonRetryAfterCapacityReturns() {
+        let cache = BoundedAttributionCache<String, String>(maximumInFlight: 1)
+        guard case .load = cache.lookupOrReserve("first", now: 1) else { return XCTFail() }
+        guard case .busy = cache.lookupOrReserve("second", now: 1) else { return XCTFail() }
+        cache.complete("first", value: nil, now: 1)
+        guard case .load = cache.lookupOrReserve("second", now: 2) else {
+            return XCTFail("Busy must remain retryable, without a fabricated cached result")
+        }
+        cache.complete("second", value: "validated", now: 2)
+        guard case .hit(let value) = cache.lookupOrReserve("second", now: 3) else { return XCTFail() }
+        XCTAssertEqual(value, "validated")
+    }
+
+    func testConcurrentEquivalentAttributionMissesReserveExactlyOneValidation() {
+        let cache = BoundedAttributionCache<String, String>()
+        let counts = AttributionLookupCounts()
+        DispatchQueue.concurrentPerform(iterations: 128) { _ in
+            switch cache.lookupOrReserve("same-image", now: 1) {
+            case .load: counts.record(load: true)
+            case .busy: counts.record(load: false)
+            case .hit: counts.recordUnexpectedHit()
+            }
+        }
+        XCTAssertEqual(counts.loads, 1)
+        XCTAssertEqual(counts.busy, 127)
+        XCTAssertEqual(counts.hits, 0)
+        XCTAssertEqual(cache.snapshot()["inFlight"] as? Int, 1)
+        cache.complete("same-image", value: "validated", now: 2)
+        guard case .hit(let value) = cache.lookupOrReserve("same-image", now: 3) else { return XCTFail() }
+        XCTAssertEqual(value, "validated")
+        XCTAssertEqual(cache.snapshot()["inFlight"] as? Int, 0)
+    }
+
+}
+
+// Read after concurrentPerform has joined every worker.
+private final class AttributionLookupCounts: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var loads = 0
+    private(set) var busy = 0
+    private(set) var hits = 0
+    func record(load: Bool) {
+        lock.withLock { if load { loads += 1 } else { busy += 1 } }
+    }
+    func recordUnexpectedHit() { lock.withLock { hits += 1 } }
 }
