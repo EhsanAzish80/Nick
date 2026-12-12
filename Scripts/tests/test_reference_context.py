@@ -116,6 +116,30 @@ class ReferenceContextTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'VM runtime'):
             guard.check(60)
 
+    def test_real_observer_command_keeps_full_executable_names_without_arguments(self):
+        class Stop:
+            done = False
+            def is_set(self):
+                return self.done
+            def wait(self, seconds):
+                self.done = True
+        def output(command, **kwargs):
+            if command[0] == '/bin/ps':
+                self.assertIn('-ww', command)
+                self.assertIn('pid=,ppid=,comm=,%cpu=', command)
+                return '1 0 /sbin/launchd 0\n100 1 /usr/bin/Python 20\n200 1 /Applications/UTM.app/bin/qemu-system-aarch64 0\n'
+            return 'BackupSession = { Running = 0; };'
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory)/'context.jsonl'
+            with patch.object(context.os, 'getpid', return_value=100), \
+                 patch.object(context.subprocess, 'check_output', side_effect=output):
+                context.observe(Stop(), destination)
+            row = json.loads(destination.read_text())
+            self.assertTrue(row['complete'])
+            self.assertEqual(row['vm_process_count'], 1)
+            self.assertEqual(row['development_cpu_percent'], 0)
+            self.assertNotIn('/Applications', json.dumps(row))
+
     def test_observer_publishes_failure_to_live_guard_without_claiming_quiet(self):
         class Stop:
             done = False

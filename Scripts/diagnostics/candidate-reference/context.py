@@ -141,7 +141,7 @@ def observe(stop, destination, on_row=None):
             row = dict(time=time.time(), monotonic=shared_monotonic(), complete=False,
                        process_context_schema=SCHEMA)
             try:
-                output = subprocess.check_output(["/bin/ps", "-axo", "pid=,ppid=,comm=,%cpu="],
+                output = subprocess.check_output(["/bin/ps", "-ww", "-axo", "pid=,ppid=,comm=,%cpu="],
                                                  text=True, timeout=2)
                 row.update(process_load(output, observer_pid=os.getpid()))
                 backup = subprocess.check_output(["/usr/bin/tmutil", "status"],
