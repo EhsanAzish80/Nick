@@ -56,6 +56,22 @@ class ReviewPacketTests(unittest.TestCase):
         self.assertEqual((self.output / 'source/source.swift').stat().st_mode & 0o777, 0o600)
         packet.verify_packet(self.repo, self.commit, self.output)
 
+    def test_local_replace_refs_cannot_change_pinned_commit(self):
+        original = self.commit
+        (self.repo / "source.swift").write_text("replacement source\n")
+        replacement = self.save()
+        self.git("replace", original, replacement)
+        value = self.build()
+        self.assertEqual(value["source_commit"], original)
+        self.assertEqual((self.output / "source/source.swift").read_text(), "committed source\n")
+
+    def test_replacement_added_after_export_cannot_change_verification(self):
+        self.build()
+        (self.repo / "source.swift").write_text("replacement source\n")
+        replacement = self.save()
+        self.git("replace", self.commit, replacement)
+        packet.verify_packet(self.repo, self.commit, self.output)
+
     def test_tampered_source_and_manifest_cannot_override_git(self):
         self.build()
         (self.output / 'source/source.swift').write_text('changed')

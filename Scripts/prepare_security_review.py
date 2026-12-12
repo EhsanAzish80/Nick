@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 GIT = "/usr/bin/git"
-GIT_ENV = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
+GIT_ENV = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1")
 REPOSITORY = Path(__file__).resolve().parents[1]
 SCOPE = "Documentation/Review/security-review-boundaries.json"
 REQUIRED = {"xpc", "endpoint", "identity", "storage", "remediation", "network", "email", "updates", "ui"}

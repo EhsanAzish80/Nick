@@ -128,6 +128,8 @@ python3 -B Scripts/prepare_security_review.py --commit FULL_COMMIT_ID --output /
 python3 -B Scripts/prepare_security_review.py --commit FULL_COMMIT_ID --verify /Volumes/Lacie/AI-Scratch/codex/UNIQUE_TASK/source-preview
 ```
 
+Export and verification ignore local Git replacement refs, so a development
+replacement cannot substitute a different tree under the pinned commit identity.
 Verification compares every file with the independently selected commit, rejects
 extra files and altered instructions, and keeps readiness/approval flags false.
 Exports omit Git metadata and executable permissions. Historical fixture tests
