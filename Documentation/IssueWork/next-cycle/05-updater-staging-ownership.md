@@ -21,3 +21,10 @@ Prevent ransomware false alerts when a verified updater finishes staging resourc
 ## Evidence and rollback
 
 Attach the redacted replay matrix and signed-build protection results. Revert the shared matcher to the prior scoped updater checks if the evidence shows a coverage change.
+
+## Independent preparation
+
+The [38-row updater reference contract](05-updater-reference-contract.md) captures
+current pure-policy decisions and the existing external validation gate. This
+is a comparison foundation, not a generic ownership rollout, installed update
+result or protection scorecard pass.
