@@ -20,7 +20,7 @@ from shared_clock import monotonic as shared_monotonic
 from distributions import health_interval
 from identity import runtime_rules_hash
 from health import decode as decode_health
-from context import observe
+from context import observe, QuietContextGuard
 REPRO = HERE.parent / "backup-repro"
 sys.path.insert(0, str(REPRO))
 spec = importlib.util.spec_from_file_location("backup_sensor", REPRO / "repro.py")
@@ -110,6 +110,7 @@ def main():
     parser.add_argument("--seconds", required=True, type=int)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--require-quiet-context", action="store_true")
     parser.add_argument("--minimum-seconds", type=int)
     args = parser.parse_args()
     if not 2 <= args.seconds <= 86460:
@@ -192,14 +193,17 @@ def main():
     minimum_free = min(shutil.disk_usage("/").free, shutil.disk_usage(output).free)
     peak_swap_growth = 0
     context_stop = threading.Event()
+    quiet_guard = QuietContextGuard(started) if args.require_quiet_context else None
     context_thread = threading.Thread(target=observe,
-        args=(context_stop, output / "host-context.jsonl"), daemon=True)
+        args=(context_stop, output / "host-context.jsonl", quiet_guard.observe if quiet_guard else None), daemon=True)
     context_thread.start()
     print("Passive evidence:", output, flush=True)
     try:
         with (output / "samples.jsonl").open("x") as raw:
             while True:
                 tick = shared_monotonic()
+                if quiet_guard is not None and samples.count >= 2:
+                    quiet_guard.check(tick)
                 usage = sensor.Usage()
                 if lib.proc_pid_rusage(pid, 4, ctypes.byref(usage)):
                     raise RuntimeError("Process exited or passive rusage failed")

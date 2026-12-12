@@ -127,10 +127,12 @@ def main():
         print("Starting", run.name, flush=True)
         with (run / "console.txt").open("x") as console, (run / "workload.json").open("x") as worker_log:
             try:
-                sampler = subprocess.Popen([sys.executable, "-IB", str(HERE / "collect.py"),
+                capture_command = [sys.executable, "-IB", str(HERE / "collect.py"),
                     "--execute", "--expected-build", expected, "--seconds", str(duration + 60),
-                    "--minimum-seconds", str(duration), "--output", str(capture)],
-                    stdout=console, stderr=subprocess.STDOUT)
+                    "--minimum-seconds", str(duration), "--output", str(capture)]
+                if item["workload"] == "quiet-idle":
+                    capture_command.append("--require-quiet-context")
+                sampler = subprocess.Popen(capture_command, stdout=console, stderr=subprocess.STDOUT)
                 def check():
                     if (output / "STOP").exists():
                         raise RuntimeError("Operator stop")

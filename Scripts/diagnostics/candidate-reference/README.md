@@ -109,3 +109,36 @@ The directory contains status.json, REPORT.md, raw worker receipts and passive
 capture evidence. Collector failure stops the workers; failed diagnostics remain
 labelled incomplete. No original campaign, minimum rate, protection setting,
 incident history, real credential file, installer or release artifact is changed.
+
+### Ambient activity coverage (schema 2)
+
+Reference context now records sampled CPU for cloud, build and development
+processes, plus presence and CPU of recognized VM runtimes (QEMU, Apple
+Virtualization, VMware, Parallels, VirtualBox and common lightweight/container
+VM runners). A UTM library window alone is not a running VM. A recognized VM
+runtime is conservatively incompatible with quiet-idle even at zero reported
+CPU: a guest may perform disk I/O without sustained host CPU. Xcode presence,
+backup activity, build CPU above 1%, cloud CPU above 5%, or development CPU above
+1% also reject quiet-idle. The original build/cloud limits are unchanged.
+
+The observer excludes only its own PID and ancestor chain so collector and
+campaign Python processes do not contaminate their own measurements. Other
+Python/Node/Java/agent processes remain measured. It stores aggregate numbers
+and recognized executable basenames; no command arguments or full process paths.
+`ps` CPU is a sampled operating-system estimate, not device-I/O attribution.
+Unknown runtimes, brief activity between samples and unrelated processes remain
+limitations; these checks cannot prove the whole machine is physically idle.
+
+Quiet captures opt into a live guard: contaminated, malformed or unavailable
+observations latch a failure, and missing publications fail after a bounded
+grace period. This stops the candidate campaign instead of collecting four hours
+that analysis must later reject. The assembler independently enforces the same
+criteria and rejects old context evidence without VM/development coverage.
+No old capture is silently upgraded, no performance minimum is lowered, and
+non-idle workloads are still observed without pretending to be quiet-idle.
+
+Before a corrected run, finish other work and stop guest VMs/container VMs,
+Blossom builds, Xcode and other agent work. Leave the Mac idle throughout. The
+controller does not stop those applications or change protection settings for
+you. The four-hour collection, five-hour ceiling, passive memory/disk/swap
+safeguards, fixed workload rates and manual acceptance gates remain unchanged.

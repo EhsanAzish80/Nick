@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 from candidate_gate import IDENTITY, WORKLOADS, no_duplicates
 from paths import permitted_path, json_input
 from health import expand_sample
+from context import require_quiet_context
 
 
 def read(path):
@@ -70,10 +71,11 @@ def assemble(root, identity):
                        (run / "measurement/host-context.jsonl").read_text().splitlines()]
             if not context or any(not item["complete"] for item in context):
                 raise ValueError("Ambient-load context unavailable")
-            if workload == "quiet-idle" and any(item["backup_running"]
-                    or item["build_cpu_percent"] > 1 or item["cloud_cpu_percent"] > 5
-                    for item in context):
-                raise ValueError("Quiet-idle window contained backup, build or cloud activity")
+            if workload == "quiet-idle":
+                try:
+                    require_quiet_context(context)
+                except ValueError as exc:
+                    raise ValueError(str(run) + ": " + str(exc)) from exc
             measured = summaries["measurement"]
             if measured["unavailable_gate_metrics"]:
                 raise ValueError("Required timing metrics unavailable: " + str(run))
