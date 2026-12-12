@@ -84,3 +84,60 @@ by Gatekeeper.
 The published checksums are recorded in
 `Packaging/Release/v5.1.0/SHA256SUMS.txt`. Recreate that file whenever either
 immutable release artifact changes.
+
+## Generated release evidence (PR 210)
+
+`release.sh` now creates `BUILD_DIR/ReleaseEvidence` before archiving and refuses an uncommitted or
+changed source checkout. Without an explicit `BUILD_DIR`, it requires mounted/writable LaCie and creates
+a unique directory under `/Volumes/Lacie/AI-Scratch/codex`. Existing archive/export/package audits remain.
+No generated evidence step publishes or changes the appcast. Native producers accept canonical absolute
+artifact paths under the approved roots and fixed command forms.
+
+The packaging producer captures the actual notarytool submission JSON and Accepted log, keeps the exact
+submitted package bytes, runs stapling/validation/Gatekeeper, and records the final package hash. Apple's
+submitted hash and the final stapled hash are linked in `package-finalization.json`. A native notarization
+log for a different submission/hash is rejected before stapling. App/extension build numbers and dSYM UUIDs
+are read from the actual staged app/archive using `dwarfdump`. Native command stdout/stderr and source hashes
+remain local. Skipping notarization produces incomplete evidence, never an Accepted substitute.
+
+`ReleaseEvidence/packaging-manifest.json` is generated automatically. Its `packaging-record` is deliberately
+incomplete until tests, exact-head CI and installed protection/performance evidence are available. Existing
+final verification in the maintainer's Terminal remains required: generated records are ready for review,
+not automatic sign-off or publication authorization.
+
+For future explicitly requested test runs, capture native test evidence in one command, with output on LaCie:
+
+```sh
+/usr/bin/python3 -IB Scripts/capture_release_evidence.py test \
+  --project "$PWD" --build BUILD \
+  --output /Volumes/Lacie/AI-Scratch/codex/UNIQUE-TASK/tests
+```
+
+This runs Xcode, records clean source before/after, and preserves the native `.xcresult` summary and every
+result-bundle file hash. Counts come from `xcresulttool`, including Swift Testing and skipped tests. A console
+XCTest summary can count fewer cases; it is not substituted for the complete native result. This producer
+is not run automatically while packaging, and does not install the test app.
+
+Once the installed gate artifacts exist, finalize the record in one command; no hand-written receipt JSON:
+
+```sh
+/usr/bin/python3 -IB Scripts/capture_release_evidence.py finalize \
+  --packaging-manifest /Volumes/Lacie/AI-Scratch/codex/TASK/build/ReleaseEvidence/packaging-manifest.json \
+  --xcode-session /Volumes/Lacie/AI-Scratch/codex/TASK/tests/test-session.json \
+  --capture-ci \
+  --protection /Volumes/Lacie/AI-Scratch/codex/TASK/protection.json \
+  --candidate /Volumes/Lacie/AI-Scratch/codex/TASK/candidate.json \
+  --verdict /Volumes/Lacie/AI-Scratch/codex/TASK/verdict.json \
+  --output /Volumes/Lacie/AI-Scratch/codex/TASK/final-record
+```
+
+`--capture-ci` reads GitHub's native check-run API for the exact source commit. The latest attempt of each
+required check must be completed successfully, from the pinned GitHub Actions/SonarQube Cloud app identity. Alternatively supply `--ci-native` with the saved API output.
+The test session must match the source commit/build, and modified result bundles are rejected. Protection
+uses PR 201's adapted evidence and must equal the exact scorecard/replay sections used in the gated candidate; performance requires its exact candidate-bound release-stage verdict.
+Missing required receipts produce an incomplete record and exit 2. Changed provenance or malformed native evidence stops earlier with a nonzero exit. Source logs and the generated private record
+retain details; the public Markdown/JSON uses a closed allowlist without private paths or distribution URLs.
+
+The optional `RELEASE_VALIDATION_INPUTS` environment variable lets an existing pipeline provide the same
+input paths in one JSON object (`source_commit`, `ci_native`, `xcode_session`, `protection`, `candidate`, `verdict`).
+`release.sh` then calls the same finalizer. This is an evidence join, not a release/publish action.

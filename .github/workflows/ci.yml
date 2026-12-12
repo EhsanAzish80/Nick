@@ -54,6 +54,9 @@ jobs:
       - name: Validate repository
         run: ./Scripts/validate-repository.sh
 
+      - name: Test release evidence tooling
+        run: python3 -B -m unittest discover -s Scripts/tests -p "test_*release*.py" -v
+
       - name: Decide whether to run the YARA gate
         id: yara-gate
         env:
