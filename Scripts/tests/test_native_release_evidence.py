@@ -29,7 +29,7 @@ class NativeReleaseEvidenceTests(unittest.TestCase):
             bundle=self.app if name=='Nick' else self.app/'Contents/Library/SystemExtensions'/(executable+'.systemextension')
             binary=bundle/'Contents/MacOS'/executable;binary.parent.mkdir(parents=True);binary.write_bytes(b'SYNTHETIC MACH-O')
             (bundle/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(CFBundleVersion='9999',CFBundleShortVersionString='9.9.9',CFBundleExecutable=executable)))
-            dsym=self.archive/'dSYMs'/(executable+'.dSYM')/'Contents/Resources/DWARF'/executable
+            dsym=self.archive/'dSYMs'/(bundle.name+'.dSYM')/'Contents/Resources/DWARF'/executable
             dsym.parent.mkdir(parents=True);dsym.write_bytes(b'SYNTHETIC SYMBOLS')
         self.evidence=self.root/'evidence';self.evidence.mkdir()
         m.write(self.evidence/'source-context.json',self.context)
@@ -72,6 +72,16 @@ class NativeReleaseEvidenceTests(unittest.TestCase):
         chain=m.record.load(self.evidence/'package-finalization.json')
         self.assertEqual(chain['submission_sha256'],self.before)
         self.assertEqual(m.record.sha(Path(chain['submitted_package'])),self.before)
+
+    def test_symbols_use_xcode_product_bundle_names(self):
+        self.capture()
+        actual={Path(argv[-1]).relative_to(self.archive/"dSYMs").as_posix()
+                for argv in self.calls if argv[:2]==["/usr/bin/dwarfdump","--uuid"]
+                and Path(argv[-1]).is_relative_to(self.archive/"dSYMs")}
+        self.assertEqual(actual, {
+            "Nick.app.dSYM/Contents/Resources/DWARF/Nick",
+            "com.ehsanazish.nick.NickExtension.systemextension.dSYM/Contents/Resources/DWARF/com.ehsanazish.nick.NickExtension",
+            "com.ehsanazish.nick.NickNetFilter.systemextension.dSYM/Contents/Resources/DWARF/com.ehsanazish.nick.NickNetFilter"})
 
     def test_rejected_hash_never_reaches_stapler(self):
         self.bad_notary=True

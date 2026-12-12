@@ -139,7 +139,9 @@ def capture_symbols(app, archive, output, identity):
         if str(metadata['CFBundleVersion']) != identity['build'] or metadata['CFBundleExecutable'] != executable:
             raise ValueError('App/extension build or executable mismatch')
         binary=record.path(bundle/'Contents/MacOS'/executable)
-        dsym=record.path(archive/'dSYMs'/(executable+'.dSYM')/'Contents/Resources/DWARF'/executable)
+        # Xcode names dSYM bundles after the product bundle (including its suffix),
+        # while the DWARF member keeps the executable name.
+        dsym=record.path(archive/'dSYMs'/(bundle.name+'.dSYM')/'Contents/Resources/DWARF'/executable)
         binary_text,first=run(['/usr/bin/dwarfdump','--uuid',str(binary)],output,name+'-binary-uuid')
         dsym_text,second=run(['/usr/bin/dwarfdump','--uuid',str(dsym)],output,name+'-dsym-uuid')
         binary_uuids,dsym_uuids=parse_uuids(binary_text),parse_uuids(dsym_text)

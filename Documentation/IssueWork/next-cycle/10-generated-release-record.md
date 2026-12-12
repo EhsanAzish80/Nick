@@ -95,3 +95,32 @@ unrecognized commands are rejected. These guards address the new-head Sonar inpu
 
 The release record also requires the attached protection sections to equal the scorecard/replay sections
 actually used by the passing candidate gate. A different observation from the same build is rejected.
+
+
+## Real archive layout validation
+
+A read-only check against the preserved private 5139 archive found that the producer
+looked for executable-named dSYM bundles. Xcode emits `Nick.app.dSYM` and
+`com.ehsanazish.nick.NickExtension.systemextension.dSYM` (likewise NickNetFilter),
+with the executable name retained inside `Contents/Resources/DWARF`. The producer
+now resolves the exact product-bundle name. A corrected synthetic archive fixture
+reproduced the missing-file failure before the fix; an explicit three-component
+regression prevents the former fixture assumption from returning. No fallback
+search or relaxed UUID/build validation was added.
+
+Validation: 23 focused release-tool tests and all 77 Python tests passed. The focused
+release tests now run in CI. Repository validation, whitespace checks and release
+script syntax passed. Native `dwarfdump` matched all three real 5139 component pairs
+on arm64 and x86_64; binary and DWARF hashes matched the preserved archive inventory.
+The archive inventory and symbol-catalog hashes were first checked against their
+preserved status record. Native command outputs and a diagnostic-only summary are
+retained locally. Archives, installers and installed protection were not changed.
+
+This exercises real archive paths and symbol parsing, not a complete packaging or
+release-record run. The old 5139 build used a documented composed source tree; this
+check does not invent a single-commit association or substitute it for the next
+exact-head candidate. In particular, archive binary hashes must be compared with
+the archive inventory, rather than the separately signed packaged-binary catalog.
+The next authorized candidate still needs the full packaging/receipt join and
+installed protection/performance evidence. No signing, notarization, upload or
+publication was performed.
