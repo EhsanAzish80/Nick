@@ -21,3 +21,9 @@ Recognize a verified compiler finalizing its own dependency output during an ord
 ## Evidence and rollback
 
 Attach the redacted old/new fixture decisions, build identity and installed result. Reverting this generalization should restore the scoped clang behavior already verified in #194.
+
+## Independent reference preparation
+
+See the [compiler transaction reference](06-compiler-reference-contract.md).
+The draft uses the accepted clang baseline and adds identity/create/expiry and
+mixed-stream ransomware regressions without broadening compiler exceptions.
