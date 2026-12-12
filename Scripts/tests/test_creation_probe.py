@@ -83,6 +83,15 @@ class CreationProbeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     probe.measure(mode, Path('/unused'), seconds, rate)
 
+    def test_unreviewed_build_argument_is_rejected_before_any_process_or_file_action(self):
+        for value in ['--help', '5142 --help', '9999', '-1', '']:
+            with self.subTest(value=value), patch.object(probe.subprocess, 'Popen') as launch, \
+                 patch.object(probe.os, 'geteuid') as identity:
+                with self.assertRaises(ValueError):
+                    probe.coordinate(Path('/unused'), value)
+                launch.assert_not_called()
+                identity.assert_not_called()
+
     def run_coordinator(self, fail_collector):
         clock = Clock()
         children = []

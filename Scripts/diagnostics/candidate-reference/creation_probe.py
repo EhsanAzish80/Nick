@@ -10,6 +10,8 @@ import sys
 import tempfile
 import time
 
+EXPECTED_BUILD = "5142"
+PYTHON = "/usr/bin/python3"
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from paths import permitted_path
@@ -102,6 +104,8 @@ def write(path, value):
 
 
 def coordinate(output, expected):
+    if expected != EXPECTED_BUILD:
+        raise ValueError("This reviewed diagnostic only supports baseline 5142")
     uid, gid = int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"])
     if os.geteuid() != 0 or uid == 0:
         raise RuntimeError("Launch from your normal user's sudo in Terminal")
@@ -140,8 +144,8 @@ def coordinate(output, expected):
     try:
         caffeinate = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
         with (output / "collector-console.txt").open("x") as console:
-            sampler = subprocess.Popen([sys.executable, "-IB", str(HERE / "collect.py"),
-                "--execute", "--expected-build", expected, "--seconds", "450",
+            sampler = subprocess.Popen([PYTHON, "-IB", str(HERE / "collect.py"),
+                "--execute", "--expected-build", EXPECTED_BUILD, "--seconds", "450",
                 "--minimum-seconds", "300", "--output", str(capture)],
                 stdout=console, stderr=subprocess.STDOUT)
         ready_end = monotonic()+65
@@ -160,7 +164,7 @@ def coordinate(output, expected):
             write(output / "status.json", dict(state="running", stage=name))
             start = monotonic()
             with (output / (name+".json")).open("x") as receipt:
-                worker = subprocess.Popen([sys.executable, "-IB", str(Path(__file__).resolve()),
+                worker = subprocess.Popen([PYTHON, "-IB", str(Path(__file__).resolve()),
                     "--worker", "--mode", mode, "--seconds", str(seconds),
                     "--root", str(fixtures / name)], stdout=receipt,
                     stderr=subprocess.STDOUT, preexec_fn=drop, start_new_session=True)
@@ -239,7 +243,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--execute", action="store_true")
     p.add_argument("--coordinate", type=Path)
-    p.add_argument("--expected-build", default="5142")
+    p.add_argument("--expected-build", choices=(EXPECTED_BUILD,), default=EXPECTED_BUILD)
     p.add_argument("--worker", action="store_true")
     p.add_argument("--mode", choices=("creation-burst", "timer-control"))
     p.add_argument("--root", type=Path)
@@ -261,8 +265,8 @@ def main():
         output.chmod(0o750)
         write(output / "status.json", dict(state="starting"))
         with (output / "console.txt").open("x") as console:
-            child = subprocess.Popen([sys.executable, "-IB", str(Path(__file__).resolve()),
-                "--coordinate", str(output), "--expected-build", a.expected_build],
+            child = subprocess.Popen([PYTHON, "-IB", str(Path(__file__).resolve()),
+                "--coordinate", str(output), "--expected-build", EXPECTED_BUILD],
                 stdout=console, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
         print("Short creation diagnostic started. PID:", child.pid)
         print("Evidence:", output)
