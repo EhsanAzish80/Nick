@@ -51,6 +51,7 @@ struct NickApp: App {
                 EmptyView()
             } else {
                 MainWindowView()
+                    .environment(appDelegate.notificationNavigation)
                     .environment(appDelegate.engine)
                     .environment(appDelegate.xpcClient)
                     .environment(appDelegate.networkProtection)

@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// XPC client that bridges the container app to NickExtension.
     lazy var xpcClient = ExtensionXPCClient()
     lazy var networkProtection = NetworkProtectionManager()
+    let notificationNavigation = NotificationNavigationRequest()
 
     // MARK: - Private
 
@@ -818,6 +819,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// deminiaturization and SwiftUI scene recreation, before navigation is posted.
     func openAlert(_ alertID: UUID?, notificationCenter: NotificationCenter = .default) {
         activationDiagnostics.begin(.notificationOpen)
+        notificationNavigation.request(alertID)
         openMainWindow()
         let userInfo: [AnyHashable: Any]? = alertID.map { ["alertID": $0] }
         notificationCenter.post(name: .nickNavigateToAlert, object: nil, userInfo: userInfo)

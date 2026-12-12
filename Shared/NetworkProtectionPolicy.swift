@@ -498,46 +498,47 @@ enum NetworkProtectionSharedStore {
         systemSupportDirectory.appendingPathComponent(healthFileName)
     }
 
+    struct HealthSnapshot: Equatable, Sendable {
+        let providerVersion: String?
+        let updatedAt: Date?
+    }
+
+    /// Decode one provider record. Version remains available for mismatch
+    /// diagnostics even when the record cannot establish current coverage.
+    static func readHealthSnapshot(
+        fileManager: FileManager = .default,
+        now: TimeInterval = Date().timeIntervalSince1970,
+        expectedProviderVersion: String? = nil
+    ) -> HealthSnapshot {
+        guard let url = healthURL(fileManager: fileManager),
+              let data = fileManager.contents(atPath: url.path),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return HealthSnapshot(providerVersion: nil, updatedAt: nil) }
+        let date: Date?
+        if isCurrentHealth(object, now: now, expectedProviderVersion: expectedProviderVersion),
+           let updatedAt = object["updatedAt"] as? TimeInterval {
+            date = Date(timeIntervalSince1970: updatedAt)
+        } else { date = nil }
+        return HealthSnapshot(providerVersion: object["version"] as? String, updatedAt: date)
+    }
+
     static func hasCurrentHealth(
         fileManager: FileManager = .default,
         now: TimeInterval = Date().timeIntervalSince1970,
         expectedProviderVersion: String? = nil
     ) -> Bool {
-        guard
-            let url = healthURL(fileManager: fileManager),
-            let data = fileManager.contents(atPath: url.path),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else {
-            return false
-        }
-        return isCurrentHealth(
-            object,
-            now: now,
-            expectedProviderVersion: expectedProviderVersion
-        )
+        readHealthSnapshot(fileManager: fileManager, now: now,
+                           expectedProviderVersion: expectedProviderVersion).updatedAt != nil
     }
 
-    /// Returns the provider-authored health timestamp only when the complete
-    /// record passes the same freshness and fail-open checks used by the app.
+    /// Provider-authored timestamp, subject to the existing coverage checks.
     static func currentHealthDate(
         fileManager: FileManager = .default,
         now: TimeInterval = Date().timeIntervalSince1970,
         expectedProviderVersion: String? = nil
     ) -> Date? {
-        guard
-            let url = healthURL(fileManager: fileManager),
-            let data = fileManager.contents(atPath: url.path),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            isCurrentHealth(
-                object,
-                now: now,
-                expectedProviderVersion: expectedProviderVersion
-            ),
-            let updatedAt = object["updatedAt"] as? TimeInterval
-        else {
-            return nil
-        }
-        return Date(timeIntervalSince1970: updatedAt)
+        readHealthSnapshot(fileManager: fileManager, now: now,
+                           expectedProviderVersion: expectedProviderVersion).updatedAt
     }
 
     static func isCurrentHealth(
@@ -558,19 +559,18 @@ enum NetworkProtectionSharedStore {
            object["version"] as? String != expectedProviderVersion {
             return false
         }
+        return isCurrentHealthTimestamp(updatedAt, now: now)
+    }
+
+    /// Shared freshness window for disk snapshots and cached UI presentation.
+    /// This check performs no I/O and preserves the existing thirty-second rule.
+    static func isCurrentHealthTimestamp(_ updatedAt: TimeInterval, now: TimeInterval) -> Bool {
         let age = now - updatedAt
         return age >= 0 && age <= 30
     }
 
     static func providerVersion(fileManager: FileManager = .default) -> String? {
-        guard
-            let url = healthURL(fileManager: fileManager),
-            let data = fileManager.contents(atPath: url.path),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else {
-            return nil
-        }
-        return object["version"] as? String
+        readHealthSnapshot(fileManager: fileManager).providerVersion
     }
 
     static func bundledProviderVersion(in hostBundle: Bundle = .main) -> String? {
