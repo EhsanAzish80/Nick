@@ -21,3 +21,10 @@ Recognize a validated app or helper opening the exact credential store it owns. 
 ## Evidence and rollback
 
 Attach a redacted before/after decision table, the exact tested commit and signed build, and installed results from synthetic stores. Reverting this policy should restore the previous scoped ownership checks without rewriting incident data.
+
+## Independent boundary correction
+
+See the [known-owner team boundary](04-known-owner-team-boundary.md) for the
+existing generic-fallback mismatch, its focused regression scope and the
+separate account/helper/installed gates. Broader generic adoption still follows
+the agreed identity-service prerequisites.
