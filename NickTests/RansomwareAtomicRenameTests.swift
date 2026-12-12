@@ -1,5 +1,6 @@
 import XCTest
 import Darwin
+import CryptoKit
 @testable import Nick
 
 final class RansomwareAtomicRenameTests: XCTestCase {
@@ -843,4 +844,124 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         XCTAssertFalse(routine("/Users/test/Documents/.BC.T_input", "/Users/test/Documents/model.mom"))
     }
 
+    func testUpdaterOwnershipReferenceMatrixPreservesCurrentExceptionBoundaries() throws {
+        let repository = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let url = repository.appendingPathComponent("Scripts/fixtures/updater-ownership-reference.json")
+        let data = try Data(contentsOf: url)
+        XCTAssertLessThan(data.count, 128 * 1024)
+        let fixture = try JSONDecoder().decode(UpdaterOwnershipReference.self, from: data)
+        XCTAssertEqual(fixture.schema, 1)
+        let expectedIDs: Set<String> = [
+            "wa-stage-reported-framework",
+            "wa-stage-direct-resources",
+            "wa-stage-unvalidated-actor",
+            "wa-stage-missing-owner",
+            "wa-stage-wrong-owner",
+            "wa-stage-cross-transaction",
+            "wa-stage-cross-user",
+            "wa-stage-cross-directory",
+            "wa-stage-non-temp-source",
+            "wa-stage-encrypted-output",
+            "wa-stage-wrong-bundle",
+            "wa-stage-outside-installation",
+            "wa-inplace-verified",
+            "wa-inplace-unvalidated-actor",
+            "wa-inplace-unvalidated-updater",
+            "wa-inplace-wrong-team",
+            "wa-inplace-missing-team",
+            "wa-inplace-wrong-updater-app",
+            "wa-inplace-wrong-helper-role",
+            "wa-inplace-source-outside",
+            "wa-inplace-destination-outside",
+            "wa-inplace-neighbor-prefix",
+            "wa-inplace-traversal-escape",
+            "wa-inplace-encrypted-output",
+            "openai-chatgpt-autoupdate",
+            "openai-codex-autoupdate",
+            "openai-chatgpt-updater-role",
+            "openai-unvalidated-actor",
+            "openai-wrong-team",
+            "openai-missing-team",
+            "openai-wrong-helper-role",
+            "openai-missing-helper-identity",
+            "openai-cross-target-app",
+            "openai-source-outside",
+            "openai-destination-outside",
+            "openai-neighbor-prefix",
+            "openai-process-outside",
+            "openai-traversal-escape"
+        ]
+        XCTAssertEqual(Set(fixture.cases.map(\.id)), expectedIDs, "Missing or extra reference rows require review")
+        XCTAssertEqual(fixture.cases.count, expectedIDs.count, "Duplicate rows cannot hide missing coverage")
+        var observations: [[String: Any]] = []
+        for row in fixture.cases {
+            var candidate = false
+            var effectiveException = false
+            switch row.kind {
+            case "whatsapp-staged":
+                candidate = ScopedUpdaterRenamePolicy.matchesWhatsAppStagedResourceRename(
+                    actorIsAppleDitto: row.actorIsAppleDitto == true,
+                    validatedBundleTeam: row.validatedBundleTeam,
+                    source: row.source, destination: row.destination)
+                effectiveException = candidate
+            case "whatsapp-inplace":
+                candidate = ScopedUpdaterRenamePolicy.matchesWhatsAppResourceRename(
+                    actorIsAppleDitto: row.actorIsAppleDitto == true,
+                    updaterValidated: row.updaterValidated == true,
+                    updaterPath: row.updaterPath ?? "", updaterTeamID: row.updaterTeamID,
+                    source: row.source, destination: row.destination)
+                effectiveException = candidate
+            case "openai-sparkle":
+                candidate = ScopedUpdaterRenamePolicy.matchesOpenAISparkleRename(
+                    processPath: row.processPath ?? "", signingID: row.signingID, teamID: row.teamID,
+                    source: row.source, destination: row.destination)
+                // This is the existing handler's external validation gate. A
+                // shape/team match alone never proves a valid Developer ID.
+                effectiveException = candidate && row.developerIDValidated == true
+            default:
+                XCTFail("Unknown reference family: " + row.kind)
+            }
+            XCTAssertEqual(candidate, row.expectedCandidate, row.id + ": policy candidate")
+            XCTAssertEqual(effectiveException, row.expectedException, row.id + ": effective exception")
+            observations.append(["id": row.id, "kind": row.kind,
+                                 "candidate": candidate, "effectiveException": effectiveException])
+        }
+        let receipt: [String: Any] = [
+            "schema": 1, "scope": fixture.scope, "baselineCommit": fixture.baselineCommit,
+            "fixtureSHA256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+            "observations": observations, "installedReplay": false,
+            "nativeSignatureValidation": false, "protectionGatePass": false
+        ]
+        let attachment = XCTAttachment(data: try JSONSerialization.data(withJSONObject: receipt, options: [.sortedKeys]),
+                                       uniformTypeIdentifier: "public.json")
+        attachment.name = "UpdaterOwnershipReference"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+}
+
+private struct UpdaterOwnershipReference: Decodable {
+    let schema: Int
+    let scope: String
+    let baselineCommit: String
+    let cases: [Row]
+    struct Row: Decodable {
+        let id: String
+        let kind: String
+        let source: String
+        let destination: String
+        let expectedCandidate: Bool
+        let expectedException: Bool
+        let actorIsAppleDitto: Bool?
+        let validatedBundleTeam: String?
+        let updaterValidated: Bool?
+        let updaterTeamID: String?
+        let updaterPath: String?
+        let processPath: String?
+        let signingID: String?
+        let teamID: String?
+        let developerIDValidated: Bool?
+    }
 }
