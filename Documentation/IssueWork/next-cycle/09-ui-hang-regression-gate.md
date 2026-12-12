@@ -67,3 +67,40 @@ Local validation: final native xcresult reports 1,284 total tests, 1,281 passed,
 permission skips and zero failures (the XCTest-only console subtotal is 1,282). All 18 entry-point observations
 passed. The four disposable controls behaved as expected. Scalar JSON attachments and a redacted local
 summary are retained on LaCie. These totals establish test-host regressions, not installed UI acceptance.
+
+
+## Diagnostics health read follow-up
+
+Diagnostics rendered the network-health timestamp and provider build through
+synchronous file reads/JSON decoding; the main-actor network refresh performed
+another synchronous health read. A controlled reader in the extracted refresh
+path reproduced main-actor blocking: one native test failed both its off-main
+and live-main-actor assertions before the asynchronous change. This identifies
+a blocking I/O path; it does not establish the cause of every reported stall.
+
+`NetworkProtectionManager` now coalesces concurrent health refreshes onto one
+background task, publishes one decoded provider-version/timestamp snapshot, and
+uses a generation check so a late waiter cannot overwrite a newer snapshot or
+clear its task. Diagnostics renders those cached values instead of reopening the
+health file. A failed read clears the prior timestamp. The observed build remains
+available for mismatch diagnostics even when health is not current.
+
+The shared record validator retains the same active, configuration-version,
+fail-open, expected-build and 0–30 second freshness requirements. The timestamp
+window is a shared pure helper, so cached display values expire on rendering
+without another disk read. No new filter configuration, exception, ES subscription,
+response decision, protected-store write or notification-history mutation is added.
+
+Seven new regressions cover a held read with a responsive main actor, 32 joined
+refreshes sharing one read, missing-data recovery, clearing a previous healthy
+snapshot, cached expiry/future timestamps, observed-but-unhealthy provider builds,
+single-read decoding, malformed/missing data and unchanged validation requirements.
+The preliminary focused run passed 40 tests. On the completed snapshot implementation,
+the full native Xcode run passed **1,291 total: 1,288 passed, three existing skips,
+zero failures**. Repository metadata validation and whitespace checks passed.
+Failing and passing xcresults, native summaries and logs remain on LaCie under
+`Nick-PR09-Health.aqhm5llf`.
+
+This is test-host validation, not installed Studio/M1 opening-route or overall
+latency acceptance. Those checks remain pending for the next authorized private
+candidate. The installed baseline and pinned overnight reference kit are unchanged.

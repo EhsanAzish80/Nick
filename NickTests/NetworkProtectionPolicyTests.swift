@@ -15,6 +15,50 @@ private actor NetworkSubmissionCounter {
 }
 
 final class NetworkProtectionPolicyTests: XCTestCase {
+    func testSingleHealthSnapshotReadKeepsVersionForMismatchAndRejectsMissingOrMalformedData() throws {
+        let good: [String: Any] = ["active": true,
+            "configurationVersion": NetworkProtectionConfiguration.configurationVersion,
+            "failOpen": true, "updatedAt": 100.0, "version": "fixture"]
+        let files = HealthSnapshotFixtureFileManager()
+        files.data = try JSONSerialization.data(withJSONObject: good)
+        let current = NetworkProtectionSharedStore.readHealthSnapshot(fileManager: files, now: 110, expectedProviderVersion: "fixture")
+        XCTAssertEqual(files.reads, 1)
+        XCTAssertEqual(current.providerVersion, "fixture")
+        XCTAssertEqual(current.updatedAt, Date(timeIntervalSince1970: 100))
+        let mismatch = NetworkProtectionSharedStore.readHealthSnapshot(fileManager: files, now: 110, expectedProviderVersion: "other")
+        XCTAssertNil(mismatch.updatedAt)
+        XCTAssertEqual(mismatch.providerVersion, "fixture")
+        let expired = NetworkProtectionSharedStore.readHealthSnapshot(fileManager: files, now: 131, expectedProviderVersion: "fixture")
+        XCTAssertNil(expired.updatedAt)
+        XCTAssertEqual(expired.providerVersion, "fixture")
+        for unavailable in [nil, Data("not JSON".utf8), Data("[]".utf8)] as [Data?] {
+            files.data = unavailable
+            let missing = NetworkProtectionSharedStore.readHealthSnapshot(fileManager: files, now: 110, expectedProviderVersion: "fixture")
+            XCTAssertNil(missing.providerVersion)
+            XCTAssertNil(missing.updatedAt)
+        }
+    }
+
+    func testHealthValidationKeepsExistingFlagsVersionAndFreshnessRequirements() {
+        let valid: [String: Any] = ["active": true,
+            "configurationVersion": NetworkProtectionConfiguration.configurationVersion,
+            "failOpen": true, "updatedAt": 100.0, "version": "fixture"]
+        XCTAssertTrue(NetworkProtectionSharedStore.isCurrentHealth(valid, now: 100, expectedProviderVersion: "fixture"))
+        XCTAssertTrue(NetworkProtectionSharedStore.isCurrentHealth(valid, now: 130, expectedProviderVersion: "fixture"))
+        for now in [99.999, 130.001, .infinity, .nan] {
+            XCTAssertFalse(NetworkProtectionSharedStore.isCurrentHealth(valid, now: now, expectedProviderVersion: "fixture"))
+        }
+        for (key, replacement) in [("active", false), ("failOpen", false),
+            ("configurationVersion", -1), ("version", "other")] as [(String, Any)] {
+            var changed = valid
+            changed[key] = replacement
+            XCTAssertFalse(NetworkProtectionSharedStore.isCurrentHealth(changed, now: 110, expectedProviderVersion: "fixture"), key)
+        }
+        var missing = valid
+        missing.removeValue(forKey: "updatedAt")
+        XCTAssertFalse(NetworkProtectionSharedStore.isCurrentHealth(missing, now: 110, expectedProviderVersion: "fixture"))
+    }
+
     func testListedAddressBehindCleanHostnameRetainsItsOwnEvidence() throws {
         let now = Date(timeIntervalSince1970: 100)
         let snapshot = try XCTUnwrap(NetworkIndicatorSnapshot(domains: [], indicators: [
@@ -1703,5 +1747,15 @@ final class Step9NetworkIncidentPolicyTests: XCTestCase {
             IncidentStore.incidentKey(for: known),
             IncidentStore.incidentKey(for: heuristic)
         )
+    }
+}
+
+
+private final class HealthSnapshotFixtureFileManager: FileManager, @unchecked Sendable {
+    var data: Data?
+    var reads = 0
+    override func contents(atPath path: String) -> Data? {
+        reads += 1
+        return data
     }
 }

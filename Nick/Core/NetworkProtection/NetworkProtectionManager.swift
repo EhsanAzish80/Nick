@@ -23,6 +23,11 @@ final class NetworkProtectionManager {
     private(set) var temporaryAllowedDomains: [String: Date] = [:]
     private(set) var temporaryAllowedAppIdentifiers: [String: Date] = [:]
     private(set) var blockEvents: [NetworkBlockEvent] = []
+    private(set) var healthUpdatedAt: Date?
+    private(set) var healthProviderVersion: String?
+    private let healthReader: @Sendable () -> NetworkProtectionSharedStore.HealthSnapshot
+    @ObservationIgnored private var healthReadTask: Task<NetworkProtectionSharedStore.HealthSnapshot, Never>?
+    @ObservationIgnored private var healthReadGeneration: UInt64 = 0
     var findingHandler: ((NetworkFinding) async -> IncidentIngestOutcome)? {
         didSet {
             guard findingHandler != nil else { return }
@@ -73,7 +78,12 @@ final class NetworkProtectionManager {
         NetworkProtectionSharedStore.eventsURL()
     }, eventReader: @escaping @Sendable (URL) -> [NetworkBlockEvent]? = {
         NetworkBlockEventStore.readValidatedEvents(at: $0)
+    }, healthReader: @escaping @Sendable () -> NetworkProtectionSharedStore.HealthSnapshot = {
+        NetworkProtectionSharedStore.readHealthSnapshot(
+            expectedProviderVersion: NetworkProtectionSharedStore.bundledProviderVersion()
+        )
     }) {
+        self.healthReader = healthReader
         self.eventsURLProvider = eventsURLProvider
         self.eventReader = eventReader
         observationToken = DistributedNotificationCenter.default().addObserver(
@@ -94,6 +104,38 @@ final class NetworkProtectionManager {
 
     var isEnabled: Bool { state == .enabled }
 
+    /// One background file read/JSON decode per refresh burst. Rendering uses
+    /// the published snapshot and a pure freshness check, never the filesystem.
+    func refreshHealthDate() async -> Date? {
+        let task: Task<NetworkProtectionSharedStore.HealthSnapshot, Never>
+        let generation: UInt64
+        if let pending = healthReadTask {
+            task = pending
+            generation = healthReadGeneration
+        } else {
+            healthReadGeneration &+= 1
+            generation = healthReadGeneration
+            task = Task.detached(priority: .utility) { [healthReader] in healthReader() }
+            healthReadTask = task
+        }
+        let snapshot = await task.value
+        // Any waiter can publish first. A late waiter from an older read must
+        // not clear a newer task or overwrite its published health snapshot.
+        if generation == healthReadGeneration {
+            healthUpdatedAt = snapshot.updatedAt
+            healthProviderVersion = snapshot.providerVersion
+            healthReadTask = nil
+        }
+        return snapshot.updatedAt
+    }
+
+    func currentHealthDate(now: TimeInterval = Date().timeIntervalSince1970) -> Date? {
+        guard let date = healthUpdatedAt,
+              NetworkProtectionSharedStore.isCurrentHealthTimestamp(date.timeIntervalSince1970, now: now)
+        else { return nil }
+        return date
+    }
+
     func refresh() async {
         let manager = NEFilterManager.shared()
         do {
@@ -109,11 +151,10 @@ final class NetworkProtectionManager {
             temporaryAllowedAppIdentifiers = Self.activeDates(
                 configuration.temporaryAllowedAppIdentifiers
             )
+            _ = await refreshHealthDate()
             if !manager.isEnabled {
                 state = .disabled
-            } else if NetworkProtectionSharedStore.hasCurrentHealth(
-                expectedProviderVersion: NetworkProtectionSharedStore.bundledProviderVersion()
-            ) {
+            } else if currentHealthDate() != nil {
                 state = .enabled
             } else {
                 state = .failed(
@@ -123,6 +164,8 @@ final class NetworkProtectionManager {
             loadEvents()
             startEventDirectoryWatcher()
         } catch {
+            healthUpdatedAt = nil
+            healthProviderVersion = nil
             state = .failed(error.localizedDescription)
             loadEvents()
             startEventDirectoryWatcher()
