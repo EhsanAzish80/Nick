@@ -65,3 +65,9 @@ Format comparison, format choice, interrupted migration/compaction recovery and
 the measured 24-hour write budget remain pending. No journal/SQLite backend or
 migration is shipped by this fixture. No real store, settings, installed binary,
 overnight kit, merge or release is changed.
+
+
+The [disposable format comparison](07-storage-format-prototypes.md) now provides
+synthetic snapshot, delta-journal and normalized SQLite experiments, with native
+model interoperability and recovery tests. It is not a shipping backend, format
+selection, migration implementation or measured production budget pass.
