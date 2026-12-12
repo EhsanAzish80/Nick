@@ -1,4 +1,4 @@
-# External Security Review Scope for Nick 5.0
+# External Security Review Scope for Nick release candidates
 
 This package defines the independent review boundary. It identifies privileged
 surfaces and required evidence without publishing known exploit details,
@@ -15,7 +15,7 @@ local learning cannot affect protected detections or privileged actions.
 ## In-scope trust boundaries
 
 1. **App ↔ Endpoint Security extension XPC**
-   - Listener-side exact code-signing requirement and audit-token identity.
+   - Listener-side exact code-signing requirement, PID/audit-token binding and process-lifetime checks.
    - Per-action Authorization Services rights and lifetime of authorization
      forms/references.
    - Root-owned settings, incident/evidence, FIM and health data.
@@ -36,7 +36,7 @@ local learning cannot affect protected detections or privileged actions.
      retention/eviction, tombstones, authenticated verdict actors and atomic
      persistence.
 6. **Network extension and update supply chain**
-   - Observation-only boundary, signed-rule validation, downgrade behavior,
+   - Observation versus enforcement boundaries, signed-rule validation, downgrade behavior,
      Sparkle EdDSA verification, installer identity, notarization and appcast
      parsing/transport.
 7. **Local explanation and verdict learning**
@@ -109,6 +109,35 @@ rollback.
 
 The reviewer provides a private report with reproduction conditions, affected
 boundary, impact, severity rationale and remediation guidance. Critical/high
-findings block 5.0. Medium findings are fixed or explicitly accepted by Ehsan
+findings block the reviewed release. Medium findings are fixed or explicitly accepted by Ehsan
 with compensating controls and a target release. Public disclosure happens only
 after affected users have an update and a coordinated disclosure date exists.
+
+## Preparing a source-only preview
+
+`Scripts/prepare_security_review.py` exports the exact committed Git tree and
+validates `Documentation/Review/security-review-boundaries.json` against it.
+It does not copy untracked evidence, inspect live stores, execute exported source,
+contact a reviewer or authorize a handoff. Tracked source still needs maintainer
+sensitive-data review; filename guards do not establish the absence of secrets.
+
+Use a full commit ID and a fresh directory on mounted LaCie scratch:
+
+```sh
+python3 -B Scripts/prepare_security_review.py --commit FULL_COMMIT_ID --output /Volumes/Lacie/AI-Scratch/codex/UNIQUE_TASK/source-preview
+python3 -B Scripts/prepare_security_review.py --commit FULL_COMMIT_ID --verify /Volumes/Lacie/AI-Scratch/codex/UNIQUE_TASK/source-preview
+```
+
+Verification compares every file with the independently selected commit, rejects
+extra files and altered instructions, and keeps readiness/approval flags false.
+Exports omit Git metadata and executable permissions. Historical fixture tests
+may require a real checkout of that commit; this is an inspection copy, not a
+build or installed-test result. The map identifies questions and regression
+entry points; their presence is not proof the boundary is safe or fully tested.
+
+Before an actual handoff, separately assemble signed candidate/package/dSYM and
+entitlement evidence, exact-head installed/protection/performance results, and a
+private known-findings index. A maintainer must review sensitive data and select
+and authorize the reviewer and transfer. Only a reviewer-authored report and
+independent retest can establish external review completion. No current preview
+satisfies those pending gates.

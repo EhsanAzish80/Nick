@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "boundaries": [
+    {
+      "id": "xpc",
+      "question": "Can caller identity, process lifetime, signing requirements and per-action authorization resist substitution and replay?",
+      "source": [
+        "NickExtension/XPCServer.swift",
+        "NickExtension/Shared/NickExtensionXPCProtocol.swift",
+        "Nick/Core/Services/ExtensionXPCClient.swift"
+      ],
+      "tests": [
+        "NickTests/Core/PrivilegedIncidentFileStoreTests.swift"
+      ]
+    },
+    {
+      "id": "endpoint",
+      "question": "Does every authorization message have one originating-client response owner, bounded deadline handling and safe shutdown/overload behavior?",
+      "source": [
+        "NickExtension/EndpointSecurityClient.swift",
+        "NickExtension/EventHandler.swift"
+      ],
+      "tests": [
+        "NickTests/DeferredAuthReplyTests.swift",
+        "NickTests/DeferredAuthOwnershipAuditTests.swift"
+      ]
+    },
+    {
+      "id": "identity",
+      "question": "Are signature freshness, expiry/revocation, attribution and cache invalidation consistent across process replacement and failed validation?",
+      "source": [
+        "NickExtension/Forensics/ProcessTree.swift",
+        "NickExtension/Remediation/RemediationEngine.swift",
+        "Nick/Core/ProcessMonitor/SignatureValidator.swift"
+      ],
+      "tests": [
+        "NickTests/SignatureValidatorPolicyTests.swift",
+        "NickTests/ProcessTreeBoundsTests.swift"
+      ]
+    },
+    {
+      "id": "storage",
+      "question": "Can evidence persistence, coalescing, suppression, deletion or concurrent updates hide protected findings or amplify disk writes?",
+      "source": [
+        "Nick/Core/ThreatCorrelator/IncidentStore.swift",
+        "Nick/Core/ThreatCorrelator/PrivilegedIncidentFileStore.swift"
+      ],
+      "tests": [
+        "NickTests/Core/IncidentStorePersistenceTests.swift",
+        "NickTests/IOWriteAmplificationTests.swift"
+      ]
+    },
+    {
+      "id": "remediation",
+      "question": "Are quarantine/restore file identity, volume limitations, modes and races enforced without destructive fallback?",
+      "source": [
+        "NickExtension/Quarantine/QuarantineManager.swift",
+        "NickExtension/Shared/QuarantineTypes.swift"
+      ],
+      "tests": [
+        "NickTests/QuarantineManagerFailureTests.swift",
+        "NickTests/QuarantineRecordCompatibilityTests.swift"
+      ]
+    },
+    {
+      "id": "network",
+      "question": "Do observation and enforcement modes honor signed indicator provenance, expiry and safe fallback without overstating coverage?",
+      "source": [
+        "NickNetFilter/FilterDataProvider.swift",
+        "Shared/NetworkProtectionPolicy.swift",
+        "Shared/SignedThreatIntelligenceBundle.swift"
+      ],
+      "tests": [
+        "NickTests/NetworkProtectionPolicyTests.swift",
+        "NickTests/SignedThreatIntelligenceBundleTests.swift"
+      ]
+    },
+    {
+      "id": "email",
+      "question": "Are accessible attachment scanning, parser limits and raw-versus-actionable rule evidence isolated from untrusted archive and email inputs?",
+      "source": [
+        "NickExtension/EmailGuard/EmailAttachmentMonitor.swift",
+        "Nick/Core/YARAEngine/YARAEngine.swift",
+        "Shared/YARAVerdictPolicy.swift"
+      ],
+      "tests": [
+        "NickTests/YARAEngineIntegrationTests.swift"
+      ]
+    },
+    {
+      "id": "updates",
+      "question": "Can maintenance leases, signing, package validation or update metadata bypass tamper protection or authorize the wrong artifact?",
+      "source": [
+        "Packaging/release.sh",
+        "Shared/TamperProtectionPolicy.swift",
+        "NickExtension/TamperProtection/TamperProtection.swift"
+      ],
+      "tests": [
+        "NickTests/TamperProtectionPolicyTests.swift"
+      ]
+    },
+    {
+      "id": "ui",
+      "question": "Can untrusted evidence or optional explanation output misrepresent protection state, influence privileged decisions or stall opening routes?",
+      "source": [
+        "Nick/App/AppDelegate.swift",
+        "Nick/Core/BehavioralScorer/ExplanationPromptBuilder.swift",
+        "Nick/Core/ThreatCorrelator/IncidentStore.swift"
+      ],
+      "tests": [
+        "NickTests/UserFacingAlertBuilderTests.swift"
+      ]
+    }
+  ]
+}
