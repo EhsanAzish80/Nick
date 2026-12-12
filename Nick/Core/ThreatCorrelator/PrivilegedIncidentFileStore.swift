@@ -140,11 +140,13 @@ final class PrivilegedIncidentFileStore: @unchecked Sendable {
         try prepareDirectory()
         let encoded = try JSONEncoder().encode(record)
         try encoded.write(to: fileURL, options: [.atomic])
-        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        // These bytes were written even if permission finalization fails below.
+        // Attribution is not a success acknowledgement; keep propagating errors.
         writeObserver?(
             fileURL.lastPathComponent == "incidents.json" ? "incident-store" : "settings-store",
             encoded.count
         )
+        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
     }
 
     private func prepareDirectory() throws {

@@ -9,7 +9,7 @@ Reduce incident persistence writes while preserving durable evidence across upgr
 ## Implementation
 
 1. Trace incident reads, revision-checked mutations, urgent acknowledgements and compaction. Attribute incident-store writes separately from health, endpoint events and other Nick writers.
-2. Compare the existing append-and-compact implementation with system SQLite against incident transaction and recovery requirements. Record the choice and rollback procedure before migrating a test copy.
+2. Compare a delta-aware incident journal (using the endpoint journal as a reference) with normalized system SQLite against incident transaction and recovery requirements. The current incident store rewrites snapshots. Record the choice and rollback procedure before migrating a test copy.
 3. Implement a versioned, restart-safe migration and replay path. Preserve ownership, permissions, revision semantics, incident IDs, timestamps, occurrence counts, suppressions, acknowledgements, verdicts and tombstones.
 
 ## Acceptance
@@ -21,3 +21,10 @@ Reduce incident persistence writes while preserving durable evidence across upgr
 ## Evidence and rollback
 
 Attach the selected format and rationale, migration and crash-recovery results, plus measured bytes by writer and a private evidence reference. Demonstrate recovery on a migrated copy before accepting the change. Store contents stay local.
+
+## Independent preparation
+
+The [storage write audit](07-storage-write-audit.md) records process-owned stress
+write attribution, the current full-snapshot path, a concrete accounting gap and
+the copy-only format comparison/recovery sequence. This is not format migration,
+installed write-budget acceptance or a clean performance reference.
