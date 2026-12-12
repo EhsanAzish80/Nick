@@ -637,7 +637,8 @@ final class ESEventHandler {
                 pid: pid,
                 processGroupID: processGroupID,
                 processPath: processPath,
-                path: filePath
+                path: filePath,
+                pidVersion: processIdentity.pidVersion
             )
 
             if isSuspicious {
@@ -1096,13 +1097,19 @@ final class ESEventHandler {
             let notifySrcPath = esString(msg.event.rename.source.pointee.path)
             fileScanner?.cache.invalidate(path: notifySrcPath)
             let notifyDestPath: String
+            let destinationSupportsRegularRename: Bool
             if msg.event.rename.destination_type == ES_DESTINATION_TYPE_EXISTING_FILE {
-                notifyDestPath = esString(msg.event.rename.destination.existing_file.pointee.path)
+                let destination = msg.event.rename.destination.existing_file.pointee
+                notifyDestPath = esString(destination.path)
+                destinationSupportsRegularRename = destination.stat.st_mode & S_IFMT == S_IFREG
             } else {
                 let dir  = esString(msg.event.rename.destination.new_path.dir.pointee.path)
                 let name = esString(msg.event.rename.destination.new_path.filename)
                 notifyDestPath = dir + "/" + name
+                destinationSupportsRegularRename = true
             }
+            let isRegularFileRename = destinationSupportsRegularRename
+                && msg.event.rename.source.pointee.stat.st_mode & S_IFMT == S_IFREG
             if xpcServer?.storageOperationRegistry.permits(
                 pid: pid,
                 pidVersion: processIdentity.pidVersion,
@@ -1118,6 +1125,18 @@ final class ESEventHandler {
             let renameTeamID = esOptionalString(process.team_id)
             let renameSigningID = esOptionalString(process.signing_id)
             let renameBurstScope = renameBurstScope(for: notifyDestPath)
+            // A short-lived clang process may exit before dispatchQueue handles
+            // its rename. Match the exact paths and snapshot creation evidence
+            // before NOTIFY_EXIT can remove it. Other renames keep their usual path.
+            let hasClangDependencyCreationEvidence = isRegularFileRename
+                && RansomwareRenamePolicy.isClangDependencyFinalization(
+                    isValidPlatformBinary: renameActorIsPlatform && tamperActorIdentity.isValidIdentitySignature,
+                    signingID: renameSigningID, teamID: renameTeamID, processPath: processPath,
+                    source: notifySrcPath, destination: notifyDestPath
+                )
+                && behaviorTracker?.hasRecentCreationByProcessInstance(
+                    path: notifySrcPath, pid: pid, pidVersion: processIdentity.pidVersion, at: Date()
+                ) == true
             dispatchQueue.async { [weak self] in
                 guard let self else { return }
                 for path in [notifySrcPath, notifyDestPath]
@@ -1170,7 +1189,8 @@ final class ESEventHandler {
                     burstScope: renameBurstScope,
                     replacementEvidence: self.behaviorTracker?.consumeRenameIntent(
                         pid: pid, source: notifySrcPath, destination: notifyDestPath
-                    )
+                    ),
+                    hasClangDependencyCreationEvidence: hasClangDependencyCreationEvidence
                 )
                 self.processTree?.recordFileAccess(pid: pid, path: notifySrcPath, operation: "rename")
                 let browserIdentityCandidate = BrowserDownloadRenamePolicy.shouldIgnoreDestination(

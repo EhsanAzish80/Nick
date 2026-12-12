@@ -562,6 +562,47 @@ enum RansomwareNotePolicy {
 /// signature of rename-based ransomware — while ignoring atomic saves,
 /// download completion, and routine format conversions.
 enum RansomwareRenamePolicy {
+    /// Xcode clang finalizes CMake dependency files by removing a generated
+    /// nonce from the temporary name. Caller must also observe a recent create
+    /// by this actor and regular files before using this extension classification.
+    static func isClangDependencyFinalization(
+        isValidPlatformBinary: Bool, signingID: String?, teamID: String?,
+        processPath: String, source: String, destination: String
+    ) -> Bool {
+        // Endpoint Security can omit the team token for Apple platform clang.
+        // If the kernel supplies a team, it must match the expected Xcode team.
+        guard isValidPlatformBinary, signingID == "com.apple.clang",
+              processPath == "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang",
+              teamID == nil || teamID == "59GAB85EFG",
+              source.hasSuffix(".d.tmp"), destination.hasSuffix(".o.d"),
+              source.hasPrefix("/"), destination.hasPrefix("/"),
+              ESCallbackPath.normalize(source) == source,
+              ESCallbackPath.normalize(destination) == destination else { return false }
+
+        let sourcePath = source as NSString
+        let destinationPath = destination as NSString
+        let directory = destinationPath.deletingLastPathComponent as NSString
+        let target = directory.lastPathComponent
+        guard sourcePath.deletingLastPathComponent == directory as String,
+              ESCallbackPath.basename(directory.deletingLastPathComponent) == "CMakeFiles",
+              target.hasSuffix(".dir"), target.count > ".dir".count else { return false }
+
+        let finalName = destinationPath.lastPathComponent
+        guard finalName.hasSuffix(".o.d"), !finalName.hasPrefix(".") else { return false }
+        let objectName = finalName.dropLast(".d".count)
+        let inputName = objectName.dropLast(".o".count)
+        let inputExtension = (String(inputName) as NSString).pathExtension.lowercased()
+        guard ["c", "cc", "cpp", "cxx", "c++", "m", "mm", "s"].contains(inputExtension) else { return false }
+
+        let temporaryName = sourcePath.lastPathComponent
+        let prefix = objectName + "-"
+        let suffix = ".d.tmp"
+        guard temporaryName.hasPrefix(prefix), temporaryName.hasSuffix(suffix),
+              temporaryName.utf8.count == prefix.utf8.count + 8 + suffix.utf8.count else { return false }
+        let nonce = temporaryName.utf8.dropFirst(prefix.utf8.count).dropLast(suffix.utf8.count)
+        return nonce.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
     /// Gradle restores the same class name from its transaction stash after a
     /// failed incremental compile. This classifies extension changes only:
     /// callers still evaluate canaries and encrypted replacement evidence.

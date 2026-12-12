@@ -136,62 +136,70 @@ final class USBScanner {
         }
         var threatsFound = 0
 
-        for case let fileURL as URL in enumerator {
-            enumeratedCount += 1
-            if enumeratedCount % 256 == 0 {
-                ScanWorkDiagnostics.shared.usbProgress(diagnosticRun, enumerated: enumeratedCount, scanned: scannedCount)
-            }
-            let stillMounted = mountedVolumes.isCurrent(mount)
-            guard stillMounted, scannedCount < Self.maximumFilesPerMount else {
-                endReason = stillMounted ? "scanned-file-cap" : "unmounted"
-                Self.logger.info("USB scan stopped or reached its file limit: \(path)")
-                break
-            }
-            guard let rv = try? fileURL.resourceValues(forKeys: [.isRegularFileKey,
-                                                                  .fileSizeKey,
-                                                                  .isSymbolicLinkKey,
-                                                                  .isDirectoryKey,
-                                                                  .isExecutableKey])
-            else { continue }
-            if rv.isDirectory == true {
-                if Self.skippedDirectoryNames.contains(fileURL.lastPathComponent) {
-                    enumerator.skipDescendants()
+        // Drain temporary URL and resource-value objects even on volumes where
+        // most entries are skipped. Fetch each entry inside the same pool.
+        while true {
+            let hasMoreEntries = autoreleasepool { () -> Bool in
+                guard let entry = enumerator.nextObject() else { return false }
+                guard let fileURL = entry as? URL else { return true }
+                enumeratedCount += 1
+                if enumeratedCount % 256 == 0 {
+                    ScanWorkDiagnostics.shared.usbProgress(diagnosticRun, enumerated: enumeratedCount, scanned: scannedCount)
                 }
-                continue
+                let stillMounted = mountedVolumes.isCurrent(mount)
+                guard stillMounted, scannedCount < Self.maximumFilesPerMount else {
+                    endReason = stillMounted ? "scanned-file-cap" : "unmounted"
+                    Self.logger.info("USB scan stopped or reached its file limit: \(path)")
+                    return false
+                }
+                guard let rv = try? fileURL.resourceValues(forKeys: [.isRegularFileKey,
+                                                                      .fileSizeKey,
+                                                                      .isSymbolicLinkKey,
+                                                                      .isDirectoryKey,
+                                                                      .isExecutableKey])
+                else { return true }
+                if rv.isDirectory == true {
+                    if Self.skippedDirectoryNames.contains(fileURL.lastPathComponent) {
+                        enumerator.skipDescendants()
+                    }
+                    return true
+                }
+                guard rv.isRegularFile == true, rv.isSymbolicLink != true else { return true }
+
+                // Skip oversized and empty files
+                let fileSize = rv.fileSize ?? 0
+                guard fileSize > 0, fileSize <= Self.scanSizeLimit else { return true }
+
+                let filePath = fileURL.path
+                guard Self.isScanCandidate(path: filePath, isExecutable: rv.isExecutable == true) else { return true }
+                let result = fileScanner.scan(filePath: filePath)
+                scannedCount += 1
+
+                // A read may have finished after this mount was replaced.
+                guard mountedVolumes.isCurrent(mount) else {
+                    endReason = "unmounted"
+                    return false
+                }
+
+                if result.isThreat {
+                    threatsFound += 1
+                    let threat = USBThreat(
+                        id:           UUID(),
+                        timestamp:    Date(),
+                        volumePath:   path,
+                        filePath:     filePath,
+                        threatName:   result.threatName,
+                        threatFamily: result.threatFamily,
+                        sha256:       result.hash.isEmpty ? nil : result.hash
+                    )
+                    Self.logger.warning(
+                        "USB threat found: \(result.threatName ?? "unknown") at \(filePath)"
+                    )
+                    onThreatFound?(threat)
+                }
+                return true
             }
-            guard rv.isRegularFile == true, rv.isSymbolicLink != true else { continue }
-
-            // Skip oversized and empty files
-            let fileSize = rv.fileSize ?? 0
-            guard fileSize > 0, fileSize <= Self.scanSizeLimit else { continue }
-
-            let filePath = fileURL.path
-            guard Self.isScanCandidate(path: filePath, isExecutable: rv.isExecutable == true) else { continue }
-            let result = fileScanner.scan(filePath: filePath)
-            scannedCount += 1
-
-            // A read may have finished after this mount was replaced.
-            guard mountedVolumes.isCurrent(mount) else {
-                endReason = "unmounted"
-                break
-            }
-
-            if result.isThreat {
-                threatsFound += 1
-                let threat = USBThreat(
-                    id:           UUID(),
-                    timestamp:    Date(),
-                    volumePath:   path,
-                    filePath:     filePath,
-                    threatName:   result.threatName,
-                    threatFamily: result.threatFamily,
-                    sha256:       result.hash.isEmpty ? nil : result.hash
-                )
-                Self.logger.warning(
-                    "USB threat found: \(result.threatName ?? "unknown") at \(filePath)"
-                )
-                onThreatFound?(threat)
-            }
+            if !hasMoreEntries { break }
         }
 
         Self.logger.info(
