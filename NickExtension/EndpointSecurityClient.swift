@@ -87,7 +87,8 @@ final class EndpointSecurityClient {
 #endif
             timings?.begin(event: message.pointee.event_type.rawValue,
                            auth: message.pointee.action_type == ES_ACTION_TYPE_AUTH,
-                           message: message.pointee.mach_time, entry: callbackEnteredAt, threadID: callbackThreadID)
+                           message: message.pointee.mach_time, entry: callbackEnteredAt, threadID: callbackThreadID,
+                           sequence: message.pointee.version >= 2 ? message.pointee.seq_num : nil)
             defer { timings?.finish(entry: callbackEnteredAt, end: mach_absolute_time()) }
             // This block runs on an ES-internal serial queue — keep it fast.
             autoreleasepool {
@@ -302,6 +303,7 @@ final class ExtensionHealthMetrics: @unchecked Sendable {
         var startedAt = Date()
         var eventCounts: [String: UInt64] = [:]
         var authResponses = AuthResponseDiagnostics()
+        var authHistogram = CumulativeLatencyHistogram()
         var credentialOpenEvaluations: UInt64 = 0
         var credentialOpenFindings: UInt64 = 0
         var nickProtectedPathMaintenance: UInt64 = 0
@@ -362,7 +364,16 @@ final class ExtensionHealthMetrics: @unchecked Sendable {
         recordAuthResponseLatency(milliseconds: nanoseconds / 1_000_000)
     }
 
+    func eventCountSnapshot() -> [String: UInt64] {
+        lock.withLock { state.eventCounts }
+    }
+
+    func authLatencyDistribution() -> [String: Any] {
+        lock.withLock { state.authHistogram.snapshot() }
+    }
+
     func recordAuthResponseLatency(milliseconds: Double) {
+        lock.withLock { state.authHistogram.record(milliseconds: milliseconds) }
         authLatencyWindow.record(milliseconds: milliseconds)
     }
 

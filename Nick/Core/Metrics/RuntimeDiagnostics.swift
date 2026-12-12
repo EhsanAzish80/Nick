@@ -367,6 +367,35 @@ enum PrivateDiagnosticBuild {
 /// Per ES client. Scalar-only bounded history; snapshot serialization never holds
 /// the callback lock. Full duration includes post-reply work and pool teardown,
 /// but excludes this diagnostic's final bookkeeping and the block-return epilogue.
+/// Cumulative bounded counters. Differences between health snapshots describe
+/// every accepted sample in that interval, including fast events.
+struct CumulativeLatencyHistogram {
+    static let upperBoundsMilliseconds: [Double] = [
+        0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50,
+        100, 250, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000
+    ]
+    private var counts = Array(repeating: UInt64(0), count: upperBoundsMilliseconds.count + 1)
+    private var invalid: UInt64 = 0
+    private var saturated = false
+
+    mutating func record(milliseconds: Double) {
+        guard milliseconds.isFinite, milliseconds >= 0 else {
+            if invalid < .max { invalid += 1 } else { saturated = true }
+            return
+        }
+        let index = Self.upperBoundsMilliseconds.firstIndex { milliseconds <= $0 }
+            ?? Self.upperBoundsMilliseconds.count
+        guard counts[index] < .max else { saturated = true; return }
+        counts[index] += 1
+    }
+
+    func snapshot() -> [String: Any] {
+        ["schemaVersion": 1, "upperBoundsMilliseconds": Self.upperBoundsMilliseconds,
+         "counts": counts, "invalid": invalid, "saturated": saturated,
+         "scope": "cumulative disjoint buckets; final bucket exceeds the last finite bound"]
+    }
+}
+
 final class FullCallbackTimingDiagnostics: @unchecked Sendable {
     private struct Timing {
         let event: UInt32, auth: Bool, message: UInt64, entry: UInt64
@@ -383,6 +412,11 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
     private var next = 0, count = 0
     private var overwritten: UInt64 = 0, completed: UInt64 = 0, mismatches: UInt64 = 0
     private var maximum: Record?
+    private var entryLagHistogram = CumulativeLatencyHistogram()
+    private var lastSequenceByEvent: [UInt32: UInt64] = [:]
+    private var droppedEvents: UInt64 = 0
+    private var sequenceResets: UInt64 = 0
+    private var sequenceUnavailable: UInt64 = 0
     private struct CallbackThread { var first: UInt64; var last: UInt64; var callbacks: UInt64 }
     private var threadRecords: [UInt64: CallbackThread] = [:]
     private var threadOrder: [UInt64] = []
@@ -393,8 +427,24 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
         self.capacity = capacity; factor = nanosecondsPerTick / 1e6
         history = Array(repeating: nil, count: capacity)
     }
-    func begin(event: UInt32, auth: Bool, message: UInt64, entry: UInt64, threadID: UInt64? = nil) {
+    func begin(event: UInt32, auth: Bool, message: UInt64, entry: UInt64, threadID: UInt64? = nil, sequence: UInt64? = nil) {
         lock.withLock {
+            if let sequence {
+                if let previousSequence = lastSequenceByEvent[event] {
+                    if sequence <= previousSequence {
+                        sequenceResets &+= 1
+                    } else if sequence - previousSequence > 1 {
+                        droppedEvents &+= sequence - previousSequence - 1
+                    }
+                }
+                if lastSequenceByEvent[event] != nil || lastSequenceByEvent.count < 256 {
+                    lastSequenceByEvent[event] = sequence
+                } else {
+                    sequenceUnavailable &+= 1
+                }
+            } else {
+                sequenceUnavailable &+= 1
+            }
             if let id = threadID {
                 if id == 0 { threadLookupFailures &+= 1 }
                 else if var record = threadRecords[id] {
@@ -421,6 +471,11 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
     func finish(entry: UInt64, end: UInt64) {
         lock.withLock {
             guard var current = active, current.entry == entry, end >= entry else { mismatches &+= 1; return }
+            if factor.isFinite && factor > 0 && current.message <= entry {
+                entryLagHistogram.record(milliseconds: ms(current.message, entry))
+            } else {
+                entryLagHistogram.record(milliseconds: .nan)
+            }
             current.end = end; completed &+= 1
             let record = Record(current: current, previous: predecessor)
             if factor.isFinite && factor > 0 {
@@ -435,6 +490,16 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
             previous = current; active = nil; predecessor = nil
         }
     }
+    func entryLagDistribution() -> [String: Any] {
+        lock.withLock {
+            var result = entryLagHistogram.snapshot()
+            result["droppedEvents"] = droppedEvents
+            result["sequenceResets"] = sequenceResets
+            result["sequenceUnavailable"] = sequenceUnavailable
+            return result
+        }
+    }
+
     func snapshot() -> [String: Any] {
         let copy = lock.withLock { () -> ([Record], Record?, UInt64, UInt64, UInt64, [[String: UInt64]], UInt64, UInt64) in
             ((0..<count).compactMap { history[(next - count + $0 + capacity) % capacity] }, maximum, overwritten, completed, mismatches, threadOrder.compactMap { id in
