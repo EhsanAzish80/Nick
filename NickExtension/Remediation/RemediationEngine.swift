@@ -56,6 +56,18 @@ final class DeveloperIDTrustValidator: @unchecked Sendable {
     }
 
     func validatedDistributionTeam(path: String) -> String? {
+        validatedDistributionInformation(path: path)?[kSecCodeInfoTeamIdentifier as String] as? String
+    }
+
+    func validatedDistributionIdentity(path: String) -> CredentialAccessPolicy.ValidatedIdentity? {
+        // Read the identifier from the same code object used for validation.
+        guard let info = distributionSigningInformation(path: path),
+              let identifier = info[kSecCodeInfoIdentifier as String] as? String,
+              let team = info[kSecCodeInfoTeamIdentifier as String] as? String else { return nil }
+        return .init(bundleID: identifier, teamID: team, signingValidated: true, isApplePlatform: false)
+    }
+
+    private func validatedDistributionInformation(path: String) -> [String: Any]? {
         let diagnosticStarted = CredentialAuthDiagnostics.shared.begin(.distributionTeam)
         defer { CredentialAuthDiagnostics.shared.end(.distributionTeam, since: diagnosticStarted) }
         guard isValidatedDistribution(path: path) else { return nil }
@@ -63,14 +75,17 @@ final class DeveloperIDTrustValidator: @unchecked Sendable {
         var information: CFDictionary?
         guard diagnosticCreateCode(path: path, code: &code) == errSecSuccess,
               let code,
-              diagnosticSigningInformation(code, information: &information) == errSecSuccess,
-              let info = information as? [String: Any] else { return nil }
-        return info[kSecCodeInfoTeamIdentifier as String] as? String
+              diagnosticSigningInformation(code, information: &information) == errSecSuccess else { return nil }
+        return information as? [String: Any]
     }
 
     /// Own-store authorization also accepts Apple's Mac App Store distribution
     /// certificate, not merely Developer ID. Kernel IDs are compared separately.
     func isValidatedDistribution(path: String) -> Bool {
+        distributionSigningInformation(path: path) != nil
+    }
+
+    private func distributionSigningInformation(path: String) -> [String: Any]? {
         let diagnosticStarted = CredentialAuthDiagnostics.shared.begin(.distribution)
         defer { CredentialAuthDiagnostics.shared.end(.distribution, since: diagnosticStarted) }
         var code: SecStaticCode?
@@ -79,20 +94,20 @@ final class DeveloperIDTrustValidator: @unchecked Sendable {
               let code,
               diagnosticSigningInformation(code, information: &information) == errSecSuccess,
               let info = information as? [String: Any],
-              let hash = info[kSecCodeInfoUnique as String] as? Data else { return false }
+              let hash = info[kSecCodeInfoUnique as String] as? Data else { return nil }
         if let cached = cachedValidation(cdhash: hash) {
             CredentialAuthDiagnostics.shared.count(.distributionCacheHit)
-            return cached
+            return cached ? info : nil
         }
         CredentialAuthDiagnostics.shared.count(.distributionCacheMiss)
         var requirement: SecRequirement?
         let text = "anchor apple generic and (certificate leaf[field.1.2.840.113635.100.6.1.13] exists or certificate leaf[field.1.2.840.113635.100.6.1.9] exists)"
         guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess,
-              let requirement else { return false }
+              let requirement else { return nil }
         let flags = UInt32(kSecCSDoNotValidateResources) | (UInt32(1) << 30) | (UInt32(1) << 31)
         let valid = diagnosticCheckValidity(code, flags: SecCSFlags(rawValue: flags), requirement: requirement) == errSecSuccess
         lock.withLock { distributionCache[hash] = valid }
-        return valid
+        return valid ? info : nil
     }
 
     /// Verify an exited parent's exact captured image, without querying a PID
