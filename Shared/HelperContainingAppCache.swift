@@ -17,6 +17,8 @@ final class HelperContainingAppCache: @unchecked Sendable {
         let key = Key(helperHash: helperHash, appPath: appPath)
         switch cache.lookupOrReserve(key, now: now) {
         case .hit(let identity): return identity
+        // Production caller is serial: see the DEBUG onQueueAsBarrier guard
+        // in ESEventHandler.observeCredentialStoreOpen; revisit before concurrency.
         case .busy: return nil
         case .load:
             // No filesystem or Security work on hits or single-flight followers.

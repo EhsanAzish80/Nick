@@ -57,3 +57,33 @@ vendor-specific helper function. Unknown apps are not covered by this change.
 The broader signing-information-before-cache ordering belongs to #203. Forced
 revocation and current-date expiry flags are unchanged here and require an
 explicit, separately justified policy decision there.
+
+## One combined installed round
+
+Prepare one private candidate from the recorded `release/next` base plus #204 and
+#209. Include #203 only after its actual service implementation and separate
+trust-policy decision are ready; its current preparatory draft is not ready.
+Do not build or notarize an ownership-only candidate. Record exact base, topic
+commits, composed source/tree, package hash, build and both runtime identities.
+
+The DEBUG `onQueueAsBarrier(dispatchQueue)` precondition at entry to
+`observeCredentialStoreOpen` pins both worker identity and serial execution.
+A normal block on a future concurrent queue fails that precondition. The cache's
+`.busy` case points to this guard; concurrency migration must revisit its outcome.
+
+Run independent acceptance sections on that single candidate:
+
+- #204: complete Chrome/Claude quit and cold relaunch, one-minute observation,
+  no new own-cookie review item; helper-path 5109 storm with near-zero trust-anchor
+  lines; passive CPU no higher than a matched `release/next` baseline; separate
+  bounded spindump phase with no added file-I/O hotspot; cross-owner protection.
+- #209: installed UI responsiveness gate, including menu bar, Dock, notification
+  destination delivery, delayed scene/snapshot arrival and Diagnostics refresh.
+
+A failed check blocks its PR, not an unrelated passing PR. Merge only passing
+PRs separately, after their exact-head CI passes. Preserve the composed candidate
+and all results; do not claim a candidate containing a failed change is releasable.
+Use this candidate line for the eventual RC: carry results forward only when the
+relevant product code/configuration and measured artifacts remain applicable.
+If the candidate changes, record the diff and repeat affected checks rather than
+silently treating an older package's evidence as exact-build acceptance.

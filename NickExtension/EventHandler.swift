@@ -2346,6 +2346,11 @@ final class ESEventHandler {
         sshReadOwner: (actor: UInt32, file: UInt32)?,
         observationTicket: CredentialObservationGate.Ticket
     ) {
+        #if DEBUG
+        // Pin both queue ownership and serial execution. Changing this worker
+        // to concurrent makes ordinary blocks fail this barrier precondition.
+        dispatchPrecondition(condition: .onQueueAsBarrier(dispatchQueue))
+        #endif
         var delayedReview = false
         defer { if !delayedReview { credentialObservationGate.finish(observationTicket) } }
         EndpointSecurityClient.healthMetrics.recordCredentialOpenEvaluation()
