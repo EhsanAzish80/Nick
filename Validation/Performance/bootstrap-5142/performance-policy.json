@@ -1,0 +1,278 @@
+{
+  "schema": 2,
+  "status": "frozen",
+  "scope": "frozen numeric bootstrap policy; reviewed protection inventory must be supplied before combined evaluation",
+  "reference_commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+  "reference_sha256": "8992d85be15d2cc21963b58ced08b858974f93f86d39e86344a05334aa0baae1",
+  "reviewed_budget_changes": [],
+  "reviewed_replay_changes": [],
+  "release_writes_maximum_bytes": 50000000,
+  "schedule": {
+    "quiet-idle": {
+      "warmup_seconds": 60,
+      "measurement_seconds": 600,
+      "recovery_seconds": 60
+    },
+    "background": {
+      "warmup_seconds": 60,
+      "measurement_seconds": 600,
+      "recovery_seconds": 60
+    },
+    "credential-opens": {
+      "warmup_seconds": 60,
+      "measurement_seconds": 300,
+      "recovery_seconds": 60
+    },
+    "creation-burst": {
+      "warmup_seconds": 60,
+      "measurement_seconds": 300,
+      "recovery_seconds": 60
+    },
+    "volume-scan": {
+      "warmup_seconds": 60,
+      "measurement_seconds": 300,
+      "recovery_seconds": 240
+    }
+  },
+  "budgets": {
+    "quiet-idle": {
+      "cpu_percent": {
+        "maximum": 5,
+        "noise_margin": 9.0
+      },
+      "callbacks_per_second": {
+        "maximum": 2503,
+        "noise_margin": 1189
+      },
+      "callback_lag_p99_ms": {
+        "maximum": 900,
+        "noise_margin": 400
+      },
+      "auth_p99_ms": {
+        "maximum": 3,
+        "noise_margin": 1
+      },
+      "auth_max_ms": {
+        "maximum": 11000,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 100663296
+      },
+      "recovery_excess_bytes": {
+        "maximum": 62914560,
+        "noise_margin": 31457280
+      },
+      "writes_per_minute": {
+        "maximum": 311296,
+        "noise_margin": 106496
+      },
+      "network_cpu_percent": {
+        "maximum": 0.3,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "maximum": 98304,
+        "noise_margin": 24576
+      }
+    },
+    "background": {
+      "cpu_percent": {
+        "maximum": 9.1,
+        "noise_margin": 3.7
+      },
+      "callbacks_per_second": {
+        "maximum": 660,
+        "noise_margin": 266
+      },
+      "callback_lag_p99_ms": {
+        "maximum": 750,
+        "noise_margin": 250
+      },
+      "auth_p99_ms": {
+        "maximum": 3,
+        "noise_margin": 1
+      },
+      "auth_max_ms": {
+        "maximum": 11000,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 100663296
+      },
+      "recovery_excess_bytes": {
+        "maximum": 2097152,
+        "noise_margin": 1048576
+      },
+      "writes_per_minute": {
+        "maximum": 356352,
+        "noise_margin": 155648
+      },
+      "network_cpu_percent": {
+        "maximum": 0.3,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "maximum": 81920,
+        "noise_margin": 16384
+      }
+    },
+    "credential-opens": {
+      "cpu_percent": {
+        "maximum": 63.0,
+        "noise_margin": 3.0
+      },
+      "callbacks_per_second": {
+        "maximum": 1771,
+        "noise_margin": 749
+      },
+      "callback_lag_p99_ms": {
+        "maximum": 75,
+        "noise_margin": 25
+      },
+      "auth_p99_ms": {
+        "maximum": 2,
+        "noise_margin": 1
+      },
+      "auth_max_ms": {
+        "maximum": 11000,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 100663296
+      },
+      "recovery_excess_bytes": {
+        "maximum": 12582912,
+        "noise_margin": 6291456
+      },
+      "writes_per_minute": {
+        "maximum": 836362240,
+        "noise_margin": 70909952
+      },
+      "network_cpu_percent": {
+        "maximum": 0.3,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "maximum": 106496,
+        "noise_margin": 28672
+      }
+    },
+    "creation-burst": {
+      "cpu_percent": {
+        "maximum": 27.2,
+        "noise_margin": 8.4
+      },
+      "callbacks_per_second": {
+        "maximum": 1009,
+        "noise_margin": 306
+      },
+      "callback_lag_p99_ms": {
+        "maximum": 150,
+        "noise_margin": 50
+      },
+      "auth_p99_ms": {
+        "maximum": 3,
+        "noise_margin": 1
+      },
+      "auth_max_ms": {
+        "maximum": 11000,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 100663296
+      },
+      "recovery_excess_bytes": {
+        "maximum": 5242880,
+        "noise_margin": 2097152
+      },
+      "writes_per_minute": {
+        "maximum": 266240,
+        "noise_margin": 110592
+      },
+      "network_cpu_percent": {
+        "maximum": 0.3,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "maximum": 122880,
+        "noise_margin": 40960
+      }
+    },
+    "volume-scan": {
+      "cpu_percent": {
+        "maximum": 30.5,
+        "noise_margin": 11.6
+      },
+      "callbacks_per_second": {
+        "maximum": 1173,
+        "noise_margin": 487
+      },
+      "callback_lag_p99_ms": {
+        "maximum": 400,
+        "noise_margin": 150
+      },
+      "auth_p99_ms": {
+        "maximum": 8,
+        "noise_margin": 3
+      },
+      "auth_max_ms": {
+        "maximum": 11000,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 101711872
+      },
+      "recovery_excess_bytes": {
+        "maximum": 33554432,
+        "noise_margin": 16777216
+      },
+      "writes_per_minute": {
+        "maximum": 380928,
+        "noise_margin": 118784
+      },
+      "network_cpu_percent": {
+        "maximum": 0.3,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "maximum": 1073741823,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "maximum": 102400,
+        "noise_margin": 28672
+      }
+    }
+  },
+  "scorecard_rows": [],
+  "replay_events": [],
+  "protection_inventory_status": "not waived; empty inventory deliberately fails the combined evaluator",
+  "bootstrap_review_url": "https://github.com/EhsanAzish80/Nick/pull/201",
+  "calibration_campaigns": [
+    "Nick-PR201-ReferenceRun.be0d9703b8c7",
+    "Nick-PR201-ReferenceRun.31d093ffda13"
+  ],
+  "noise_method": "full observed max-minus-min across both identical-build completed campaigns, rounded upward to documented reporting granularity, with one-quantum floor; fixed before evaluating 02a"
+}
