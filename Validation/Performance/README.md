@@ -1,6 +1,6 @@
 # Candidate performance and protection gate
 
-Scripts/candidate_gate.py evaluates externally measured evidence. CI runs synthetic regression tests. Installed reference measurements and production budgets remain pending. The synthetic checks establish evaluator behavior and supply no performance claim about Nick.
+Scripts/candidate_gate.py evaluates externally measured evidence. CI runs synthetic regression tests. The owner-approved observational bootstrap and numeric budgets are frozen in [bootstrap-5142](bootstrap-5142/README.md). Candidate protection and release acceptance remain separate. The synthetic checks establish evaluator behavior and supply no performance claim about Nick.
 
 Run from the repository root with independently reviewed input files.
 
@@ -93,7 +93,7 @@ If the accepted binary cannot run on the new OS, record that limitation and expl
 - Implement the bounded borderline rerun rule.
 - Run physical reference and candidate checks before marking PR 01 complete.
 
-The current evaluator consumes supplied records. It cannot attest that a measurement or review occurred. Keep PR 01 in draft until those acceptance items are complete.
+The current evaluator consumes supplied records. It cannot attest that a measurement or review occurred. PR 01 may merge as gate infrastructure with the reviewed observational bootstrap; those product-acceptance checks cannot be claimed complete by merging.
 
 ## First reference and passive collectors
 
@@ -103,4 +103,4 @@ The existing collector in Scripts/diagnostics/backup-repro/repro.py uses proc_pi
 
 Adapters must independently bind the installed app and both extensions, signed package, rules and settings. Include health freshness, callback counts, latency history, new .ips reports and process changes. Retain the established memory, disk, swap and time safeguards. These observations require protected-file access through the operator’s Terminal. Do not attach a task profiler to the extension.
 
-Initial calibration is a distinct bootstrap operation. It supplies the five measured repetitions, protection inventory and independently accepted public-build identity for the initial reference. Do not fabricate a passing candidate-to-reference comparison before that reference exists. Budget freezing and the first evaluation require review of the raw baseline and spread. PR 01 stays draft until the adapters and the real reference have been validated.
+Initial calibration is a distinct bootstrap operation. It supplies the five measured repetitions, protection inventory and independently accepted public-build identity for the initial reference. Do not fabricate a passing candidate-to-reference comparison before that reference exists. Budget freezing and the first evaluation require review of the raw baseline and spread. The owner-approved bootstrap closeout is recorded in [bootstrap-5142](bootstrap-5142/README.md); it accepts the measured limitations explicitly instead of requiring another ideal-idle campaign.

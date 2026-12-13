@@ -22,3 +22,9 @@ Make a regression in protection fail the same candidate check as a regression in
 ## Evidence and rollback
 
 Keep the previous manifest and evaluator for comparison. An accurately recorded baseline that exceeds a target supplies the starting point for the optimization. Preserve each required failure in the combined report.
+
+## Closeout decision — 13 December 2026
+
+The owner approved merging the gate infrastructure using the best complete saved campaign as a qualified observational bootstrap. See [frozen reference, calibration and numeric policy](../../../Validation/Performance/bootstrap-5142/README.md). Both complete, identity-matched campaigns supply noise ranges; every selected repetition and missed rate remains visible. No more four-hour calibration run is required for PR 201/02a merge acceptance.
+
+The comparison bootstrap is not a product/release pass. Required production protection/replay inventory and release-soak evidence remain fail-closed in the evaluator. The 02a equivalence suite and green CI are its merge bar; a short installed comparison is optional supporting sanity evidence. No public release is authorized by this decision.

@@ -1,0 +1,2735 @@
+{
+  "schema": 1,
+  "selection": {
+    "selected": "Nick-PR201-ReferenceRun.31d093ffda13",
+    "other_complete": "Nick-PR201-ReferenceRun.be0d9703b8c7",
+    "incomplete_excluded": "Nick-PR201-ReferenceRun.d7f7efb95eea",
+    "reason": "Select complete campaign with fewer rate shortfalls, retaining all repetitions; use both matching complete campaigns for margins."
+  },
+  "campaigns": [
+    {
+      "campaign": "Nick-PR201-ReferenceRun.be0d9703b8c7",
+      "identity": {
+        "build": "5142",
+        "endpoint_build": "5142",
+        "network_build": "5142",
+        "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+        "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+        "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+        "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+        "macos": "26B131",
+        "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+      },
+      "manifest_sha256": "5c58654b879fde5aa7227389b9ed79a8fe75daab0111192f1f6ac17a5cf7aca9",
+      "collection_record_sha256": "c0356ada95c2196f4672ac095eb68f8990fa13d0fce81765a0162b71a408df99",
+      "rows": [
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-01",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 2.570125530263942,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 115208.04364138177,
+            "network_cpu_percent": 0.14443345512351638,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 52701.551878504426,
+            "callback_lag_p99_ms": 250,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 347.8639057868503,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": -1417216.0,
+          "measurement_evidence_sha256": "88a04f63eb46ccbf8b647e112cda60b1bee35476224cb82a91f84cde8be9ea76",
+          "measurement_summary_sha256": "7547faca0d1ef6506616769df0fe23c4d3c60c24b5a2866f8522b0ef097dabb7",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-01",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 3.44475007611281,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 99738.3881399903,
+            "network_cpu_percent": 0.12128272540448988,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 54365.596814011114,
+            "callback_lag_p99_ms": 250,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 393.75706924408496,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 229376.0
+          },
+          "achieved_rate": 0.9999980256988977,
+          "raw_recovery_excess_bytes": 229376.0,
+          "measurement_evidence_sha256": "18d4c2d08112a2039db241bf8eac2d6751a7e4a2c5802bf9fa5bfcd8cb484c17",
+          "measurement_summary_sha256": "e48cc8414dd96dc35edf2ab5a07f6c7dd6f0fff197bab377d7019270aa1a1337",
+          "receipt_sha256": "f19641350f02ab28ae7676b1e821c181643b9aeeebea610e17851ab38dd99d28",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-01",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 59.58370573998145,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 742722199.9732082,
+            "network_cpu_percent": 0.06340398020454928,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 54533.943886436486,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 831.4036232591799,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 114688.0
+          },
+          "achieved_rate": 99.77960484084113,
+          "raw_recovery_excess_bytes": 114688.0,
+          "measurement_evidence_sha256": "52d1792cfecfef9844f3197c3200f00f72e6cdf59b9cdeb56b43032bb797c002",
+          "measurement_summary_sha256": "4837f3215f414f2f9f4e9d8b81ea92a333fc9dba3aae351cbe1c4784a5d732f7",
+          "receipt_sha256": "d7d822f48d5971514561d4d243305a78e39d9d8649a410de4e1655bf82b65868",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-01",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 18.76519322479083,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 53643.880544702675,
+            "network_cpu_percent": 0.11007523928863389,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 57707.810888998334,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 658.4623975724284,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 753664.0
+          },
+          "achieved_rate": 98.44315538304954,
+          "raw_recovery_excess_bytes": 753664.0,
+          "measurement_evidence_sha256": "f7838b1ae37f3bb7118cea4c8ed4363ccf6c6c8533af6d1cd67a085848b34a49",
+          "measurement_summary_sha256": "73a2e8d1ad8f79f2f2d43023a02c3782b761642a07244da267098584cfb87c67",
+          "receipt_sha256": "fa7cc7819e4f855669af76d4bce7424c4ce45c6ae1b4783fb51eef856a51f04a",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-01",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 15.8189252850926,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 158827.11136408418,
+            "network_cpu_percent": 0.11692135619561489,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 47567.51051005567,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 550.0503882142729,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 15630336.0
+          },
+          "achieved_rate": 0.003293425817758303,
+          "raw_recovery_excess_bytes": 15630336.0,
+          "measurement_evidence_sha256": "7a134ae7534480dbf2afefe526cd706d8aabe3bf56e562b080322b8a4cf124e2",
+          "measurement_summary_sha256": "723275fcc2614810edbda6c189593a0468c78155444e2c816356371d66eac464",
+          "receipt_sha256": "a18826028d6db501db82d093fb6ef84adfaf6719cc7b2e9377847078832319c0",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-02",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 3.031727814901916,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 133654.45169668124,
+            "network_cpu_percent": 0.15253650300706958,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 52726.06810052563,
+            "callback_lag_p99_ms": 250,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 235.13303363327168,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 30457880.0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": 30457880.0,
+          "measurement_evidence_sha256": "abe1dfc833e7c4da04fc100ca34fb33eca982159cb7cba6cf81295896873d63f",
+          "measurement_summary_sha256": "12d1c1079ebcbb833b1b2d0561a3cdde8c237f08f117a1b8e84734c339e5e859",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-02",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 4.287781667978837,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 45709.573806678316,
+            "network_cpu_percent": 0.1334564900537732,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 64075.02756829014,
+            "callback_lag_p99_ms": 250,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 257.3530249434433,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 0
+          },
+          "achieved_rate": 0.9999945457930819,
+          "raw_recovery_excess_bytes": -24936472.0,
+          "measurement_evidence_sha256": "8b4dae8f8a6c05f60ccdaf90f5828eafc7143a9cc4ea959ff38959c66162536b",
+          "measurement_summary_sha256": "afa75244af0e47ffb65c2105bd6a48ad37044064d6a23299f51d4fb6048e6121",
+          "receipt_sha256": "667823500a7c8ba79b602828400095543d5953bb511820b710b8f8d40a98fb45",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-02",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 58.16528665845889,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 753356396.4594601,
+            "network_cpu_percent": 0.06861381611434125,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 54601.67300878803,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 323.7664799369476,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 729088.0
+          },
+          "achieved_rate": 99.92968579532887,
+          "raw_recovery_excess_bytes": 729088.0,
+          "measurement_evidence_sha256": "cfb0c1161e7c7c02290cfe8e8c6502be1431b4c8838322e6dfef72d056b11403",
+          "measurement_summary_sha256": "808608eaa7442fd5c59a20343b2d2c312def95aa3139283f49c9346d4ad38bed",
+          "receipt_sha256": "b0556553cc1db5f8f4f09413b1a14311bb4aaf828c021ba8681cdb34bc4c5de4",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-02",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 12.263056766182892,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 47232.024919069176,
+            "network_cpu_percent": 0.10565761905192544,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 70848.03737860377,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 437.80602166321455,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 1449984.0
+          },
+          "achieved_rate": 86.6050768626931,
+          "raw_recovery_excess_bytes": 1449984.0,
+          "measurement_evidence_sha256": "2d0c7024fa2ed56930253205d7ab1c3d9bf462815a6ae59bf9d83ca1026da875",
+          "measurement_summary_sha256": "4de1ae250942b1b64e23316ce630073bd2edeb445a0e332a1484a615381d3af9",
+          "receipt_sha256": "97751f3a490d648b0333f7122453ff8d13916416e8a0b6cb2dba1d745213699f",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-02",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 7.300604332316905,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 148977.65891542786,
+            "network_cpu_percent": 0.10324451319813613,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 63617.48678010163,
+            "callback_lag_p99_ms": 250,
+            "auth_p99_ms": 5,
+            "callbacks_per_second": 199.91682157429142,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 0
+          },
+          "achieved_rate": 0.003308844489785945,
+          "raw_recovery_excess_bytes": -18628608.0,
+          "measurement_evidence_sha256": "a698077f0cef4c3ff706f497430e02c59d2425ec0ee9f2792dcf4eadc81a5101",
+          "measurement_summary_sha256": "a98fad8a997ee72e6487cae7e0e7869cdd5440fde547ecb3489f877a99a23d38",
+          "receipt_sha256": "dff231309e138cd3fdfff4961f99e73d49a49192a40234c127cb0388b8fa932e",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-03",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 10.45856450266606,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 137302.8881259554,
+            "network_cpu_percent": 0.18674093096846747,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 69060.0836109716,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 1313.4969416888282,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 147480.0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": 147480.0,
+          "measurement_evidence_sha256": "5e9baf448b1c2c31820e79250f20f00d650aacbf34d0f3f5b32ddc2182c0d03d",
+          "measurement_summary_sha256": "ebd94b4f2b309e07bbc599cb5618ebf72841ce058922d01df76f10594d59fe44",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-03",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 5.055152377684671,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 106142.16442900327,
+            "network_cpu_percent": 0.13324711983646578,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 57561.71224803639,
+            "callback_lag_p99_ms": 250,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 370.30062417188526,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 335872.0
+          },
+          "achieved_rate": 0.9999922045041035,
+          "raw_recovery_excess_bytes": 335872.0,
+          "measurement_evidence_sha256": "096e258d217dfa0a40861e6ada54c7d426928b5db35e2c24b943e2660c55bfeb",
+          "measurement_summary_sha256": "ec0c4c8e3248562fce1450a72b4b41fd36481c94980cbe06796210f480534e73",
+          "receipt_sha256": "a5066873ce9101ed230aa7407f31f67e662ae5a64a55531b672c929c894f3d75",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-03",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 59.994539250145046,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 694539232.364249,
+            "network_cpu_percent": 0.10155117620152668,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 54346.30058488001,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 1021.9831466967195,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 5767168.0
+          },
+          "achieved_rate": 99.85743984345997,
+          "raw_recovery_excess_bytes": 5767168.0,
+          "measurement_evidence_sha256": "cd5e41746f238c62d81018b3178324655ddac6b9a99abb9b9fa57420512b5feb",
+          "measurement_summary_sha256": "c18e83da1e1260aaa205d3dc82a821dbe967e2b6c50dfed0c4c881a52e22c9aa",
+          "receipt_sha256": "8030d02b314ea8e532ce35a889efc3fccc6d39ba91f73186269bfae279923485",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-03",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 10.378034928277733,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 47114.75347031658,
+            "network_cpu_percent": 0.08352890599106703,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 60924.25017713351,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 588.4614866150127,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 2301952.0
+          },
+          "achieved_rate": 74.32590185550106,
+          "raw_recovery_excess_bytes": 2301952.0,
+          "measurement_evidence_sha256": "27362de183afb222639b36e111d312717b16b6e504a6ece377511608c777eaa2",
+          "measurement_summary_sha256": "6876ecad385c3f95ae587d97ec54daa87940451e9792572200161c9ab3df0f21",
+          "receipt_sha256": "a913a1889a969ad8de374746e7829799c7e56b6d67e8a61cf4ea10e50510c4e8",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-03",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 10.528671141865248,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 176284.7030090955,
+            "network_cpu_percent": 0.09451836509793668,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 47492.225924824816,
+            "callback_lag_p99_ms": 250,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 386.62768164721456,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 3358720.0
+          },
+          "achieved_rate": 0.0033023591769508124,
+          "raw_recovery_excess_bytes": 3358720.0,
+          "measurement_evidence_sha256": "ccabfeb9e48abb1f3e18511123add50f118a1118d3873de6f3d3ac946b2b9481",
+          "measurement_summary_sha256": "4dd8fcb7242c75c6754e004e422d6204aee3fe6f05f6d3b2b8b2e597cb280b9c",
+          "receipt_sha256": "163a8e1368416e5b7f63b707b4b5ab323d259e6e70419a59d54efa5b37022025",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-04",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 7.60284661154114,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 116117.51414755141,
+            "network_cpu_percent": 0.10096710459868859,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 51108.060804380024,
+            "callback_lag_p99_ms": 250,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 358.34896150071665,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 9404416.0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": 9404416.0,
+          "measurement_evidence_sha256": "8b7636de89cd9d49df01687e3ac262b838044a9fc700312a5c9f454b1c402152",
+          "measurement_summary_sha256": "c96ec2f012d06e6f7a788e41c9b2f7dc570639a9560c215fdd752f66c366c694",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-04",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 5.336544528265647,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 64191.29334986879,
+            "network_cpu_percent": 0.11655356886249278,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 62159.923307151425,
+            "callback_lag_p99_ms": 250,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 322.10879721980956,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 0
+          },
+          "achieved_rate": 0.9999915748626502,
+          "raw_recovery_excess_bytes": -11550720.0,
+          "measurement_evidence_sha256": "9f05bbaacb0973021c03652d694d9da14891e47c95b90c39c3da098c4df5e3cb",
+          "measurement_summary_sha256": "8e6b9ba88fdbf1652abf479f3277fd8d3a90eae2ffe9e1c86db75460e8f72023",
+          "receipt_sha256": "44cc3fb88894a336c79a1300beb481f9043d2aa5190b325f477938b67d0b5707",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-04",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 58.92303166802498,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 758543100.8486018,
+            "network_cpu_percent": 0.061823978407267485,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 60917.10985673596,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 458.6016134848333,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 0
+          },
+          "achieved_rate": 99.93289838982784,
+          "raw_recovery_excess_bytes": -3112960.0,
+          "measurement_evidence_sha256": "35e6a5f432c947167a153876bbb43bcfddb837d61520197173b9129c327a6ec7",
+          "measurement_summary_sha256": "d2ff868f94338ba53dc7ac64ab4cc5d6cc7360aba5360e93b215778eb46c2e8d",
+          "receipt_sha256": "4f0a7c6bc472b40b11a978d9296abf17d1500eb8fcaceec4d3340eeea902e5e9",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-04",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 14.269122562162101,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 47103.57946712029,
+            "network_cpu_percent": 0.10355273390368266,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 57661.27831319898,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 405.4885626516121,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 1310720.0
+          },
+          "achieved_rate": 86.82138390867313,
+          "raw_recovery_excess_bytes": 1310720.0,
+          "measurement_evidence_sha256": "cc9a5b21309076e7669fd522ce86a7697f613cb40fbffb0be58406dcfb809c34",
+          "measurement_summary_sha256": "80130e3227ae890244043bff62d3b514eac29ef7540a7608a170ec40ea79b77b",
+          "receipt_sha256": "dfa65065df41f28e1a89de8506661934ecc822382019a81c425dcff500b27af4",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-04",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 17.177446553158443,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 145247.65702308124,
+            "network_cpu_percent": 0.11829420683430067,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 73430.75993944662,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 574.7564760073187,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 2146304.0
+          },
+          "achieved_rate": 0.0033146004861258536,
+          "raw_recovery_excess_bytes": 2146304.0,
+          "measurement_evidence_sha256": "82b4846efcfe7e0a831dbb5f6d148494236042e7a91f81e7f1d8bb07f186225d",
+          "measurement_summary_sha256": "a38fbbb48ead36cace07c637f4728d7b46ca9901381da83d2002d9080f8840c0",
+          "receipt_sha256": "aa766379daffed4d7f6c98fa1426b5e28202b2763c68d048fef898ce159419a8",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-05",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 1.816011343200211,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 98086.99439065848,
+            "network_cpu_percent": 0.1117081023925281,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 67434.80864357771,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 124.66590829728474,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 163840.0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": 163840.0,
+          "measurement_evidence_sha256": "2cdf92c5289fd37c2d7852b21d8a20ba72eb24bde80b89ecf8e52da3a2dc5f88",
+          "measurement_summary_sha256": "485999226be84aa512e5719ce52322ef063fd426782972c20a9222db45e54912",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-05",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 2.077769882605465,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 45769.20947319576,
+            "network_cpu_percent": 0.11236616881067397,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 48221.13140925982,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 147.31592344275242,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 524288.0
+          },
+          "achieved_rate": 0.9999832157683818,
+          "raw_recovery_excess_bytes": 524288.0,
+          "measurement_evidence_sha256": "d7c2335c6450b62ec04a6b01be551402fc0f6cf6dce9fd2100728741f7f4ac58",
+          "measurement_summary_sha256": "56abf41c019eb56e8cd6a8829f6c26b6f9b0456893cf903419a53c8a9ab8bbbc",
+          "receipt_sha256": "25d4930c6277283e31b86d09416cdd21dec0daa5d14a97a24b1c76f5bc9fa811",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-05",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 59.96313821135242,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 749254935.4152256,
+            "network_cpu_percent": 0.05117949443264641,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 70874.48708271545,
+            "callback_lag_p99_ms": 25,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 829.6043504110575,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 0
+          },
+          "achieved_rate": 99.88753709345565,
+          "raw_recovery_excess_bytes": -1081344.0,
+          "measurement_evidence_sha256": "6966de66ba5a74ea95c76cf0957d414f9a47d536004dbfeb1f0f320d328f8260",
+          "measurement_summary_sha256": "982965281f82b34c64a1b25f97993c2dbcd0d51630cee6af084336530307d140",
+          "receipt_sha256": "8205acccfa1f3561e92d6416f6fff006ba6e1a619dd129f23f23299ebc20bcba",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-05",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 16.955089638390454,
+            "peak_footprint_bytes": 173933312,
+            "writes_per_minute": 47267.621026706154,
+            "network_cpu_percent": 0.1284817329768216,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 51342.41594280151,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 702.2621482106606,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 1359872.0
+          },
+          "achieved_rate": 99.85172885300629,
+          "raw_recovery_excess_bytes": 1359872.0,
+          "measurement_evidence_sha256": "61dc9a5ce9290671515fde498d631da46f8b7fc2c96e6db6d9a9bd8fc0115f1a",
+          "measurement_summary_sha256": "49123569240a2addce7b9d54348b3fc61fb044a8d18357c087b20aa173ffe955",
+          "receipt_sha256": "635c49f049c16ddc05dc22c00b84cfa6ebadfd3d40af822d714b1f65f6a0916d",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.be0d9703b8c7-05",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "da2f9782a93e91b3cea90af8407ddab63c3f4b57889c19e47cea2f9e7543fd3c",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 15.352382619820549,
+            "peak_footprint_bytes": 174244608,
+            "writes_per_minute": 150350.45429034508,
+            "network_cpu_percent": 0.10556134168128324,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 60625.18318159075,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 570.0498914860872,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 3923968.0
+          },
+          "achieved_rate": 0.00331167460517613,
+          "raw_recovery_excess_bytes": 3923968.0,
+          "measurement_evidence_sha256": "6f71d48a3c64cd1c52432e7a8cf7f5db6f79d47201e5bb85aa618268cfdc8381",
+          "measurement_summary_sha256": "4f2ebb61133d5a70d0f8ab19b59d0d3648cc9fa526c456812d3e0d1c2ff26021",
+          "receipt_sha256": "7857e0a0db3e2b7dce0b3504a0c23edd811252e015730433a4fc14c2de9739f0",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        }
+      ],
+      "rate_shortfalls": [
+        {
+          "run": "02-creation-burst",
+          "actual_rate": 86.6050768626931,
+          "minimum_rate": 95
+        },
+        {
+          "run": "03-creation-burst",
+          "actual_rate": 74.32590185550106,
+          "minimum_rate": 95
+        },
+        {
+          "run": "04-creation-burst",
+          "actual_rate": 86.82138390867313,
+          "minimum_rate": 95
+        }
+      ],
+      "quiet_context_proven": false
+    },
+    {
+      "campaign": "Nick-PR201-ReferenceRun.31d093ffda13",
+      "identity": {
+        "build": "5142",
+        "endpoint_build": "5142",
+        "network_build": "5142",
+        "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+        "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+        "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+        "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+        "macos": "26B131",
+        "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+      },
+      "manifest_sha256": "a4bdbbdf718910eadd78d46f905b721decb48d0fe8a96d13793a287f06c87d19",
+      "collection_record_sha256": "afac3133c0bf73fa31993a00b94160441f64212179a420b9cfe563a701b79c43",
+      "rows": [
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-01",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 1.910693985601269,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 123922.5526219502,
+            "network_cpu_percent": 0.10590104608442352,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 57666.93042803624,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 139.6931807700328,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": -6070284.0,
+          "measurement_evidence_sha256": "7cfe136a5feb0ff79be79045d3c2a979b7eaf1f2fffa4686b3a25347482492ae",
+          "measurement_summary_sha256": "2973cb2b733dafd5ba894937866bc6160496aa0d2b43fbdaa10fa4d9c480f18b",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-01",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 2.2672876475531853,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 199978.97011509625,
+            "network_cpu_percent": 0.12097707684170533,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 60934.28741748332,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 160.92131405165225,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 32768.0
+          },
+          "achieved_rate": 0.9999921497149608,
+          "raw_recovery_excess_bytes": 32768.0,
+          "measurement_evidence_sha256": "101199e09ed855fbc0788b66df530de79bef703f379d8f5c2b6f368ad678b630",
+          "measurement_summary_sha256": "306cb46ba3dd4fb7e7b853c7991076e58d7e1743166efe40479ee448a01ee3af",
+          "receipt_sha256": "e9c5e027c40e8a404f543f8b61bf4033d088e42dfef4299da05aaac6b767f0e8",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-01",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 57.020687241094244,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 763474511.0692701,
+            "network_cpu_percent": 0.05856464858711095,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 70655.68870763305,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 289.0668203365562,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 1245184.0
+          },
+          "achieved_rate": 99.7852156909762,
+          "raw_recovery_excess_bytes": 1245184.0,
+          "measurement_evidence_sha256": "d54b2f3ec0197fb8f1905bf50e26364f04997a44f994e6c325ba59d53c1f7f64",
+          "measurement_summary_sha256": "6e167f746578f8b23d23ba642e43a0effc578ca1d6f49c37d307f581762d2dc5",
+          "receipt_sha256": "dff84a07c1e0b8cca1db8a392e0f8498f0afe0f5e6a0bbc181b70ed7f077c826",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-01",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 18.39088642707113,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 133306.22605869442,
+            "network_cpu_percent": 0.11290786228918577,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 40642.14209106537,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 396.70249727701867,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 425984.0
+          },
+          "achieved_rate": 97.61900848176018,
+          "raw_recovery_excess_bytes": 425984.0,
+          "measurement_evidence_sha256": "f78e43177e288ec221fdb93d1083fd90c66c25ceac2534d464d300f2a2039b66",
+          "measurement_summary_sha256": "b22cdd7d13e82b13eeb4ef3e5c4a0b5529df3242acf4fcc76afcd207ac450442",
+          "receipt_sha256": "cb01d13f86540f2ffad3ac2504f4c27b5259d15617c27607441b34bf552dc884",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-01",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 18.803680108612486,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 249646.82219582362,
+            "network_cpu_percent": 0.11326719581378508,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 54306.289243896696,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 685.9613447286557,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 2801664.0
+          },
+          "achieved_rate": 0.0033182892964031857,
+          "raw_recovery_excess_bytes": 2801664.0,
+          "measurement_evidence_sha256": "b4390cbd65c424533edf23d6cc716422b7bff7629138e5d69d361fd80d30f99c",
+          "measurement_summary_sha256": "5555994f72244da29f4e67ead3c71b42080fb1cb3c1d7d80e3cb058e1617bb8e",
+          "receipt_sha256": "46ef42026ec09d2808037e48657a12af97f8aedaefd343ef73c1afcb8963cf5c",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-02",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 1.5518413528216402,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 199588.2003468593,
+            "network_cpu_percent": 0.09968051480122048,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 64211.77757060842,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 129.38139496092913,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 16384.0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": 16384.0,
+          "measurement_evidence_sha256": "f9ffcd091686935e087bd0208fdeef50a278bd5259120a92d37244222ab32910",
+          "measurement_summary_sha256": "551a49e5664e4b78a59ac44427575e58a8826c31eecb66e881d637d3d7c91bff",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-02",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 2.0888611815663096,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 148456.76735381281,
+            "network_cpu_percent": 0.10825751284614415,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 54393.250848642165,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 160.01005111858018,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 65536.0
+          },
+          "achieved_rate": 0.9999926152628681,
+          "raw_recovery_excess_bytes": 65536.0,
+          "measurement_evidence_sha256": "5789d66f5a57c9fa0595f6a988cb4a3996cdf7c0373512f9fa6ff6a2125a4b2b",
+          "measurement_summary_sha256": "332702c2446eef255e3daf696da7c3bd9428493eb8fa2c83d8494e36bd947b6f",
+          "receipt_sha256": "8662126744a22278fcdb1230f7a2a504aa0b29a7698645d9cf5d2331fb4545b8",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-02",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 57.48638743513336,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 764324927.818049,
+            "network_cpu_percent": 0.05028223434759468,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 51307.19601384007,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 327.4018866849802,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 65536.0
+          },
+          "achieved_rate": 99.93071824123234,
+          "raw_recovery_excess_bytes": 65536.0,
+          "measurement_evidence_sha256": "cf9e1947a5bfea1705b2337ca3cad1e9d76189824e840e4b9ba366c6ba92fb8e",
+          "measurement_summary_sha256": "01a7438b522cfaa95b5fa62f2fe22c6981d930d09b25c2805216af2874737887",
+          "receipt_sha256": "640436e6f7a3460764297248b224555be5aff06181b1ae51b9f45099e6dc2969",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-02",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 18.060504495383682,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 151749.13980948657,
+            "network_cpu_percent": 0.09523904807818322,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 57925.74691652444,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 418.7226611871048,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 1081368.0
+          },
+          "achieved_rate": 97.99220864171035,
+          "raw_recovery_excess_bytes": 1081368.0,
+          "measurement_evidence_sha256": "d2388871458ddbbc4f94693b7a606ee4641bd3504b8383e60eb15fb232841527",
+          "measurement_summary_sha256": "2a0e4faa31579c17b3571753d8d77c7b0e4440a50feee7c9f7fbc2b6e23414b7",
+          "receipt_sha256": "3db00f79eae89db12701ec72052a04c18d957d875217f95ecb47d0fb975a9215",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-02",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 16.79007231141696,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 260138.82601568,
+            "network_cpu_percent": 0.11683681618751444,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 67054.41788602932,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 588.8398373051785,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 4538368.0
+          },
+          "achieved_rate": 0.0033143826961415756,
+          "raw_recovery_excess_bytes": 4538368.0,
+          "measurement_evidence_sha256": "59b69a6300e03b3d9c50919c98caf43d82fdca1355bf1c18c252b696f60293f9",
+          "measurement_summary_sha256": "64e51c6c72c774a682be8536282c3ccb679ad5ae23863f1561b3ed5678ae1051",
+          "receipt_sha256": "465c316046d94b3d1d9a38b93af0202d7deb426195d87b0d87dad24d51f7cb20",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-03",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 1.4809857971876441,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 198804.5879793308,
+            "network_cpu_percent": 0.15775472986526998,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 47860.36377280186,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 139.24477589262892,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 49152.0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": 49152.0,
+          "measurement_evidence_sha256": "ae23fce7b67d7380c1b9e9dbfe8f2bb4a2e55480a4266525d0dd2018e5595945",
+          "measurement_summary_sha256": "1b28f79789dfcd1d1b1ab525953c501435eca7a673af185055f43b742164e486",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-03",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 1.7783833522431929,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 147031.58267681475,
+            "network_cpu_percent": 0.11871342924642415,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 64122.10688961088,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 138.85010600190876,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 32768.0
+          },
+          "achieved_rate": 0.9999827764783213,
+          "raw_recovery_excess_bytes": 32768.0,
+          "measurement_evidence_sha256": "f52f4d1d8193a25f84cbaef14151cb30fc4b38052aad1f234e26f9905c49095a",
+          "measurement_summary_sha256": "5065d0dd076e5ed5d86fcca9a435a92148503a3d98d2b3c60ffa5b1a8a08c6b5",
+          "receipt_sha256": "a927b54d4ad68e60acdccb97d60bdadf1f6acc660f04884170beef35dd31cd82",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-03",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 57.32829142585894,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 764819413.9532301,
+            "network_cpu_percent": 0.07466885975089532,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 74102.2810022156,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 321.79063579551877,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 49152.0
+          },
+          "achieved_rate": 99.9083625928329,
+          "raw_recovery_excess_bytes": 49152.0,
+          "measurement_evidence_sha256": "0dfe0f6df47ae79b5362449e018f2c4350e2975cbc1dd0dc4fe36010e5c6f3e9",
+          "measurement_summary_sha256": "eb0f4d0f0ea81750916f85f19683e271cf6b9de582099a76bd6903b81c290647",
+          "receipt_sha256": "0f78b99c9f8f55ede6b481e660212849ecb96de60d3d7dc9ee4f1087de0b3b0b",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-03",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 17.062968843727475,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 154357.53917892577,
+            "network_cpu_percent": 0.149396844937885,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 66617.4642772206,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 597.7546037690053,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 1531904.0
+          },
+          "achieved_rate": 98.22284289518956,
+          "raw_recovery_excess_bytes": 1531904.0,
+          "measurement_evidence_sha256": "82e5e4a3518359c5555bd17b6c8146e1ff3c3736b08e5532f1d442a59fd40cc0",
+          "measurement_summary_sha256": "63387d4721187472ad353a18b1428d125817fcc05e2c3110a5f9ab7430c2b4d5",
+          "receipt_sha256": "920d59c3bbcd0d8910a5a4c2252e57996ab947780545abe68fc0acba50b8ec01",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-03",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 16.60560281553437,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 254322.59020331685,
+            "network_cpu_percent": 0.14780314041428494,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 73704.95448567462,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 587.7436953041955,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 3719192.0
+          },
+          "achieved_rate": 0.0033100419016898193,
+          "raw_recovery_excess_bytes": 3719192.0,
+          "measurement_evidence_sha256": "41c0ffe48bc9d78390d1f0560015a3b26c263c2442d81f3588a42fe96b44ebb1",
+          "measurement_summary_sha256": "ee20d04640f53d145a1ef9749f6f7a0512630dca4e4b06b335107a39a393983d",
+          "receipt_sha256": "c35691cc212687a025ee272ee12d79a0c943377c899cc6730be1f3777832f732",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-04",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 1.551992304619326,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 200816.5330231118,
+            "network_cpu_percent": 0.13340672842697687,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 62576.23126789431,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 133.98700673951603,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 49152.0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": 49152.0,
+          "measurement_evidence_sha256": "159c60240c013d8609519489f309cf5d99a180fd996025eba587fc93d47302bd",
+          "measurement_summary_sha256": "3a809d9f890e905b610704243f9c7cd721aaf27e72d715c0494ff500c1475f24",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-04",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 1.6392324688447153,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 145159.61109919896,
+            "network_cpu_percent": 0.08058003268094524,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 51112.53911943626,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 127.87622380581257,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 147456.0
+          },
+          "achieved_rate": 0.9999831768796889,
+          "raw_recovery_excess_bytes": 147456.0,
+          "measurement_evidence_sha256": "66b54b90a596f834a58fa87b02f84087b21122b2b2209800bc19a26c9c4b0b6d",
+          "measurement_summary_sha256": "80c1fd8597f2e7f3b769079a18a65043d7bbe7373707a9b0a49030950bf17a1f",
+          "receipt_sha256": "5de8ff96fb2872d007068f08825aed89f34d64e1b2086218abdc4d033bb2145e",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-04",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 57.5200644998516,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 765448379.2743047,
+            "network_cpu_percent": 0.0443758947833508,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 48042.36269877896,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 298.2379207953914,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 98304.0
+          },
+          "achieved_rate": 99.98040048116442,
+          "raw_recovery_excess_bytes": 98304.0,
+          "measurement_evidence_sha256": "097cb643a547db0ed4e4a47f080f764b9e0d2fb012a148e51b63c4f4823423fd",
+          "measurement_summary_sha256": "00ca8026e0f510634ae564b64f5aa4ce8b7f7cbb948b28fcf1492d4ad9184b74",
+          "receipt_sha256": "bde78d1bbcb4a7f128019981ce836f9ed529de3b2a543a3330f265c22d2bd8de",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-04",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 17.780857457542144,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 144864.2011885808,
+            "network_cpu_percent": 0.12273792976969669,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 80570.53886331178,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 696.7616633956037,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 1425408.0
+          },
+          "achieved_rate": 92.79729673048391,
+          "raw_recovery_excess_bytes": 1425408.0,
+          "measurement_evidence_sha256": "8aa00663607cdfa7302c59d5df8f60a0eb84c753a39511f83a74857dc6fa6af8",
+          "measurement_summary_sha256": "78f69ed32e174534188fe6d041457ee725b5d55d0f8535fd13bf9a6024c14818",
+          "receipt_sha256": "9fa61f39452b364d96a349b9645bc1698fde1379d8e002d410d0419087ef7fa7",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-04",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 16.06471275298128,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 254447.1056801474,
+            "network_cpu_percent": 0.08703932038724303,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 67258.3113740517,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 606.0417558808876,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 15761408.0
+          },
+          "achieved_rate": 0.0033211931325218633,
+          "raw_recovery_excess_bytes": 15761408.0,
+          "measurement_evidence_sha256": "bc2434dc0b9a068fc7dd30b020f965137534c9110cfbed917cb054b3fe3df7ff",
+          "measurement_summary_sha256": "c65a12ccc4b1c9debc2ee5a0b76205de73eb0973f2e5d1a251ca988a2f60f4a1",
+          "receipt_sha256": "9129e12795e05fbe02236c3f8eabf347824008bb3e10b710a21401dbb49cb012",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-05",
+          "workload": "quiet-idle",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 2.4266792217720417,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 200403.75031362727,
+            "network_cpu_percent": 0.11653683922340617,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 70754.79347807656,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 159.8817076166374,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 65536.0
+          },
+          "achieved_rate": 0,
+          "raw_recovery_excess_bytes": 65536.0,
+          "measurement_evidence_sha256": "12278a908f16ec74bc489c27e5ef2c4ef6a452b7cea08d305a7a1df3fbf2cb12",
+          "measurement_summary_sha256": "104f0bd7b87a6522b2e09292f93b85d515472dc8176c3110b463a6debe1f25e4",
+          "receipt_sha256": null,
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-05",
+          "workload": "background",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 600,
+            "recovery_seconds": 60,
+            "target_rate": 0.95
+          },
+          "metrics": {
+            "cpu_percent": 2.2235428233580623,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 199565.96927746365,
+            "network_cpu_percent": 0.11383467009746547,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 51936.2256111432,
+            "callback_lag_p99_ms": 500,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 153.22710137791066,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 0
+          },
+          "achieved_rate": 0.9999832609052021,
+          "raw_recovery_excess_bytes": -8749056.0,
+          "measurement_evidence_sha256": "058582841bde0780eb3a1de0f687964d22e7489d10c449e0f98ff9f140f0b929",
+          "measurement_summary_sha256": "77c8e0583f85e21cb17412106d6f3c5e18cb7f5bef764e9e2c9ac49dee23c1cd",
+          "receipt_sha256": "cf0171de97543e03c18bcb11d2d8a5d43cadaea95f51b31c8c1e920c85225295",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-05",
+          "workload": "credential-opens",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 57.12109651102872,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 765420112.8780535,
+            "network_cpu_percent": 0.06360928762669935,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 51284.15696528414,
+            "callback_lag_p99_ms": 50,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 273.033280467323,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 49152.0
+          },
+          "achieved_rate": 99.91786783171338,
+          "raw_recovery_excess_bytes": 49152.0,
+          "measurement_evidence_sha256": "7db486269f18a02ada208d938855ff38b8e18d7a4d60c75552d308905a324113",
+          "measurement_summary_sha256": "40e3af0adab2f936105dbd15d191af39e034002caed4926e229015d577d67e87",
+          "receipt_sha256": "f2581c16fd3e1bc71d47b941b91646142928775df98005a2f546ac187770bfd0",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-05",
+          "workload": "creation-burst",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 60,
+            "target_rate": 95
+          },
+          "metrics": {
+            "cpu_percent": 15.35358454471538,
+            "peak_footprint_bytes": 274170696,
+            "writes_per_minute": 153213.40976939656,
+            "network_cpu_percent": 0.09793015082271316,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 61122.37091864224,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 1,
+            "callbacks_per_second": 487.49480025736005,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 1490944.0
+          },
+          "achieved_rate": 94.85528906384312,
+          "raw_recovery_excess_bytes": 1490944.0,
+          "measurement_evidence_sha256": "d07ea2302824f567551cb52b2c2462f7a9f0e67267246943501a9039f3a91499",
+          "measurement_summary_sha256": "224e69f06fb32dc075cd34c1df54b386b94ac066dbf65587adf6b196fbc67a89",
+          "receipt_sha256": "eeb2855daeccd1a8a9b2f082a05540dc3f370e71efd98424fbff6d7be9db6284",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        },
+        {
+          "run_id": "Nick-PR201-ReferenceRun.31d093ffda13-05",
+          "workload": "volume-scan",
+          "identity": {
+            "build": "5142",
+            "endpoint_build": "5142",
+            "network_build": "5142",
+            "commit": "5ec5cbeed225105457342da9ad33f12a48cb4ed9",
+            "installer_sha256": "ce3cfa0ed165d7ab129896a897221c24e30085c68834ac70d7e26195b8b1d236",
+            "rules_sha256": "41bd767a3d4e6a1a0dcc690ebb3816f5bb7fb07b292d468e3630c8765d4e5d65",
+            "settings_sha256": "c4eaa6040d93caf916e392ab4d7bf6f786b9b087d513928cddb776ca8a41a140",
+            "macos": "26B131",
+            "reference_mac": "12a46f54f2e1ea6e0283abf0e8241e1a4b0731826989842289d8b6da410203b2"
+          },
+          "complete": true,
+          "conditions": {
+            "fixture_sha256": "ae4271ac87ad4b97cc8d2f4402215b88f6e83d61ccd67288048dd0036f026cb2",
+            "warmup_seconds": 60,
+            "measurement_seconds": 300,
+            "recovery_seconds": 240,
+            "target_rate": 0
+          },
+          "metrics": {
+            "cpu_percent": 14.310302356665723,
+            "peak_footprint_bytes": 275022688,
+            "writes_per_minute": 254142.73485233454,
+            "network_cpu_percent": 0.10831147783099151,
+            "network_peak_footprint_bytes": 16532008,
+            "network_writes_per_minute": 57465.39546024125,
+            "callback_lag_p99_ms": 100,
+            "auth_p99_ms": 2,
+            "callbacks_per_second": 476.63019653383947,
+            "auth_max_ms": 9672.887916666667,
+            "recovery_excess_bytes": 0
+          },
+          "achieved_rate": 0.003310900339121947,
+          "raw_recovery_excess_bytes": -1302528.0,
+          "measurement_evidence_sha256": "a8108b0aff655ad5367f0e2ee9e185dbaeac165710653df56115802324eaf303",
+          "measurement_summary_sha256": "883d7e0e4b5caba78db32856d45b0458d523e00b25dc69315e9c7d8035305987",
+          "receipt_sha256": "688724c0c42e1257cf98c0b0416c9b587e060ca38ff9fb446ccb85310e756f42",
+          "collection_complete": true,
+          "ambient_context_accepted_as_quiet": false
+        }
+      ],
+      "rate_shortfalls": [
+        {
+          "run": "04-creation-burst",
+          "actual_rate": 92.79729673048391,
+          "minimum_rate": 95
+        },
+        {
+          "run": "05-creation-burst",
+          "actual_rate": 94.85528906384312,
+          "minimum_rate": 95
+        }
+      ],
+      "quiet_context_proven": false
+    }
+  ],
+  "statistics": {
+    "quiet-idle": {
+      "cpu_percent": {
+        "count": 10,
+        "minimum": 1.4809857971876441,
+        "median": 2.1686866036866554,
+        "maximum": 10.45856450266606,
+        "range": 8.977578705478416,
+        "rounding_quantum": 0.1,
+        "noise_margin": 9.0
+      },
+      "callbacks_per_second": {
+        "count": 10,
+        "minimum": 124.66590829728474,
+        "median": 149.7874441933351,
+        "maximum": 1313.4969416888282,
+        "range": 1188.8310333915435,
+        "rounding_quantum": 1,
+        "noise_margin": 1189
+      },
+      "callback_lag_p99_ms": {
+        "count": 10,
+        "minimum": 100,
+        "median": 500.0,
+        "maximum": 500,
+        "range": 400,
+        "rounding_quantum": 1,
+        "noise_margin": 400
+      },
+      "auth_p99_ms": {
+        "count": 10,
+        "minimum": 1,
+        "median": 1.0,
+        "maximum": 2,
+        "range": 1,
+        "rounding_quantum": 1,
+        "noise_margin": 1
+      },
+      "auth_max_ms": {
+        "count": 10,
+        "minimum": 9672.887916666667,
+        "median": 9672.887916666667,
+        "maximum": 9672.887916666667,
+        "range": 0.0,
+        "rounding_quantum": 1,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 173933312,
+        "median": 224052004.0,
+        "maximum": 274170696,
+        "range": 100237384,
+        "rounding_quantum": 1048576,
+        "noise_margin": 100663296
+      },
+      "recovery_excess_bytes": {
+        "count": 10,
+        "minimum": 0,
+        "median": 57344.0,
+        "maximum": 30457880.0,
+        "range": 30457880.0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 31457280
+      },
+      "writes_per_minute": {
+        "count": 10,
+        "minimum": 98086.99439065848,
+        "median": 135478.6699113183,
+        "maximum": 200816.5330231118,
+        "range": 102729.53863245333,
+        "rounding_quantum": 4096,
+        "noise_margin": 106496
+      },
+      "network_cpu_percent": {
+        "count": 10,
+        "minimum": 0.09968051480122048,
+        "median": 0.12497178382519153,
+        "maximum": 0.18674093096846747,
+        "range": 0.087060416167247,
+        "rounding_quantum": 0.1,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 16532008,
+        "median": 16532008.0,
+        "maximum": 16532008,
+        "range": 0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "count": 10,
+        "minimum": 47860.36377280186,
+        "median": 60121.58084796528,
+        "maximum": 70754.79347807656,
+        "range": 22894.429705274706,
+        "rounding_quantum": 4096,
+        "noise_margin": 24576
+      }
+    },
+    "background": {
+      "cpu_percent": {
+        "count": 10,
+        "minimum": 1.6392324688447153,
+        "median": 2.245415235455624,
+        "maximum": 5.336544528265647,
+        "range": 3.697312059420932,
+        "rounding_quantum": 0.1,
+        "noise_margin": 3.7
+      },
+      "callbacks_per_second": {
+        "count": 10,
+        "minimum": 127.87622380581257,
+        "median": 160.4656825851162,
+        "maximum": 393.75706924408496,
+        "range": 265.8808454382724,
+        "rounding_quantum": 1,
+        "noise_margin": 266
+      },
+      "callback_lag_p99_ms": {
+        "count": 10,
+        "minimum": 250,
+        "median": 500.0,
+        "maximum": 500,
+        "range": 250,
+        "rounding_quantum": 1,
+        "noise_margin": 250
+      },
+      "auth_p99_ms": {
+        "count": 10,
+        "minimum": 1,
+        "median": 1.0,
+        "maximum": 2,
+        "range": 1,
+        "rounding_quantum": 1,
+        "noise_margin": 1
+      },
+      "auth_max_ms": {
+        "count": 10,
+        "minimum": 9672.887916666667,
+        "median": 9672.887916666667,
+        "maximum": 9672.887916666667,
+        "range": 0.0,
+        "rounding_quantum": 1,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 173933312,
+        "median": 224052004.0,
+        "maximum": 274170696,
+        "range": 100237384,
+        "rounding_quantum": 1048576,
+        "noise_margin": 100663296
+      },
+      "recovery_excess_bytes": {
+        "count": 10,
+        "minimum": 0,
+        "median": 49152.0,
+        "maximum": 524288.0,
+        "range": 524288.0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 1048576
+      },
+      "writes_per_minute": {
+        "count": 10,
+        "minimum": 45709.573806678316,
+        "median": 125650.88776410112,
+        "maximum": 199978.97011509625,
+        "range": 154269.39630841793,
+        "rounding_quantum": 4096,
+        "noise_margin": 155648
+      },
+      "network_cpu_percent": {
+        "count": 10,
+        "minimum": 0.08058003268094524,
+        "median": 0.11763349905445847,
+        "maximum": 0.1334564900537732,
+        "range": 0.05287645737282795,
+        "rounding_quantum": 0.1,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 16532008,
+        "median": 16532008.0,
+        "maximum": 16532008,
+        "range": 0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "count": 10,
+        "minimum": 48221.13140925982,
+        "median": 55977.481548339274,
+        "maximum": 64122.10688961088,
+        "range": 15900.975480351059,
+        "rounding_quantum": 4096,
+        "noise_margin": 16384
+      }
+    },
+    "credential-opens": {
+      "cpu_percent": {
+        "count": 10,
+        "minimum": 57.020687241094244,
+        "median": 57.84267557915524,
+        "maximum": 59.994539250145046,
+        "range": 2.973852009050802,
+        "rounding_quantum": 0.1,
+        "noise_margin": 3.0
+      },
+      "callbacks_per_second": {
+        "count": 10,
+        "minimum": 273.033280467323,
+        "median": 325.5841833109639,
+        "maximum": 1021.9831466967195,
+        "range": 748.9498662293965,
+        "rounding_quantum": 1,
+        "noise_margin": 749
+      },
+      "callback_lag_p99_ms": {
+        "count": 10,
+        "minimum": 25,
+        "median": 50.0,
+        "maximum": 50,
+        "range": 25,
+        "rounding_quantum": 1,
+        "noise_margin": 25
+      },
+      "auth_p99_ms": {
+        "count": 10,
+        "minimum": 1,
+        "median": 1.0,
+        "maximum": 1,
+        "range": 0,
+        "rounding_quantum": 1,
+        "noise_margin": 1
+      },
+      "auth_max_ms": {
+        "count": 10,
+        "minimum": 9672.887916666667,
+        "median": 9672.887916666667,
+        "maximum": 9672.887916666667,
+        "range": 0.0,
+        "rounding_quantum": 1,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 173933312,
+        "median": 224052004.0,
+        "maximum": 274170696,
+        "range": 100237384,
+        "rounding_quantum": 1048576,
+        "noise_margin": 100663296
+      },
+      "recovery_excess_bytes": {
+        "count": 10,
+        "minimum": 0,
+        "median": 81920.0,
+        "maximum": 5767168.0,
+        "range": 5767168.0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 6291456
+      },
+      "writes_per_minute": {
+        "count": 10,
+        "minimum": 694539232.364249,
+        "median": 761008805.958936,
+        "maximum": 765448379.2743047,
+        "range": 70909146.91005576,
+        "rounding_quantum": 4096,
+        "noise_margin": 70909952
+      },
+      "network_cpu_percent": {
+        "count": 10,
+        "minimum": 0.0443758947833508,
+        "median": 0.06261397930590838,
+        "maximum": 0.10155117620152668,
+        "range": 0.05717528141817588,
+        "rounding_quantum": 0.1,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 16532008,
+        "median": 16532008.0,
+        "maximum": 16532008,
+        "range": 0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "count": 10,
+        "minimum": 48042.36269877896,
+        "median": 54567.80844761226,
+        "maximum": 74102.2810022156,
+        "range": 26059.918303436643,
+        "rounding_quantum": 4096,
+        "noise_margin": 28672
+      }
+    },
+    "creation-burst": {
+      "cpu_percent": {
+        "count": 10,
+        "minimum": 10.378034928277733,
+        "median": 17.009029241058965,
+        "maximum": 18.76519322479083,
+        "range": 8.387158296513098,
+        "rounding_quantum": 0.1,
+        "noise_margin": 8.4
+      },
+      "callbacks_per_second": {
+        "count": 10,
+        "minimum": 396.70249727701867,
+        "median": 537.9781434361864,
+        "maximum": 702.2621482106606,
+        "range": 305.55965093364193,
+        "rounding_quantum": 1,
+        "noise_margin": 306
+      },
+      "callback_lag_p99_ms": {
+        "count": 10,
+        "minimum": 50,
+        "median": 100.0,
+        "maximum": 100,
+        "range": 50,
+        "rounding_quantum": 1,
+        "noise_margin": 50
+      },
+      "auth_p99_ms": {
+        "count": 10,
+        "minimum": 1,
+        "median": 1.0,
+        "maximum": 2,
+        "range": 1,
+        "rounding_quantum": 1,
+        "noise_margin": 1
+      },
+      "auth_max_ms": {
+        "count": 10,
+        "minimum": 9672.887916666667,
+        "median": 9672.887916666667,
+        "maximum": 9672.887916666667,
+        "range": 0.0,
+        "rounding_quantum": 1,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 173933312,
+        "median": 224052004.0,
+        "maximum": 274170696,
+        "range": 100237384,
+        "rounding_quantum": 1048576,
+        "noise_margin": 100663296
+      },
+      "recovery_excess_bytes": {
+        "count": 10,
+        "minimum": 425984.0,
+        "median": 1392640.0,
+        "maximum": 2301952.0,
+        "range": 1875968.0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 2097152
+      },
+      "writes_per_minute": {
+        "count": 10,
+        "minimum": 47103.57946712029,
+        "median": 93475.05330169854,
+        "maximum": 154357.53917892577,
+        "range": 107253.95971180548,
+        "rounding_quantum": 4096,
+        "noise_margin": 110592
+      },
+      "network_cpu_percent": {
+        "count": 10,
+        "minimum": 0.08352890599106703,
+        "median": 0.10786642917027967,
+        "maximum": 0.149396844937885,
+        "range": 0.06586793894681796,
+        "rounding_quantum": 0.1,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 16532008,
+        "median": 16532008.0,
+        "maximum": 16532008,
+        "range": 0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "count": 10,
+        "minimum": 40642.14209106537,
+        "median": 59424.998546828974,
+        "maximum": 80570.53886331178,
+        "range": 39928.396772246415,
+        "rounding_quantum": 4096,
+        "noise_margin": 40960
+      }
+    },
+    "volume-scan": {
+      "cpu_percent": {
+        "count": 10,
+        "minimum": 7.300604332316905,
+        "median": 15.94181901903694,
+        "maximum": 18.803680108612486,
+        "range": 11.503075776295582,
+        "rounding_quantum": 0.1,
+        "noise_margin": 11.600000000000001
+      },
+      "callbacks_per_second": {
+        "count": 10,
+        "minimum": 199.91682157429142,
+        "median": 572.403183746703,
+        "maximum": 685.9613447286557,
+        "range": 486.0445231543643,
+        "rounding_quantum": 1,
+        "noise_margin": 487
+      },
+      "callback_lag_p99_ms": {
+        "count": 10,
+        "minimum": 100,
+        "median": 100.0,
+        "maximum": 250,
+        "range": 150,
+        "rounding_quantum": 1,
+        "noise_margin": 150
+      },
+      "auth_p99_ms": {
+        "count": 10,
+        "minimum": 2,
+        "median": 2.0,
+        "maximum": 5,
+        "range": 3,
+        "rounding_quantum": 1,
+        "noise_margin": 3
+      },
+      "auth_max_ms": {
+        "count": 10,
+        "minimum": 9672.887916666667,
+        "median": 9672.887916666667,
+        "maximum": 9672.887916666667,
+        "range": 0.0,
+        "rounding_quantum": 1,
+        "noise_margin": 1
+      },
+      "peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 173933312,
+        "median": 224207652.0,
+        "maximum": 275022688,
+        "range": 101089376,
+        "rounding_quantum": 1048576,
+        "noise_margin": 101711872
+      },
+      "recovery_excess_bytes": {
+        "count": 10,
+        "minimum": 0,
+        "median": 3538956.0,
+        "maximum": 15761408.0,
+        "range": 15761408.0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 16777216
+      },
+      "writes_per_minute": {
+        "count": 10,
+        "minimum": 145247.65702308124,
+        "median": 212965.76260245958,
+        "maximum": 260138.82601568,
+        "range": 114891.16899259877,
+        "rounding_quantum": 4096,
+        "noise_margin": 118784
+      },
+      "network_cpu_percent": {
+        "count": 10,
+        "minimum": 0.08703932038724303,
+        "median": 0.1107893368223883,
+        "maximum": 0.14780314041428494,
+        "range": 0.06076382002704191,
+        "rounding_quantum": 0.1,
+        "noise_margin": 0.1
+      },
+      "network_peak_footprint_bytes": {
+        "count": 10,
+        "minimum": 16532008,
+        "median": 16532008.0,
+        "maximum": 16532008,
+        "range": 0,
+        "rounding_quantum": 1048576,
+        "noise_margin": 1048576
+      },
+      "network_writes_per_minute": {
+        "count": 10,
+        "minimum": 47492.225924824816,
+        "median": 62121.33498084619,
+        "maximum": 73704.95448567462,
+        "range": 26212.728560849806,
+        "rounding_quantum": 4096,
+        "noise_margin": 28672
+      }
+    }
+  }
+}
