@@ -20,6 +20,68 @@ final class CredentialAccessPolicyTests: XCTestCase {
         ), "Bundle and team strings without validation do not establish ownership")
     }
 
+    func testKnownAppBundleIDsCannotClaimCredentialOwnershipWithAnotherValidatedTeam() {
+        let identities = ["net.whatsapp.WhatsApp", "com.google.Chrome", "com.openai.chat",
+                          "com.openai.codex", "com.anthropic.claudefordesktop", "com.tinyspeck.slackmacgap"]
+        for id in identities {
+            let unrelatedSigner = CredentialAccessPolicy.ValidatedIdentity(
+                bundleID: id, teamID: "OTHERTEAM", signingValidated: true, isApplePlatform: false)
+            for path in [
+                "/Users/fixture/Library/Containers/\(id)/Data/Library/Cookies/Cookies.binarycookies",
+                "/Users/fixture/Library/HTTPStorages/\(id)/Cookies",
+                "/Users/fixture/Library/Application Support/\(id)/Cookies"
+            ] {
+                XCTAssertFalse(CredentialAccessPolicy.ownsStore(path: path, identity: unrelatedSigner),
+                               "A validated unrelated signer must not acquire a known app's ownership: " + id)
+                XCTAssertNotNil(CredentialAccessPolicy.findingForOpen(
+                    path: path, responsibleIdentity: unrelatedSigner, actorIdentity: unrelatedSigner),
+                    "Wrong-team ownership must continue to credential classification: " + id)
+            }
+        }
+    }
+
+    func testKnownOwnersRetainValidatedProfileAndContainerAccessButRejectMissingTeamOrSignature() throws {
+        let owners: [(String, String, [String])] = [
+            ("net.whatsapp.WhatsApp", "57T9237FN3", []),
+            ("com.google.Chrome", "EQHXZ8M8AV", ["Google/Chrome"]),
+            ("com.openai.chat", "2DC432GLL2", ["ChatGPT", "Codex"]),
+            ("com.openai.codex", "2DC432GLL2", ["ChatGPT", "Codex"]),
+            ("com.anthropic.claudefordesktop", "Q6L2SF6YDW", ["Claude"]),
+            ("com.tinyspeck.slackmacgap", "BQR82RBBHL", ["Slack"])
+        ]
+        var receipt: [[String: Any]] = []
+        for (id, team, profiles) in owners {
+            let paths = [
+                "/Users/fixture/Library/Containers/\(id)/Data/Library/Cookies/Cookies.binarycookies",
+                "/Users/fixture/Library/HTTPStorages/\(id)/Cookies",
+                "/Users/fixture/Library/Application Support/\(id)/Cookies"
+            ] + profiles.map { "/Users/fixture/Library/Application Support/" + $0 + "/Partitions/preview/Cookies" }
+            for path in paths {
+                let valid = CredentialAccessPolicy.ValidatedIdentity(bundleID: id, teamID: team,
+                    signingValidated: true, isApplePlatform: false)
+                XCTAssertTrue(CredentialAccessPolicy.ownsStore(path: path, identity: valid), path)
+                XCTAssertNil(CredentialAccessPolicy.findingForOpen(path: path, responsibleIdentity: nil, actorIdentity: valid))
+                for identity in [
+                    CredentialAccessPolicy.ValidatedIdentity(bundleID: id, teamID: nil,
+                        signingValidated: true, isApplePlatform: false),
+                    CredentialAccessPolicy.ValidatedIdentity(bundleID: id, teamID: team,
+                        signingValidated: false, isApplePlatform: false)
+                ] {
+                    XCTAssertFalse(CredentialAccessPolicy.ownsStore(path: path, identity: identity), path)
+                    XCTAssertNotNil(CredentialAccessPolicy.findingForOpen(path: path, responsibleIdentity: identity, actorIdentity: identity))
+                }
+                receipt.append(["bundleID": id, "syntheticPath": path,
+                                "validatedOwner": CredentialAccessPolicy.ownsStore(path: path, identity: valid),
+                                "nativeSignatureValidation": false, "accountOwnershipProven": false])
+            }
+        }
+        let attachment = XCTAttachment(data: try JSONSerialization.data(withJSONObject: receipt, options: [.sortedKeys]),
+                                       uniformTypeIdentifier: "public.json")
+        attachment.name = "KnownCredentialOwnerReference"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testWhatsAppOwnershipDoesNotExemptOtherAppsOrNeighboringContainers() {
         let path = "/Users/test/Library/Containers/net.whatsapp.WhatsApp/Data/Library/Cookies/Cookies.binarycookies"
         let whatsapp = CredentialAccessPolicy.ValidatedIdentity(
@@ -130,6 +192,75 @@ final class CredentialAccessPolicyTests: XCTestCase {
         }
     }
 
+    private let claudeHome = "/Users/fixture"
+    private let claudeHelperPath = "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"
+    private let claudeHelper = CredentialAccessPolicy.ValidatedIdentity(
+        bundleID: "com.anthropic.claudefordesktop.helper", teamID: "Q6L2SF6YDW",
+        signingValidated: true, isApplePlatform: false
+    )
+    private let claudeOwner = CredentialAccessPolicy.ValidatedIdentity(
+        bundleID: "com.anthropic.claudefordesktop", teamID: "Q6L2SF6YDW",
+        signingValidated: true, isApplePlatform: false
+    )
+
+    func testClaudeHelperOwnPreviewCookiesAreRoutineWithVerifiedContainingApp() {
+        let path = claudeHome + "/Library/Application Support/Claude/Partitions/launch-preview-static/Cookies"
+        XCTAssertEqual(CredentialAccessPolicy.sensitiveStore(at: path), .browserCookies)
+        // The prior attribution still identifies the helper in both positions.
+        XCTAssertNotNil(CredentialAccessPolicy.findingForOpen(
+            path: path, responsibleIdentity: claudeHelper, actorIdentity: claudeHelper))
+        XCTAssertTrue(CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+            path: path, actorPath: claudeHelperPath, actor: claudeHelper, actorUID: 501, fileUID: 501,
+            homeDirectory: { uid in
+                XCTAssertEqual(uid, 501)
+                return claudeHome
+            }, validatedContainingApp: { bundle in
+                XCTAssertEqual(bundle, "/Applications/Claude.app")
+                return claudeOwner
+            }
+        ))
+    }
+
+    func testClaudeHelperCannotQuietOtherStoresOrAnotherUsersCookies() {
+        for path in [
+            claudeHome + "/Library/Application Support/Google/Chrome/Default/Cookies",
+            claudeHome + "/Library/Application Support/Claude Other/Partitions/launch-preview-static/Cookies",
+            "/Users/other/Library/Application Support/Claude/Partitions/launch-preview-static/Cookies",
+            claudeHome + "/Library/Application Support/Claude/OrdinaryFolder/Cookies"
+        ] {
+            XCTAssertFalse(CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+                path: path, actorPath: claudeHelperPath, actor: claudeHelper, actorUID: 501, fileUID: 501,
+                homeDirectory: { _ in claudeHome }, validatedContainingApp: { _ in
+                    XCTFail("Unrelated stores must not run containing-app validation")
+                    return claudeOwner
+                }
+            ), path)
+            XCTAssertEqual(CredentialAccessPolicy.findingForOpen(
+                path: path, responsibleIdentity: claudeHelper, actorIdentity: claudeHelper)?.reason,
+                "credential_store_access", path)
+        }
+    }
+
+    func testClaudeCookieObservationRequiresTheVerifiedHelperOwnerAndFileUID() {
+        let path = claudeHome + "/Library/Application Support/Claude/Partitions/launch-preview-static/Cookies"
+        func routine(actor: CredentialAccessPolicy.ValidatedIdentity, actorPath: String,
+                     fileUID: UInt32, owner: CredentialAccessPolicy.ValidatedIdentity?) -> Bool {
+            CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+                path: path, actorPath: actorPath, actor: actor, actorUID: 501, fileUID: fileUID,
+                homeDirectory: { _ in claudeHome }, validatedContainingApp: { _ in owner }
+            )
+        }
+        let unverified = CredentialAccessPolicy.ValidatedIdentity(
+            bundleID: claudeHelper.bundleID, teamID: claudeHelper.teamID,
+            signingValidated: false, isApplePlatform: false
+        )
+        XCTAssertFalse(routine(actor: unverified, actorPath: claudeHelperPath, fileUID: 501, owner: claudeOwner))
+        XCTAssertFalse(routine(actor: claudeHelper, actorPath: "/tmp/Claude Helper", fileUID: 501, owner: claudeOwner))
+        XCTAssertFalse(routine(actor: claudeHelper, actorPath: claudeHelperPath, fileUID: 502, owner: claudeOwner))
+        XCTAssertFalse(routine(actor: claudeHelper, actorPath: claudeHelperPath, fileUID: 501, owner: nil))
+        XCTAssertFalse(routine(actor: claudeHelper, actorPath: claudeHelperPath, fileUID: 501, owner: claudeHelper))
+    }
+
     private let unknown = CredentialAccessPolicy.ValidatedIdentity(
         bundleID: nil, teamID: nil, signingValidated: false, isApplePlatform: false
     )
@@ -189,14 +320,14 @@ final class CredentialAccessPolicyTests: XCTestCase {
     }
 
     func testValidatedAppsReadingTheirOwnStoresStaySilentButCrossAppReadsAlert() {
-        let fixtures: [(String, String)] = [
-            ("com.openai.chat", "ChatGPT"),
-            ("com.tinyspeck.slackmacgap", "Slack"),
-            ("com.anthropic.claudefordesktop", "Claude")
+        let fixtures: [(String, String, String)] = [
+            ("com.openai.chat", "ChatGPT", "2DC432GLL2"),
+            ("com.tinyspeck.slackmacgap", "Slack", "BQR82RBBHL"),
+            ("com.anthropic.claudefordesktop", "Claude", "Q6L2SF6YDW")
         ]
-        for (bundleID, name) in fixtures {
+        for (bundleID, name, teamID) in fixtures {
             let identity = CredentialAccessPolicy.ValidatedIdentity(
-                bundleID: bundleID, teamID: "VALIDTEAM", signingValidated: true,
+                bundleID: bundleID, teamID: teamID, signingValidated: true,
                 isApplePlatform: false
             )
             let ownPaths = [
@@ -232,12 +363,12 @@ final class CredentialAccessPolicyTests: XCTestCase {
 
     func testResponsibleAppStoreRequiresValidatedSameTeamHelper() {
         let app = CredentialAccessPolicy.ValidatedIdentity(
-            bundleID: "com.openai.chat", teamID: "APPTEAM",
+            bundleID: "com.openai.chat", teamID: "2DC432GLL2",
             signingValidated: true, isApplePlatform: false
         )
         let path = "/Users/test/Library/HTTPStorages/com.openai.chat/Cookies"
         for (team, validated, expectsFinding) in [
-            ("APPTEAM", true, false), ("APPTEAM", false, true), ("OTHERTEAM", true, true)
+            ("2DC432GLL2", true, false), ("2DC432GLL2", false, true), ("OTHERTEAM", true, true)
         ] {
             let helper = CredentialAccessPolicy.ValidatedIdentity(
                 bundleID: "com.openai.codex.service", teamID: team,
@@ -251,11 +382,11 @@ final class CredentialAccessPolicyTests: XCTestCase {
 
     func testValidatedHelperOwnsItsStoreWhenResponsibleAppDiffers() {
         let responsibleApp = CredentialAccessPolicy.ValidatedIdentity(
-            bundleID: "com.openai.chat", teamID: "VALIDTEAM",
+            bundleID: "com.openai.chat", teamID: "2DC432GLL2",
             signingValidated: true, isApplePlatform: false
         )
         let helper = CredentialAccessPolicy.ValidatedIdentity(
-            bundleID: "com.openai.codex.service", teamID: "VALIDTEAM",
+            bundleID: "com.openai.codex.service", teamID: "2DC432GLL2",
             signingValidated: true, isApplePlatform: false
         )
         let path = "/Users/test/Library/HTTPStorages/com.openai.codex.service/Cookies"
