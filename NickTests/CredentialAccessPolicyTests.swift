@@ -192,6 +192,99 @@ final class CredentialAccessPolicyTests: XCTestCase {
         }
     }
 
+    private let knownOwnerCookieCases: [(id: String, team: String, relative: String)] = [
+        ("net.whatsapp.WhatsApp", "57T9237FN3", "Containers/net.whatsapp.WhatsApp/Data/Library/Cookies/Cookies.binarycookies"),
+        ("com.google.Chrome", "EQHXZ8M8AV", "Application Support/Google/Chrome/Default/Network/Cookies"),
+        ("com.openai.chat", "2DC432GLL2", "Application Support/ChatGPT/Cookies"),
+        ("com.openai.codex", "2DC432GLL2", "Application Support/Codex/Partitions/preview/Cookies"),
+        ("com.anthropic.claudefordesktop", "Q6L2SF6YDW", "Application Support/Claude/Partitions/preview/Cookies"),
+        ("com.tinyspeck.slackmacgap", "BQR82RBBHL", "Application Support/Slack/Network/Cookies")
+    ]
+
+    func testKnownOwnerIdentityTableIsPinnedAndEveryTeamHasPositiveAndNegativeCases() {
+        let expected = Dictionary(uniqueKeysWithValues: knownOwnerCookieCases.map { ($0.id, $0.team) })
+        XCTAssertEqual(CredentialAccessPolicy.knownStoreOwners.mapValues(\.teamID), expected,
+                       "Every added or changed identity needs explicit reviewed fixtures")
+        for item in knownOwnerCookieCases {
+            let cookie = "/Users/fixture/Library/" + item.relative
+            let owner = CredentialAccessPolicy.ValidatedIdentity(bundleID: item.id, teamID: item.team,
+                signingValidated: true, isApplePlatform: false)
+            let wrong = CredentialAccessPolicy.ValidatedIdentity(bundleID: item.id, teamID: "WRONGTEAM",
+                signingValidated: true, isApplePlatform: false)
+            XCTAssertTrue(CredentialAccessPolicy.ownsStore(path: cookie, identity: owner), item.id)
+            XCTAssertFalse(CredentialAccessPolicy.ownsStore(path: cookie, identity: wrong), item.id)
+            let helper = CredentialAccessPolicy.ValidatedIdentity(bundleID: "com.example.EmbeddedWorker", teamID: item.team,
+                signingValidated: true, isApplePlatform: false)
+            let helperPath = "/Applications/Reference.app/Contents/Frameworks/Worker.app/Contents/MacOS/Worker"
+            func routine(_ actor: CredentialAccessPolicy.ValidatedIdentity, _ containing: CredentialAccessPolicy.ValidatedIdentity?) -> Bool {
+                CredentialAccessPolicy.isRoutineOwnedHelperCookieOpen(path: cookie, actorPath: helperPath,
+                    actor: actor, actorUID: 501, fileUID: 501, homeDirectory: { _ in "/Users/fixture" },
+                    validatedContainingApp: { bundle in
+                        XCTAssertEqual(bundle, "/Applications/Reference.app")
+                        return containing
+                    })
+            }
+            XCTAssertTrue(routine(helper, owner), item.id)
+            XCTAssertFalse(routine(helper, wrong), item.id)
+            XCTAssertFalse(routine(.init(bundleID: helper.bundleID, teamID: "WRONGTEAM",
+                signingValidated: true, isApplePlatform: false), owner), item.id)
+            XCTAssertFalse(routine(helper, .init(bundleID: "com.example.UnknownOwner", teamID: item.team,
+                signingValidated: true, isApplePlatform: false)), item.id)
+            XCTAssertFalse(routine(helper, .init(bundleID: item.id, teamID: item.team,
+                signingValidated: false, isApplePlatform: false)), item.id)
+        }
+    }
+
+    func testGenericHelperCookieObservationKeepsAppUserAndLayoutBoundaries() {
+        for item in knownOwnerCookieCases {
+            let helper = CredentialAccessPolicy.ValidatedIdentity(bundleID: item.id + ".helper", teamID: item.team,
+                signingValidated: true, isApplePlatform: false)
+            let owner = CredentialAccessPolicy.ValidatedIdentity(bundleID: item.id, teamID: item.team,
+                signingValidated: true, isApplePlatform: false)
+            let cookie = "/Users/fixture/Library/" + item.relative
+            let helperPath = "/Applications/Reference.app/Contents/Helpers/Worker.app/Contents/MacOS/Worker"
+            func routine(_ path: String = "", _ executable: String = "", uid: UInt32 = 501, fileUID: UInt32 = 501,
+                         actor: CredentialAccessPolicy.ValidatedIdentity? = nil) -> Bool {
+                CredentialAccessPolicy.isRoutineOwnedHelperCookieOpen(path: path.isEmpty ? cookie : path,
+                    actorPath: executable.isEmpty ? helperPath : executable, actor: actor ?? helper,
+                    actorUID: uid, fileUID: fileUID, homeDirectory: { _ in "/Users/fixture" },
+                    validatedContainingApp: { _ in owner })
+            }
+            XCTAssertTrue(routine(), item.id)
+            XCTAssertFalse(routine(cookie.replacingOccurrences(of: "/Users/fixture/", with: "/Users/other/")), item.id)
+            XCTAssertFalse(routine(uid: 0, fileUID: 0), item.id)
+            XCTAssertFalse(routine(fileUID: 502), item.id)
+            XCTAssertFalse(routine(actor: .init(bundleID: helper.bundleID, teamID: item.team,
+                signingValidated: false, isApplePlatform: false)), item.id)
+            XCTAssertFalse(routine("/Users/fixture/.ssh/id_ed25519"), item.id)
+            XCTAssertFalse(routine("", "/Applications/Other.app/Contents/MacOS/Other"), item.id)
+            XCTAssertFalse(routine("", "/Applications/Reference.app/Contents/Resources/Worker.app/Contents/MacOS/Worker"), item.id)
+            XCTAssertFalse(routine("", "/Applications/Reference.app/Contents/Helpers/../Worker.app/Contents/MacOS/Worker"), item.id)
+        }
+    }
+
+    func testHelperCannotObserveAnotherKnownOwnersCookiesOrInventProfileFolders() {
+        for item in knownOwnerCookieCases {
+            let helper = CredentialAccessPolicy.ValidatedIdentity(bundleID: item.id + ".helper", teamID: item.team,
+                signingValidated: true, isApplePlatform: false)
+            let owner = CredentialAccessPolicy.ValidatedIdentity(bundleID: item.id, teamID: item.team,
+                signingValidated: true, isApplePlatform: false)
+            let other = knownOwnerCookieCases.first { $0.team != item.team }!
+            for cookie in ["/Users/fixture/Library/" + other.relative,
+                           "/Users/fixture/Library/Application Support/" + item.id + "/OrdinaryFolder/Cookies"] {
+                XCTAssertFalse(CredentialAccessPolicy.isRoutineOwnedHelperCookieOpen(path: cookie,
+                    actorPath: "/Applications/Reference.app/Contents/Frameworks/Worker.app/Contents/MacOS/Worker",
+                    actor: helper, actorUID: 501, fileUID: 501, homeDirectory: { _ in "/Users/fixture" },
+                    validatedContainingApp: { _ in
+                        if other.team != item.team && cookie.hasSuffix(other.relative) {
+                            XCTFail("Unrelated profiles must be rejected before signature work")
+                        }
+                        return owner
+                    }), item.id)
+            }
+        }
+    }
+
     private let claudeHome = "/Users/fixture"
     private let claudeHelperPath = "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"
     private let claudeHelper = CredentialAccessPolicy.ValidatedIdentity(
@@ -209,7 +302,7 @@ final class CredentialAccessPolicyTests: XCTestCase {
         // The prior attribution still identifies the helper in both positions.
         XCTAssertNotNil(CredentialAccessPolicy.findingForOpen(
             path: path, responsibleIdentity: claudeHelper, actorIdentity: claudeHelper))
-        XCTAssertTrue(CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+        XCTAssertTrue(CredentialAccessPolicy.isRoutineOwnedHelperCookieOpen(
             path: path, actorPath: claudeHelperPath, actor: claudeHelper, actorUID: 501, fileUID: 501,
             homeDirectory: { uid in
                 XCTAssertEqual(uid, 501)
@@ -228,7 +321,7 @@ final class CredentialAccessPolicyTests: XCTestCase {
             "/Users/other/Library/Application Support/Claude/Partitions/launch-preview-static/Cookies",
             claudeHome + "/Library/Application Support/Claude/OrdinaryFolder/Cookies"
         ] {
-            XCTAssertFalse(CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+            XCTAssertFalse(CredentialAccessPolicy.isRoutineOwnedHelperCookieOpen(
                 path: path, actorPath: claudeHelperPath, actor: claudeHelper, actorUID: 501, fileUID: 501,
                 homeDirectory: { _ in claudeHome }, validatedContainingApp: { _ in
                     XCTFail("Unrelated stores must not run containing-app validation")
@@ -245,7 +338,7 @@ final class CredentialAccessPolicyTests: XCTestCase {
         let path = claudeHome + "/Library/Application Support/Claude/Partitions/launch-preview-static/Cookies"
         func routine(actor: CredentialAccessPolicy.ValidatedIdentity, actorPath: String,
                      fileUID: UInt32, owner: CredentialAccessPolicy.ValidatedIdentity?) -> Bool {
-            CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+            CredentialAccessPolicy.isRoutineOwnedHelperCookieOpen(
                 path: path, actorPath: actorPath, actor: actor, actorUID: 501, fileUID: fileUID,
                 homeDirectory: { _ in claudeHome }, validatedContainingApp: { _ in owner }
             )

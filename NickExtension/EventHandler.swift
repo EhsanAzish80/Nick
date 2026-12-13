@@ -2335,7 +2335,7 @@ final class ESEventHandler {
         defer { if !delayedReview { credentialObservationGate.finish(observationTicket) } }
         EndpointSecurityClient.healthMetrics.recordCredentialOpenEvaluation()
         if store == .browserCookies, actorDistributionValidated,
-           CredentialAccessPolicy.isRoutineClaudeCookieOpen(
+           CredentialAccessPolicy.isRoutineOwnedHelperCookieOpen(
                 path: path, actorPath: actorPath, actor: Self.credentialIdentity(actorIdentity),
                 actorUID: actorUID, fileUID: observationTicket.key.owner,
                 homeDirectory: UserHomeDirectoryResolver.homeDirectory(for:),
