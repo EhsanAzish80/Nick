@@ -414,10 +414,19 @@ final class ESEventHandler {
             // Certificate validation must never stall the ES callback. Resolve
             // identity-bearing third-party readers on the bounded worker path,
             // keyed by the exact kernel cdhash, before deciding own-store access.
-            var actorCDHash = process.cdhash
-            let credentialActorHash = withUnsafeBytes(of: &actorCDHash) { Data($0) }
-            let credentialActorValidated = actorHasTrustedSigner(process)
-                || DeveloperIDTrustValidator.shared.cachedValidation(cdhash: credentialActorHash) == true
+            var credentialActorHash = Data()
+            let credentialActor = CredentialAccessPolicy.prepareIdentityForOpen(store: credentialStore) {
+                var actorCDHash = process.cdhash
+                credentialActorHash = withUnsafeBytes(of: &actorCDHash) { Data($0) }
+                let credentialActorValidated = actorHasTrustedSigner(process)
+                    || DeveloperIDTrustValidator.shared.cachedValidation(cdhash: credentialActorHash) == true
+                return CredentialAccessPolicy.ValidatedIdentity(
+                    bundleID: esOptionalString(process.signing_id),
+                    teamID: esOptionalString(process.team_id),
+                    signingValidated: credentialActorValidated,
+                    isApplePlatform: process.is_platform_binary
+                )
+            }
             if credentialStore != nil, tamperActorIdentity.isValidIdentitySignature,
                !actorHasTrustedSigner(process),
                (DeveloperIDTrustValidator.shared.cachedValidation(cdhash: credentialActorHash) == nil
@@ -425,12 +434,6 @@ final class ESEventHandler {
                 deferCredentialAuthorization(message: message, actorPath: processPath)
                 break
             }
-            let credentialActor = CredentialAccessPolicy.ValidatedIdentity(
-                bundleID: esOptionalString(process.signing_id),
-                teamID: esOptionalString(process.team_id),
-                signingValidated: credentialActorValidated,
-                isApplePlatform: process.is_platform_binary
-            )
             let ownsCredentialStore = credentialStore != nil && (
                 CredentialAccessPolicy.ownsStore(path: filePath, identity: credentialActor)
                 || CredentialAccessPolicy.ownsStore(path: filePath,
@@ -438,7 +441,8 @@ final class ESEventHandler {
             let nickBrowserScan = CredentialAccessPolicy.isNickBrowserScan(
                 identity: credentialActor, store: credentialStore, readOnly: isReadOpen && !isWriteOpen)
             let strictCredentialRule = "credential_store_access"
-            let blockCredential = !explicitlyAllowed && actorUID != 0 && actorUID == fileUID
+            let blockCredential = credentialStore != nil
+                && !explicitlyAllowed && actorUID != 0 && actorUID == fileUID
                 && !actorHasTrustedSigner(process) && !ownsCredentialStore && !nickBrowserScan
                 && (credentialStore == .browserCookies || credentialStore == .browserLogins
                     || credentialStore == .sshPrivateKey)
