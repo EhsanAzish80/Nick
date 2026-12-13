@@ -108,7 +108,7 @@ struct SimpleActivityView: View {
             .environment(xpcClient)
         }
         .onAppear(perform: presentPendingNotificationAlert)
-        .onChange(of: engine.pendingNotificationAlertID) { _, _ in
+        .onChange(of: engine.pendingNotificationAlert?.id) { _, _ in
             presentPendingNotificationAlert()
         }
     }
@@ -223,11 +223,8 @@ struct SimpleActivityView: View {
     }
 
     private func presentPendingNotificationAlert() {
-        guard let id = engine.pendingNotificationAlertID,
-              let alert = engine.alerts.first(where: { $0.id == id }) else { return }
-        engine.markIncidentSeen(id)
+        guard let alert = engine.takePendingNotificationAlert() else { return }
         presentedAlert = alert
-        engine.pendingNotificationAlertID = nil
     }
 }
 
