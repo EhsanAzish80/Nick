@@ -37,7 +37,7 @@ class CreationProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage.add(-1)
 
-    def run_fake(self, mode, stall):
+    def run_fake(self, mode, stall, seconds=1):
         clock = Clock()
         class Stream:
             def write(self, value):
@@ -53,7 +53,7 @@ class CreationProbeTests(unittest.TestCase):
                  patch.object(probe, 'monotonic', clock.read), \
                  patch.object(probe.time, 'sleep', clock.sleep), \
                  patch.object(Path, 'open', side_effect=opened) as opener:
-                result = probe.measure(mode, root, seconds=1)
+                result = probe.measure(mode, root, seconds=seconds)
                 self.assertEqual(opener.call_count, result['operations'] if mode == 'creation-burst' else 0)
         return result
 
@@ -66,6 +66,9 @@ class CreationProbeTests(unittest.TestCase):
         self.assertGreater(result['zero_sleep_calls'], 0)
         self.assertGreater(result['stages']['oversleep']['total_seconds'], 0)
         self.assertEqual(sum(row['operations'] for row in result['intervals']), result['operations'])
+        for key in result['stages']:
+            self.assertAlmostEqual(sum(row['stage_seconds'][key] for row in result['intervals']),
+                                   result['stages'][key]['total_seconds'])
         self.assertTrue(result['diagnostic_only'])
         self.assertEqual(result['reference_minimum_unchanged'], 95)
 
@@ -77,7 +80,7 @@ class CreationProbeTests(unittest.TestCase):
         self.assertEqual(result['stages']['write_close']['count'], 0)
 
     def test_invalid_duration_rate_and_mode_cannot_start_a_workload(self):
-        for mode, seconds, rate in [('other', 1, 100), ('creation-burst', 61, 100),
+        for mode, seconds, rate in [('other', 1, 100), ('creation-burst', 301, 100), ('timer-control', 61, 100),
                                      ('creation-burst', 0, 100), ('creation-burst', 1, 101)]:
             with self.subTest(mode=mode, seconds=seconds, rate=rate):
                 with self.assertRaises(ValueError):
@@ -92,7 +95,7 @@ class CreationProbeTests(unittest.TestCase):
                 launch.assert_not_called()
                 identity.assert_not_called()
 
-    def run_coordinator(self, fail_collector):
+    def run_coordinator(self, fail_collector, baseline_change=None):
         clock = Clock()
         children = []
         class Child:
@@ -122,6 +125,11 @@ class CreationProbeTests(unittest.TestCase):
                     else:
                         capture.mkdir()
                         (capture / 'READY').write_text('0')
+                        (capture / 'host-context.jsonl').write_text('\n'.join(json.dumps(dict(dict(
+                            monotonic=t, complete=True, process_context_schema=3,
+                            cloud_cpu_percent=0, build_cpu_percent=0, development_cpu_percent=0,
+                            vm_cpu_percent=0, vm_process_count=0, development_ui_process_count=0,
+                            backup_running=False), **(baseline_change or {}))) for t in [10, 20, 30])+'\n')
                         (capture / 'summary.json').write_text(json.dumps(dict(complete=True, stop_reason=None)))
                         child = Child(lambda: 0 if (capture / 'FINISH').exists() else None)
                 else:
@@ -144,6 +152,26 @@ class CreationProbeTests(unittest.TestCase):
                 probe.coordinate(root, '5142')
             return json.loads((root/'report.json').read_text()), children
 
+    def test_missing_quiet_proof_stops_before_any_workload(self):
+        for change in [dict(process_context_schema=2), dict(vm_process_count=1),
+                       dict(backup_running=True), dict(complete=False),
+                       dict(development_cpu_percent=2)]:
+            with self.subTest(change=change):
+                result, children = self.run_coordinator(False, change)
+                self.assertFalse(result['complete'])
+                self.assertEqual(result['workers'], [])
+                self.assertFalse(any('--worker' in command for command, _ in children))
+
+    def test_five_minute_worker_remains_bounded_and_accounts_for_all_intervals(self):
+        result = self.run_fake('creation-burst', 0, seconds=300)
+        self.assertGreaterEqual(result['elapsed_seconds'], 300)
+        self.assertLess(result['elapsed_seconds'], 301)
+        self.assertLessEqual(result['operations'], 30001)
+        self.assertEqual(sum(row['operations'] for row in result['intervals']), result['operations'])
+        for key in result['stages']:
+            self.assertAlmostEqual(sum(row['stage_seconds'][key] for row in result['intervals']),
+                                   result['stages'][key]['total_seconds'])
+
     def test_safety_collector_failure_stops_before_any_worker_launch(self):
         result, children = self.run_coordinator(True)
         self.assertFalse(result['complete'])
@@ -151,14 +179,16 @@ class CreationProbeTests(unittest.TestCase):
         self.assertEqual(result['workers'], [])
         self.assertEqual(len(children), 2)
 
-    def test_coordinator_preserves_control_and_three_receipts_without_gate_acceptance(self):
+    def test_coordinator_reaches_late_slowdown_with_control_and_one_300s_run(self):
         result, children = self.run_coordinator(False)
         self.assertTrue(result['complete'])
         self.assertFalse(result['gate_pass'])
         self.assertFalse(result['reference_evidence_replaced'])
         self.assertEqual([r['mode'] for r in result['workers']],
-                         ['timer-control']+['creation-burst']*3)
-        self.assertEqual(len(result['phases']), 4)
+                         ['timer-control', 'creation-burst'])
+        self.assertEqual(len(result['phases']), 2)
+        workers = [command for command, _ in children if '--worker' in command]
+        self.assertEqual([command[command.index('--seconds')+1] for command in workers], ['30', '300'])
 
 
 if __name__ == '__main__':

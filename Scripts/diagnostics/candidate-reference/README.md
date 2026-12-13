@@ -94,13 +94,15 @@ Use the launcher's default dry plan without `--execute` to inspect the report pa
 short diagnostic, not a replacement reference campaign. It requires sudo from
 your normal Terminal for the existing passive health collector and detaches so
 Terminal may close. It runs 30 seconds of baseline, a separately labelled
-30-second timer control, three 60-second creation workers at the unchanged
-100/s offered rate, two 15-second gaps and 60 seconds of recovery. The controller
+30-second timer control, one 300-second creation worker at the unchanged
+100/s offered rate, and 60 seconds of recovery. The single directory and five-minute
+worker cover the late slowdown that one-minute fresh directories missed. The
+corrected schema-3 context must establish a quiet baseline before any worker starts. The controller
 has a nine-minute ceiling; collector limits and readiness checks are unchanged.
 
 Workers run as the invoking non-root user and create only fresh synthetic files
 in a unique LaCie scratch directory. Stage totals, maxima, stall counts, worker
-CPU and five-second operation counts distinguish create/open, write/close and
+CPU and five-second operation counts with per-stage time differences distinguish create/open, write/close and
 pacing waits. The original worker's sleep(0) behavior is retained. Instrumentation
 adds overhead: these results diagnose waits and cannot substitute performance
 reference evidence. A timer control does not test file protection.

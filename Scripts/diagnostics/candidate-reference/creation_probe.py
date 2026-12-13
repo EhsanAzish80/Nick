@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from paths import permitted_path
 from shared_clock import monotonic
+from context import require_quiet_context
 
 
 class Stage:
@@ -42,7 +43,7 @@ class Stage:
 
 
 def measure(mode, root, seconds=60, rate=100):
-    if mode not in ("creation-burst", "timer-control") or not 1 <= seconds <= 60 or rate != 100:
+    if mode not in ("creation-burst", "timer-control") or not 1 <= seconds <= (300 if mode == "creation-burst" else 60) or rate != 100:
         raise ValueError("Invalid bounded diagnostic")
     root = permitted_path(root, must_exist=False)
     root.mkdir(mode=0o700)  # Always fresh; no overwrite or cleanup of existing evidence.
@@ -54,6 +55,7 @@ def measure(mode, root, seconds=60, rate=100):
     began = monotonic()
     cpu = time.process_time()
     interval_start, interval_count = began, 0
+    interval_stages = {key: 0.0 for key in stages}
     while monotonic() - began < seconds:
         stamp = monotonic()
         target = root / ("synthetic-%06d" % operations)
@@ -80,12 +82,17 @@ def measure(mode, root, seconds=60, rate=100):
         now = monotonic()
         if now - interval_start >= 5:
             intervals.append(dict(elapsed_seconds=now-began, seconds=now-interval_start,
-                                  operations=operations-interval_count))
+                                  operations=operations-interval_count,
+                                  stage_seconds={key: stage.total-interval_stages[key]
+                                                 for key, stage in stages.items()}))
+            interval_stages = {key: stage.total for key, stage in stages.items()}
             interval_start, interval_count = now, operations
     elapsed = monotonic() - began
     if operations != interval_count:
         intervals.append(dict(elapsed_seconds=elapsed, seconds=began+elapsed-interval_start,
-                              operations=operations-interval_count))
+                              operations=operations-interval_count,
+                              stage_seconds={key: stage.total-interval_stages[key]
+                                             for key, stage in stages.items()}))
     return dict(diagnostic_only=True, mode=mode, complete=True, operations=operations,
                 elapsed_seconds=elapsed, achieved_rate=operations/elapsed,
                 worker_cpu_seconds=time.process_time()-cpu,
@@ -157,10 +164,17 @@ def coordinate(output, expected):
         began = monotonic()
         write(output / "status.json", dict(state="running", stage="baseline"))
         wait(30)
+        # Only the baseline must be quiet: the synthetic worker itself is Python.
+        baseline_context = [json.loads(line) for line in
+                            (capture / "host-context.jsonl").read_text().splitlines()
+                            if line.strip()]
+        baseline_context = [row for row in baseline_context if row.get("monotonic", -1) >= began]
+        if len(baseline_context) < 2:
+            raise RuntimeError("Short baseline ambient evidence missing")
+        require_quiet_context(baseline_context)
+        write(output / "baseline-context.json", baseline_context)
         for name, mode, seconds in [("timer-control", "timer-control", 30),
-                                   ("creation-01", "creation-burst", 60),
-                                   ("creation-02", "creation-burst", 60),
-                                   ("creation-03", "creation-burst", 60)]:
+                                   ("creation-300s", "creation-burst", 300)]:
             write(output / "status.json", dict(state="running", stage=name))
             start = monotonic()
             with (output / (name+".json")).open("x") as receipt:
@@ -178,8 +192,6 @@ def coordinate(output, expected):
                 raise RuntimeError("Worker failed: " + name)
             boundaries[name] = [start, monotonic()]
             receipts.append(json.loads((output / (name+".json")).read_text()))
-            if name in ("creation-01", "creation-02"):
-                wait(15)
         write(output / "status.json", dict(state="running", stage="recovery"))
         wait(60)
         # Keep the capture open through the minimum observation time.
@@ -271,9 +283,9 @@ def main():
         print("Short creation diagnostic started. PID:", child.pid)
         print("Evidence:", output)
         print("Status:", output / "status.json")
-        print("About six minutes; Terminal may close. No settings changes or profiler.")
+        print("About eight minutes; Terminal may close. No settings changes or profiler.")
     else:
-        print("Plan: 30s baseline, 30s timer control, three 60s creation runs, two 15s gaps, 60s recovery; 9-minute hard ceiling.")
+        print("Plan: 30s quiet baseline, 30s timer control, one 300s creation run, 60s recovery; 9-minute hard ceiling.")
 
 
 if __name__ == "__main__":
