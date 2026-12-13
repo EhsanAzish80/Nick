@@ -22,6 +22,67 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
         XCTAssertGreaterThan(observations.first?.bytes ?? 0, payload.count)
     }
 
+    func testCommittedBytesAreCountedEvenWhenFinalPermissionUpdateFails() throws {
+        let url = temporaryDirectory.appendingPathComponent("state/incidents.json")
+        let manager = StorePermissionFailureFileManager()
+        var observations: [(String, Int)] = []
+        let store = PrivilegedIncidentFileStore(fileURL: url, fileManager: manager) {
+            observations.append(($0, $1))
+        }
+        let original = try payload(incidents: [])
+        XCTAssertTrue(store.migrate(payload: original).accepted)
+        let proposed = try payload(incidents: [["id": UUID().uuidString]])
+        manager.rejectedPath = url.path
+        let result = store.replace(payload: proposed, expectedRevision: 1)
+        XCTAssertFalse(result.accepted, "Permission failure must still be reported as failure")
+        let bytesOnDisk = try Data(contentsOf: url)
+        let committed = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: bytesOnDisk)
+        XCTAssertEqual(committed.revision, 2)
+        XCTAssertEqual(committed.payload, proposed, "The atomic write completed before the injected chmod failure")
+        XCTAssertEqual(observations.count, 2, "Completed file writes must not disappear from attribution")
+        XCTAssertEqual(observations.last?.0, "incident-store")
+        XCTAssertEqual(observations.last?.1, bytesOnDisk.count)
+    }
+
+    func testFailureBeforeAtomicWriteDoesNotInventWrittenBytesOrReplaceEvidence() throws {
+        let url = temporaryDirectory.appendingPathComponent("state/incidents.json")
+        let manager = StorePermissionFailureFileManager()
+        var observations: [Int] = []
+        let store = PrivilegedIncidentFileStore(fileURL: url, fileManager: manager) { _, bytes in
+            observations.append(bytes)
+        }
+        let original = try payload(incidents: [["id": UUID().uuidString]])
+        XCTAssertTrue(store.migrate(payload: original).accepted)
+        let before = try Data(contentsOf: url)
+        manager.rejectedPath = url.deletingLastPathComponent().path
+        XCTAssertFalse(store.replace(payload: try payload(incidents: []), expectedRevision: 1).accepted)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        XCTAssertEqual(observations, [before.count])
+    }
+
+    func testConcurrentReplacementsFromOneRevisionCommitOneWinnerAndReturnItsEvidence() throws {
+        let url = temporaryDirectory.appendingPathComponent("state/incidents.json")
+        let writes = LockedStoreValues<Int>()
+        let store = PrivilegedIncidentFileStore(fileURL: url) { _, bytes in writes.append(bytes) }
+        XCTAssertTrue(store.migrate(payload: try payload(incidents: [])).accepted)
+        let proposals = try (0..<32).map { _ in try payload(incidents: [["id": UUID().uuidString]]) }
+        let outcomes = LockedStoreValues<(accepted: Bool, record: Data)>()
+        DispatchQueue.concurrentPerform(iterations: proposals.count) { index in
+            outcomes.append(store.replace(payload: proposals[index], expectedRevision: 1))
+        }
+        let responses = outcomes.values
+        XCTAssertEqual(responses.filter(\.accepted).count, 1)
+        let final = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: store.load())
+        XCTAssertEqual(final.revision, 2)
+        XCTAssertTrue(proposals.contains(final.payload))
+        for response in responses {
+            XCTAssertEqual(try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: response.record), final)
+        }
+        XCTAssertEqual(writes.values.count, 2, "Stale concurrent proposals must perform no writes")
+        let reopened = PrivilegedIncidentFileStore(fileURL: url)
+        XCTAssertEqual(try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: reopened.load()), final)
+    }
+
     func test_expectedDailyPersistenceWorkloadStaysUnderFiftyMegabytes() {
         // 5076's observed store was about 315 KB. The coalesced design budgets
         // 50 whole-store commits/day, 1,000 small journal records, one compact,
@@ -678,4 +739,21 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
             "learnedReviewEntries": learnedEntries
         ])
     }
+}
+
+private final class StorePermissionFailureFileManager: FileManager, @unchecked Sendable {
+    var rejectedPath: String?
+    override func setAttributes(_ attributes: [FileAttributeKey: Any], ofItemAtPath path: String) throws {
+        if path == rejectedPath {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+        }
+        try super.setAttributes(attributes, ofItemAtPath: path)
+    }
+}
+
+private final class LockedStoreValues<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [Value] = []
+    func append(_ value: Value) { lock.withLock { storage.append(value) } }
+    var values: [Value] { lock.withLock { storage } }
 }
