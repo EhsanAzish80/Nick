@@ -1,5 +1,8 @@
 import importlib.util
+import ctypes
 import json
+import os
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -13,7 +16,7 @@ spec.loader.exec_module(context)
 
 
 def quiet(tick=1):
-    return dict(context.process_load('1 0 /sbin/launchd 0.0'),
+    return dict(context.process_load('1 0 0.0 /sbin/launchd'),
                 monotonic=tick, complete=True, backup_running=False)
 
 
@@ -24,7 +27,7 @@ class ReferenceContextTests(unittest.TestCase):
                      'prl_vm_app', 'VBoxHeadless', 'VirtualBoxVM', 'vfkit',
                      'vftool', 'container-runtime-linux']:
             with self.subTest(name=name):
-                row = dict(context.process_load('10 1 /Applications/UTM.app/bin/'+name+' 0.0'),
+                row = dict(context.process_load('10 1 0.0 /Applications/UTM.app/bin/'+name),
                            monotonic=1, complete=True, backup_running=False)
                 self.assertEqual(row['vm_process_count'], 1)
                 with self.assertRaisesRegex(ValueError, 'VM runtime'):
@@ -33,20 +36,20 @@ class ReferenceContextTests(unittest.TestCase):
     def test_python_node_java_and_agent_work_are_measured(self):
         for name in ['Python', 'python3', 'node', 'java', 'cargo', 'codex', 'codex-aarch64-apple-darwin', 'claude']:
             with self.subTest(name=name):
-                row = dict(context.process_load('20 1 /Applications/Some App/'+name+' 2.5'),
+                row = dict(context.process_load('20 1 2.5 /Applications/Some App/'+name),
                            monotonic=1, complete=True, backup_running=False)
                 self.assertEqual(row['development_cpu_percent'], 2.5)
                 with self.assertRaisesRegex(ValueError, 'development activity'):
                     context.require_quiet_context([row])
 
     def test_only_observer_and_its_ancestors_are_excluded(self):
-        text = ('1 0 /sbin/launchd 0\n'
-                '100 1 /usr/bin/Python 15\n'
-                '110 100 /usr/bin/Python 15\n'
-                '120 110 /usr/bin/Python 15\n'
-                '130 100 /other/Python 30\n'
-                '140 120 /other/node 20\n'
-                '150 1 /Applications/UTM.app/qemu-system-aarch64 0\n')
+        text = ('1 0 0 /sbin/launchd\n'
+                '100 1 15 /usr/bin/Python\n'
+                '110 100 15 /usr/bin/Python\n'
+                '120 110 15 /usr/bin/Python\n'
+                '130 100 30 /other/Python\n'
+                '140 120 20 /other/node\n'
+                '150 1 0 /Applications/UTM.app/qemu-system-aarch64\n')
         row = context.process_load(text, observer_pid=120)
         self.assertEqual(row['development_cpu_percent'], 50)
         self.assertEqual(row['vm_process_count'], 1)
@@ -55,24 +58,34 @@ class ReferenceContextTests(unittest.TestCase):
         self.assertNotIn('pid', json.dumps(row))
 
     def test_observer_alone_does_not_contaminate_quiet_window(self):
-        row = dict(context.process_load('1 0 /sbin/launchd 0\n100 1 /usr/bin/Python 50\n',
+        row = dict(context.process_load('1 0 0 /sbin/launchd\n100 1 50 /usr/bin/Python\n',
                                        observer_pid=100), monotonic=1, complete=True, backup_running=False)
         context.require_quiet_context([row])
 
     def test_unknown_or_malformed_inventory_fails_closed(self):
-        for text in ['', 'bad', '1 0 /bin/node NaN', '1 0 /bin/node inf',
-                     '1 0 /bin/node -1', '1 0 /bin/node 0\n1 0 /bin/node 0',
-                     '-1 0 /bin/node 0', '1 -1 /bin/node 0']:
+        for text in ['', 'bad', '1 0 NaN /bin/node', '1 0 inf /bin/node',
+                     '1 0 -1 /bin/node', '1 0 0 /bin/node\n1 0 0 /bin/node',
+                     '-1 0 0 /bin/node', '1 -1 0 /bin/node']:
             with self.subTest(text=text):
                 with self.assertRaises(ValueError):
                     context.process_load(text)
         with self.assertRaisesRegex(ValueError, 'Observer missing'):
-            context.process_load('1 0 /sbin/launchd 0', observer_pid=123)
+            context.process_load('1 0 0 /sbin/launchd', observer_pid=123)
         with self.assertRaisesRegex(ValueError, 'Cyclic'):
-            context.process_load('100 101 /bin/Python 0\n101 100 /bin/Python 0', observer_pid=100)
+            context.process_load('100 101 0 /bin/Python\n101 100 0 /bin/Python', observer_pid=100)
+
+    def test_old_column_order_cannot_be_misread_as_quiet(self):
+        with self.assertRaises(ValueError):
+            context.process_load('100 1 /Applications/Xc 0.0')
+
+    def test_final_command_field_preserves_spaces_and_long_executable_names(self):
+        row = context.process_load('20 1 2.5 /Applications/Some App.app/Contents/MacOS/node')
+        self.assertEqual(row['development_cpu_percent'], 2.5)
+        self.assertEqual(row['development_process_names'], ['node'])
+        self.assertNotIn('/Applications', json.dumps(row))
 
     def test_old_missing_invalid_or_unavailable_evidence_cannot_pass(self):
-        for change in [dict(process_context_schema=1), dict(complete=False),
+        for change in [dict(process_context_schema=1), dict(process_context_schema=2), dict(complete=False),
                        dict(vm_process_count=True), dict(vm_process_count=-1),
                        dict(development_cpu_percent=float('nan')), dict(backup_running=0),
                        dict(monotonic=float('inf'))]:
@@ -126,8 +139,8 @@ class ReferenceContextTests(unittest.TestCase):
         def output(command, **kwargs):
             if command[0] == '/bin/ps':
                 self.assertIn('-ww', command)
-                self.assertIn('pid=,ppid=,comm=,%cpu=', command)
-                return '1 0 /sbin/launchd 0\n100 1 /usr/bin/Python 20\n200 1 /Applications/UTM.app/bin/qemu-system-aarch64 0\n'
+                self.assertIn('pid=,ppid=,%cpu=,comm=', command)
+                return '1 0 0 /sbin/launchd\n100 1 20 /usr/bin/Python\n200 1 0 /Applications/UTM.app/bin/qemu-system-aarch64\n'
             return 'BackupSession = { Running = 0; };'
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory)/'context.jsonl'
@@ -139,6 +152,41 @@ class ReferenceContextTests(unittest.TestCase):
             self.assertEqual(row['vm_process_count'], 1)
             self.assertEqual(row['development_cpu_percent'], 0)
             self.assertNotIn('/Applications', json.dumps(row))
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'macOS ps column-width regression')
+    def test_native_inventory_contains_the_observers_full_executable_path(self):
+        class Stop:
+            done = False
+            def is_set(self):
+                return self.done
+            def wait(self, seconds):
+                self.done = True
+        native_output = subprocess.check_output
+        executable = ctypes.create_string_buffer(4096)
+        libproc = ctypes.CDLL('/usr/lib/libproc.dylib')
+        libproc.proc_pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+        libproc.proc_pidpath.restype = ctypes.c_int
+        self.assertGreater(libproc.proc_pidpath(os.getpid(), executable, len(executable)), 0)
+        expected_path = executable.value.decode()
+        self.assertGreater(len(expected_path), 16)
+        observed = []
+        def output(command, **kwargs):
+            if command[0] != '/bin/ps':
+                return 'BackupSession = { Running = 0; };'
+            text = native_output(command, **kwargs)
+            own = [line for line in text.splitlines()
+                   if line.split(None, 1)[0] == str(os.getpid())]
+            self.assertEqual(len(own), 1)
+            # -ww does not prevent macOS from truncating a nonfinal comm column.
+            self.assertIn(expected_path, own[0])
+            observed.append(text)
+            return text
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory)/'context.jsonl'
+            with patch.object(context.subprocess, 'check_output', side_effect=output):
+                context.observe(Stop(), destination)
+            self.assertTrue(observed)
+            self.assertTrue(json.loads(destination.read_text())['complete'])
 
     def test_observer_publishes_failure_to_live_guard_without_claiming_quiet(self):
         class Stop:
@@ -154,7 +202,7 @@ class ReferenceContextTests(unittest.TestCase):
                 context.observe(Stop(), output, guard.observe)
             row = json.loads(output.read_text())
             self.assertFalse(row['complete'])
-            self.assertEqual(row['process_context_schema'], 2)
+            self.assertEqual(row['process_context_schema'], 3)
             with self.assertRaises(RuntimeError):
                 guard.check(row['monotonic'])
 

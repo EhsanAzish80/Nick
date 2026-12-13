@@ -110,7 +110,7 @@ capture evidence. Collector failure stops the workers; failed diagnostics remain
 labelled incomplete. No original campaign, minimum rate, protection setting,
 incident history, real credential file, installer or release artifact is changed.
 
-### Ambient activity coverage (schema 2)
+### Ambient activity coverage (schema 3)
 
 Reference context now records sampled CPU for cloud, build and development
 processes, plus presence and CPU of recognized VM runtimes (QEMU, Apple
@@ -142,3 +142,12 @@ Blossom builds, Xcode and other agent work. Leave the Mac idle throughout. The
 controller does not stop those applications or change protection settings for
 you. The four-hour collection, five-hour ceiling, passive memory/disk/swap
 safeguards, fixed workload rates and manual acceptance gates remain unchanged.
+
+Schema 3 keeps `comm` last in the macOS `ps` inventory and parses CPU before
+the executable path. macOS truncates a nonfinal `comm` column to 16 characters
+even with `-ww`; schema 2 could therefore report zero recognized activity for
+long executable paths. Schema 1/2 observations cannot establish quiet context
+and are rejected rather than relabelled. A native macOS test compares the
+observer's complete `ps` path with its own read-only kernel executable path;
+synthetic tests alone did not catch the operating-system column truncation.
+No arguments or full paths are retained in the published context.

@@ -96,7 +96,7 @@ class CampaignTests(unittest.TestCase):
             self.assertTrue(json.loads(output.getvalue())["complete"])
 
     def test_ambient_load_separates_cloud_build_and_unrelated_apps(self):
-        result = context.process_load("1 0 /System/Library/bird 4.0\n2 1 /usr/bin/clang 30.0\n3 1 /Applications/Safari 40.0\n")
+        result = context.process_load("1 0 4.0 /System/Library/bird\n2 1 30.0 /usr/bin/clang\n3 1 40.0 /Applications/Safari\n")
         self.assertEqual(result["cloud_cpu_percent"], 4)
         self.assertEqual(result["build_cpu_percent"], 30)
         with self.assertRaises(ValueError):

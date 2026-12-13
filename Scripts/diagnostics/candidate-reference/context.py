@@ -9,7 +9,7 @@ import threading
 import time
 from shared_clock import monotonic as shared_monotonic
 
-SCHEMA = 2
+SCHEMA = 3
 CLOUD_NAMES = {"bird", "cloudd", "fileproviderd", "backupd", "bzfilelist", "bztransmit",
                "Google Drive", "GoogleDriveFS", "Dropbox", "photoanalysisd", "photolibraryd"}
 BUILD_NAMES = {"xcodebuild", "clang", "swift-frontend", "swift-driver", "ninja", "cmake", "make", "gmake"}
@@ -28,12 +28,12 @@ def process_load(text, observer_pid=None):
         raise ValueError("Empty or oversized process inventory")
     processes = {}
     for line in lines:
-        parts = line.split(None, 2)
-        if len(parts) != 3:
+        parts = line.split(None, 3)
+        if len(parts) != 4:
             raise ValueError("Malformed process inventory")
         pid, parent = int(parts[0]), int(parts[1])
-        command, cpu_text = parts[2].rsplit(None, 1)
-        cpu = float(cpu_text)
+        cpu = float(parts[2])
+        command = parts[3]
         if pid < 0 or parent < 0 or pid in processes or not math.isfinite(cpu) or not 0 <= cpu <= 100000:
             raise ValueError("Invalid process identity or CPU value")
         processes[pid] = (parent, Path(command.strip()).name, cpu)
@@ -141,7 +141,9 @@ def observe(stop, destination, on_row=None):
             row = dict(time=time.time(), monotonic=shared_monotonic(), complete=False,
                        process_context_schema=SCHEMA)
             try:
-                output = subprocess.check_output(["/bin/ps", "-ww", "-axo", "pid=,ppid=,comm=,%cpu="],
+                # macOS truncates comm to 16 columns when another field follows it,
+                # even with -ww. Keep comm last; never request command arguments.
+                output = subprocess.check_output(["/bin/ps", "-ww", "-axo", "pid=,ppid=,%cpu=,comm="],
                                                  text=True, timeout=2)
                 row.update(process_load(output, observer_pid=os.getpid()))
                 backup = subprocess.check_output(["/usr/bin/tmutil", "status"],
