@@ -12,21 +12,24 @@ final class CredentialStormTests: XCTestCase {
     func testHelperCookieStormChecksCacheBeforeContainingAppTrustWork() {
         let cache = HelperContainingAppCache()
         var trustCalls = 0
+        var stampCalls = 0
         let identity = CredentialAccessPolicy.ValidatedIdentity(bundleID: "com.anthropic.claudefordesktop",
             teamID: "Q6L2SF6YDW", signingValidated: true, isApplePlatform: false)
         for _ in 0..<60_000 {
             let result = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 1,
-                stamp: { _ in "unchanged" }, validate: { _ in trustCalls += 1; return identity })
+                stamp: { _ in stampCalls += 1; return "unchanged" }, validate: { _ in trustCalls += 1; return identity })
             XCTAssertEqual(result?.bundleID, identity.bundleID)
         }
         XCTAssertEqual(trustCalls, 1, "Cache hits must not construct signing information")
+        XCTAssertEqual(stampCalls, 2, "Only cold validation may perform before/after filesystem checks")
         _ = cache.identity(helperHash: Data([2]), appPath: "/Applications/Claude.app", now: 1,
             stamp: { _ in "unchanged" }, validate: { _ in trustCalls += 1; return identity })
+        // A change within the observation TTL deliberately waits for expiry.
         _ = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 1,
-            stamp: { _ in "replaced" }, validate: { _ in trustCalls += 1; return identity })
-        _ = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 7,
+            stamp: { _ in XCTFail("Warm hit performed file I/O"); return "replaced" }, validate: { _ in trustCalls += 1; return identity })
+        _ = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 61,
             stamp: { _ in "unchanged" }, validate: { _ in trustCalls += 1; return identity })
-        XCTAssertEqual(trustCalls, 4)
+        XCTAssertEqual(trustCalls, 3)
     }
 
     func testHelperCacheRejectsChangedValidationAndCachesNegativeAnswers() {

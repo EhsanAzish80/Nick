@@ -36,9 +36,14 @@ the agreed identity-service prerequisites.
 Helper-cookie observation runs only after the existing credential admission gate,
 not on coalesced opens or in the AUTH decision. Containing-app enrichment now uses
 an additional bounded single-flight positive/negative cache before Security work,
-keyed by the helper's ES cdhash, app path and executable/bundle metadata stamps.
-Its five-second lifetime bounds reuse; changed files or a change during validation
-reject reuse. Missing evidence and busy validation fall through to normal review.
+keyed by the helper's ES cdhash and app path. Its one-minute observation-only
+lifetime bounds reuse. Cache lookup precedes all filesystem work: hits and busy
+followers read no plist and perform no stat. Cold/expired entries compare
+executable/bundle metadata before and after validation, rejecting changes during
+validation. A changed app may retain its observation classification until expiry;
+AUTH enforcement remains independent. The ownership cache lives in
+`Shared/HelperContainingAppCache.swift`, compiled into the extension and app test
+host; metrics code is not changed by this PR. Missing evidence and busy validation fall through to normal review.
 The 5109 60,000-read admission regression remains required alongside the new
 60,000-lookup trust-call regression. Source-level call counts do not substitute
 for an installed candidate's trust-anchor log capture.
