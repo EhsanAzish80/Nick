@@ -31,6 +31,7 @@ private enum SystemPrefsURL {
 struct MainWindowView: View {
 
     @Environment(SecurityEngine.self) private var engine
+    @Environment(NotificationNavigationRequest.self) private var notificationNavigation
     @Environment(\.openWindow) private var openWindow
     @State private var selectedSection: SidebarSection? = .overview
     @State private var simpleSelection: SimpleSection? = .home
@@ -167,8 +168,8 @@ struct MainWindowView: View {
             selectedSection = .scan
             simpleSelection = .scan
         }
-        .onReceive(NotificationCenter.default.publisher(for: .nickNavigateToAlert)) { note in
-            guard let alertID = note.userInfo?["alertID"] as? UUID else { return }
+        .onChange(of: notificationNavigation.alertID, initial: true) { _, _ in
+            guard let alertID = notificationNavigation.take() else { return }
             engine.pendingNotificationAlertID = alertID
             selectedSection = .alerts
             simpleSelection = .activity

@@ -23,6 +23,7 @@ struct AlertListView: View {
     @State private var viewMode = 0
     @State private var timelineFilter: ThreatTimelineView.EventFilter = .all
     @State private var timelineSearch = ""
+    @State private var notificationAlert: ThreatAlert?
 
     private var visibleAlerts: [ThreatAlert] {
         engine.alerts.filter {
@@ -49,6 +50,15 @@ struct AlertListView: View {
                     }
                 }
             }
+        }
+        .sheet(item: $notificationAlert) { alert in
+            AlertDetailView(alert: alert)
+                .environment(engine)
+                .environment(xpcClient)
+        }
+        .onChange(of: engine.pendingNotificationAlert?.id, initial: true) { _, _ in
+            guard let alert = engine.takePendingNotificationAlert() else { return }
+            notificationAlert = alert
         }
         .searchable(text: $timelineSearch, placement: .toolbar)
         .navigationTitle(viewMode == 0 ? "Alerts" : "Threat Timeline")

@@ -75,9 +75,7 @@ struct DiagnosticsView: View {
 
                 diagnosticCard("Network and updates", systemImage: "network") {
                     row("Network sensor", networkState)
-                    row("Network health updated", NetworkProtectionSharedStore.currentHealthDate(
-                        expectedProviderVersion: NetworkProtectionSharedStore.bundledProviderVersion()
-                    )?.formatted(date: .abbreviated, time: .standard) ?? "Unavailable")
+                    row("Network health updated", networkProtection.currentHealthDate()?.formatted(date: .abbreviated, time: .standard) ?? "Unavailable")
                     row("Network intelligence", networkProtection.ruleSourceSummary)
                     row("Signed intelligence bundle", threatBundleSummary)
                     row("Protection update issued", xpcClient.threatBundleIssuedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable")
@@ -130,7 +128,7 @@ struct DiagnosticsView: View {
     }
 
     private var activeNetworkExtensionBuild: String {
-        NetworkProtectionSharedStore.providerVersion() ?? "Unavailable"
+        networkProtection.healthProviderVersion ?? "Unavailable"
     }
 
     private var endpointBuildStatus: ExtensionBuildVersionStatus {
