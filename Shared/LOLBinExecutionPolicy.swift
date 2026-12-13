@@ -645,9 +645,13 @@ enum CredentialAccessPolicy {
     ) -> Bool {
         let library = home + "/Library/"
         let container = library + "Containers/" + bundleID + "/Data/Library/Cookies/"
-        let cookieURL = URL(fileURLWithPath: path)
-        if path == container + "Cookies"
-            || (cookieURL.deletingPathExtension().path == container + "Cookies" && cookieURL.pathExtension == "binarycookies") { return true }
+        // Lexical match only: URL(fileURLWithPath:) may infer directory metadata.
+        // Keep this check free of filesystem work before the helper cache lookup.
+        if path.hasPrefix(container) {
+            let name = path.dropFirst(container.count)
+            if name == "Cookies" || name.split(separator: ".", omittingEmptySubsequences: false)
+                .elementsEqual(["Cookies", "binarycookies"]) { return true }
+        }
         let roots = owner.profileDirectories.map { library + "Application Support/" + $0.joined(separator: "/") + "/" }
             + [library + "Application Support/" + bundleID + "/", library + "HTTPStorages/" + bundleID + "/"]
         for root in roots where path.hasPrefix(root) {
