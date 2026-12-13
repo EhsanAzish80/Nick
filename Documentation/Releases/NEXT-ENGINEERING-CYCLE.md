@@ -1,5 +1,7 @@
 # Next-release fix checklist
 
+> Current execution status and branch dispositions are centralized in [the engineering work index](../IssueWork/next-cycle/README.md). The original release-group proposal below is historical; it does not require an active PR for every plan.
+
 This branch starts at public main `b351f8d`. The next candidate must reconcile the private 5139 source inventory with this branch and rerun the checks on its own signed build. Build numbers below describe where evidence was obtained. A merge or a passing draft check does not close an issue.
 
 [Next release milestone](https://github.com/EhsanAzish80/Nick/milestone/1) · [Implementation queue](../IssueWork/2026-12-10-efficiency-and-trust-plan.md)

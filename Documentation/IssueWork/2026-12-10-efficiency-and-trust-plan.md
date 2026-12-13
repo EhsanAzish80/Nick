@@ -1,5 +1,7 @@
 # Nick efficiency, protection and release plan
 
+> Current execution status and branch dispositions are centralized in [the engineering work index](next-cycle/README.md). The original release-group proposal below is historical; it does not require an active PR for every plan.
+
 The first task on December 10 is to close out the private candidate that started with 5133 and continued through 5139. Both engineering tracks start after that decision. Draft identifiers are stable, so 08 is the handler split and now follows 02b.
 
 ## Close the 5133 private cycle first
