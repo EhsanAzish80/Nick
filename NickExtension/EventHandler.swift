@@ -94,6 +94,7 @@ final class ESEventHandler {
     private var recentKeychainCommands: [String: CredentialAccessPolicy.RecentHiddenPrompt] = [:]
     private let keychainTransferFallback = KeychainTransferFallbackTracker()
     private let credentialObservationGate = CredentialObservationGate()
+    private let helperContainingAppCache = HelperContainingAppCache()
     private let updaterRenameDiagnostics = UpdaterRenameDiagnostics()
     var updaterRenameDiagnosticSnapshot: [String: UInt64] { updaterRenameDiagnostics.snapshot() }
     var credentialObservationDiagnostics: [String: Any] {
@@ -2317,6 +2318,20 @@ final class ESEventHandler {
         }
     }
 
+    /// Cheap file metadata guards before certificate/signing-information work.
+    /// Replacing either the executable or bundle metadata invalidates enrichment.
+    private static func containingAppObservationStamp(_ bundle: String) -> String? {
+        let info = bundle + "/Contents/Info.plist"
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: info),
+              let data = FileManager.default.contents(atPath: info),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let executable = plist["CFBundleExecutable"] as? String,
+              !executable.isEmpty, !executable.contains("/"), executable != ".", executable != "..",
+              let binary = try? FileManager.default.attributesOfItem(atPath: bundle + "/Contents/MacOS/" + executable) else { return nil }
+        let fields: [FileAttributeKey] = [.systemNumber, .systemFileNumber, .size, .modificationDate, .creationDate]
+        return [attributes, binary].map { row in fields.map { String(describing: row[$0]) }.joined(separator: "|") }.joined(separator: ";")
+    }
+
     private func observeCredentialStoreOpen(
         store: CredentialAccessPolicy.Store,
         path: String,
@@ -2339,7 +2354,11 @@ final class ESEventHandler {
                 path: path, actorPath: actorPath, actor: Self.credentialIdentity(actorIdentity),
                 actorUID: actorUID, fileUID: observationTicket.key.owner,
                 homeDirectory: UserHomeDirectoryResolver.homeDirectory(for:),
-                validatedContainingApp: DeveloperIDTrustValidator.shared.validatedDistributionIdentity(path:)
+                validatedContainingApp: { bundle in
+                    self.helperContainingAppCache.identity(helperHash: observationTicket.key.actorHash, appPath: bundle,
+                        stamp: Self.containingAppObservationStamp,
+                        validate: DeveloperIDTrustValidator.shared.validatedDistributionIdentity(path:))
+                }
            ) { return }
         let attribution = processTree?.responsibleApp(
             actorPID: actorPID,

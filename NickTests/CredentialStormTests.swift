@@ -9,6 +9,44 @@ final class CredentialStormTests: XCTestCase {
             codeFlags: 1, responsibleAudit: Data([3]), parentAudit: Data([4]), path: path,
             file: Nick.FileIdentity(stat: s), owner: uid, store: "fixture")
     }
+    func testHelperCookieStormChecksCacheBeforeContainingAppTrustWork() {
+        let cache = HelperContainingAppCache()
+        var trustCalls = 0
+        let identity = CredentialAccessPolicy.ValidatedIdentity(bundleID: "com.anthropic.claudefordesktop",
+            teamID: "Q6L2SF6YDW", signingValidated: true, isApplePlatform: false)
+        for _ in 0..<60_000 {
+            let result = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 1,
+                stamp: { _ in "unchanged" }, validate: { _ in trustCalls += 1; return identity })
+            XCTAssertEqual(result?.bundleID, identity.bundleID)
+        }
+        XCTAssertEqual(trustCalls, 1, "Cache hits must not construct signing information")
+        _ = cache.identity(helperHash: Data([2]), appPath: "/Applications/Claude.app", now: 1,
+            stamp: { _ in "unchanged" }, validate: { _ in trustCalls += 1; return identity })
+        _ = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 1,
+            stamp: { _ in "replaced" }, validate: { _ in trustCalls += 1; return identity })
+        _ = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 7,
+            stamp: { _ in "unchanged" }, validate: { _ in trustCalls += 1; return identity })
+        XCTAssertEqual(trustCalls, 4)
+    }
+
+    func testHelperCacheRejectsChangedValidationAndCachesNegativeAnswers() {
+        let cache = HelperContainingAppCache()
+        var generation = "before"
+        var calls = 0
+        let identity = CredentialAccessPolicy.ValidatedIdentity(bundleID: "fixture", teamID: "TEAM",
+            signingValidated: true, isApplePlatform: false)
+        let changed = cache.identity(helperHash: Data([1]), appPath: "/app", now: 1,
+            stamp: { _ in generation }, validate: { _ in generation = "after"; return identity })
+        XCTAssertNil(changed)
+        for _ in 0..<100 {
+            XCTAssertNil(cache.identity(helperHash: Data([1]), appPath: "/app", now: 1,
+                stamp: { _ in generation }, validate: { _ in calls += 1; return nil }))
+        }
+        XCTAssertEqual(calls, 1)
+        XCTAssertNil(cache.identity(helperHash: Data(), appPath: "/app", now: 1,
+            stamp: { _ in generation }, validate: { _ in XCTFail("Missing ES hash"); return identity }))
+    }
+
     func testSixtyThousandRepeatedReadsAdmitOneClosureBeforeQueueing() {
         let gate = CredentialObservationGate()
         var admitted = 0

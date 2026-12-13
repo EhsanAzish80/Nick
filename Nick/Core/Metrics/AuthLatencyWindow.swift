@@ -401,3 +401,29 @@ final class BoundedAttributionCache<Key: Hashable, Value>: @unchecked Sendable {
                         "capacity": capacity, "maximumInFlight": maximumInFlight, "ttlSeconds": ttl] }
     }
 }
+
+/// Observation-only identity enrichment. Never supplies an AUTH verdict.
+final class HelperContainingAppCache: @unchecked Sendable {
+    private struct Key: Hashable {
+        let helperHash: Data
+        let appPath: String
+        let stamp: String
+    }
+    private let cache = BoundedAttributionCache<Key, CredentialAccessPolicy.ValidatedIdentity>()
+
+    func identity(helperHash: Data, appPath: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime,
+                  stamp: (String) -> String?,
+                  validate: (String) -> CredentialAccessPolicy.ValidatedIdentity?) -> CredentialAccessPolicy.ValidatedIdentity? {
+        guard !helperHash.isEmpty, let before = stamp(appPath) else { return nil }
+        let key = Key(helperHash: helperHash, appPath: appPath, stamp: before)
+        switch cache.lookupOrReserve(key, now: now) {
+        case .hit(let identity): return identity
+        case .busy: return nil
+        case .load:
+            let identity = validate(appPath)
+            let unchanged = stamp(appPath) == before
+            cache.complete(key, value: identity, cache: unchanged, now: now)
+            return unchanged ? identity : nil
+        }
+    }
+}

@@ -30,3 +30,25 @@ See the [known-owner team boundary](04-known-owner-team-boundary.md) for the
 existing generic-fallback mismatch, its focused regression scope and the
 separate account/helper/installed gates. Broader generic adoption still follows
 the agreed identity-service prerequisites.
+
+## Helper observation cost and remaining coverage
+
+Helper-cookie observation runs only after the existing credential admission gate,
+not on coalesced opens or in the AUTH decision. Containing-app enrichment now uses
+an additional bounded single-flight positive/negative cache before Security work,
+keyed by the helper's ES cdhash, app path and executable/bundle metadata stamps.
+Its five-second lifetime bounds reuse; changed files or a change during validation
+reject reuse. Missing evidence and busy validation fall through to normal review.
+The 5109 60,000-read admission regression remains required alongside the new
+60,000-lookup trust-call regression. Source-level call counts do not substitute
+for an installed candidate's trust-anchor log capture.
+
+This helper policy currently recognizes only `knownStoreOwners`. Follow-up:
+recognize bundle-ID-named stores from the validated containing app identity,
+without requiring a table entry, while retaining explicit expected-team checks
+for known identities. Keep the table for product-name aliases; do not add another
+vendor-specific helper function. Unknown apps are not covered by this change.
+
+The broader signing-information-before-cache ordering belongs to #203. Forced
+revocation and current-date expiry flags are unchanged here and require an
+explicit, separately justified policy decision there.
