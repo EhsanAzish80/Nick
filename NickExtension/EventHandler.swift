@@ -99,7 +99,8 @@ final class ESEventHandler {
     var updaterRenameDiagnosticSnapshot: [String: UInt64] { updaterRenameDiagnostics.snapshot() }
     var credentialObservationDiagnostics: [String: Any] {
         ["admission": credentialObservationGate.snapshot(), "keychainCorrelation": keychainTransferFallback.diagnosticSnapshot(),
-         "attribution": SecCodeResponsibleProcessIdentityResolver.shared.diagnosticSnapshot()]
+         "attribution": SecCodeResponsibleProcessIdentityResolver.shared.diagnosticSnapshot(),
+         "helperContainingApp": helperContainingAppCache.diagnosticSnapshot()]
     }
     private let tccEventLock = NSLock()
     private var recentTCCEvents: [String: Date] = [:]
