@@ -1,4 +1,5 @@
 import XCTest
+import Compression
 import Security
 @testable import Nick
 
@@ -98,7 +99,7 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
 
         XCTAssertLessThanOrEqual(projected, ExtensionDiskWriteBudget.dailyTargetBytes)
     }
-    func testCompressedSnapshotPreservesHistoryRevisionAndLegacyWireFormat() throws {
+    func testPhaseOneLargeSnapshotsStayPlainAndReadableByLegacyBuilds() throws {
         let url = temporaryDirectory.appendingPathComponent("state/incidents.json")
         let original = try payload(incidents: [["id": UUID().uuidString,
             "description": String(repeating: "Retained incident evidence. ", count: 10_000)]])
@@ -106,20 +107,47 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
         let result = store.migrate(payload: original)
         XCTAssertTrue(result.accepted)
         let disk = try Data(contentsOf: url)
-        XCTAssertLessThan(disk.count, original.count / 4)
-        XCTAssertNotNil((try JSONSerialization.jsonObject(with: disk) as? [String: Any])?["payloadEncoding"])
+        XCTAssertNil((try JSONSerialization.jsonObject(with: disk) as? [String: Any])?["payloadEncoding"])
+        let legacy = try JSONDecoder().decode(LegacyPlainIncidentRecord.self, from: disk)
+        XCTAssertEqual(legacy.payload, original)
+        XCTAssertEqual(legacy.revision, 1)
+        XCTAssertNoThrow(try JSONSerialization.jsonObject(with: legacy.payload))
         let reopened = PrivilegedIncidentFileStore(fileURL: url)
         let decoded = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: reopened.load())
         XCTAssertEqual(decoded.payload, original)
         XCTAssertEqual(decoded.revision, 1)
-        XCTAssertNil((try JSONSerialization.jsonObject(with: result.record) as? [String: Any])?["payloadEncoding"],
-                     "XPC consumers retain the plain legacy representation")
+        XCTAssertNil((try JSONSerialization.jsonObject(with: result.record) as? [String: Any])?["payloadEncoding"])
         XCTAssertFalse(reopened.replace(payload: original, expectedRevision: 0).accepted)
+    }
+
+    func testPhaseOneReadsCompressedHistoryButNextSaveIsPlainWithoutRevisionReset() throws {
+        let url = temporaryDirectory.appendingPathComponent("state/incidents.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = try payload(incidents: [["id": UUID().uuidString,
+            "description": String(repeating: "Retained old evidence. ", count: 10_000)]])
+        let compressed = try compressedFixture(PrivilegedIncidentStoreRecord(revision: 17, payload: original))
+        try compressed.write(to: url)
+        let legacy = try JSONDecoder().decode(LegacyPlainIncidentRecord.self, from: compressed)
+        XCTAssertThrowsError(try JSONSerialization.jsonObject(with: legacy.payload),
+            "The previous loader's payload validation fails; this release must not write that format")
+        let store = PrivilegedIncidentFileStore(fileURL: url)
+        let restored = try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: store.load())
+        XCTAssertEqual(restored.payload, original)
+        XCTAssertEqual(restored.revision, 17)
+        XCTAssertEqual(try Data(contentsOf: url), compressed, "Loading never rewrites history")
+        let changed = try payload(incidents: [["id": UUID().uuidString,
+            "description": String(repeating: "New retained evidence. ", count: 1_000)]])
+        let result = store.replace(payload: changed, expectedRevision: 17)
+        XCTAssertTrue(result.accepted)
+        let after = try JSONDecoder().decode(LegacyPlainIncidentRecord.self, from: Data(contentsOf: url))
+        XCTAssertEqual(after.revision, 18)
+        XCTAssertEqual(after.payload, changed)
+        XCTAssertNoThrow(try JSONSerialization.jsonObject(with: after.payload))
     }
 
     func testCompressedRecordRejectsCorruptionTrailingDataAndInvalidExpansionSizes() throws {
         let record = PrivilegedIncidentStoreRecord(revision: 1, payload: Data(repeating: 65, count: 20_000))
-        let encoded = try record.encodedForDisk()
+        let encoded = try compressedFixture(record)
         let original = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         XCTAssertEqual(try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: encoded), record)
         for size in [0, 19_999, 20_001, 16 * 1_024 * 1_024 + 1] {
@@ -139,7 +167,7 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
         }
     }
 
-    func testLegacySnapshotLoadsAndNextRealChangeCompressesWithoutRevisionReset() throws {
+    func testLegacySnapshotLoadsAndNextRealChangeStaysPlainWithoutRevisionReset() throws {
         let url = temporaryDirectory.appendingPathComponent("state/incidents.json")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let original = try payload(incidents: [])
@@ -153,6 +181,24 @@ final class PrivilegedIncidentFileStoreTests: XCTestCase {
         XCTAssertEqual(decoded.revision, 18)
         XCTAssertEqual(decoded.payload, changed)
         XCTAssertEqual(try JSONDecoder().decode(PrivilegedIncidentStoreRecord.self, from: Data(contentsOf: url)), decoded)
+    }
+
+    private func compressedFixture(_ record: PrivilegedIncidentStoreRecord) throws -> Data {
+        // Fixture generation only; no compressed writer is shipped in phase one.
+        var packed = Data(count: record.payload.count + 1_024)
+        let size = packed.withUnsafeMutableBytes { destination in
+            record.payload.withUnsafeBytes { source in
+                compression_encode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, destination.count,
+                    source.bindMemory(to: UInt8.self).baseAddress!, source.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        XCTAssertGreaterThan(size, 0)
+        packed.count = size
+        return try JSONSerialization.data(withJSONObject: [
+            "schemaVersion": record.schemaVersion, "revision": record.revision,
+            "payload": packed.base64EncodedString(), "payloadEncoding": "zlib-v1",
+            "payloadExpandedBytes": record.payload.count, "payloadStoredBytes": packed.count
+        ])
     }
 
     private var temporaryDirectory: URL!
@@ -813,4 +859,11 @@ private final class LockedStoreValues<Value>: @unchecked Sendable {
     private var storage: [Value] = []
     func append(_ value: Value) { lock.withLock { storage.append(value) } }
     var values: [Value] { lock.withLock { storage } }
+}
+
+// Matches the schema-1 synthesized decoder in the comparison builds.
+private struct LegacyPlainIncidentRecord: Decodable {
+    let schemaVersion: Int
+    let revision: UInt64
+    let payload: Data
 }

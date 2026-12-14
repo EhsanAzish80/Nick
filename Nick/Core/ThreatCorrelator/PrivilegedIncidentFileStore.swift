@@ -138,7 +138,9 @@ final class PrivilegedIncidentFileStore: @unchecked Sendable {
 
     private func write(_ record: PrivilegedIncidentStoreRecord) throws {
         try prepareDirectory()
-        let encoded = try payloadKind == .incidents ? record.encodedForDisk() : JSONEncoder().encode(record)
+        // Phase one: accept compressed records on read, but every save stays
+        // plain for rollback/comparison compatibility with older extensions.
+        let encoded = try JSONEncoder().encode(record)
         try encoded.write(to: fileURL, options: [.atomic])
         // These bytes were written even if permission finalization fails below.
         // Attribution is not a success acknowledgement; keep propagating errors.

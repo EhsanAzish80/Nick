@@ -326,25 +326,9 @@ public struct PrivilegedIncidentStoreRecord: Codable, Sendable, Equatable {
         try c.encode(payload, forKey: .payload)
     }
 
-    func encodedForDisk() throws -> Data {
-        let plain = try JSONEncoder().encode(self)
-        guard payload.count >= 4 * 1_024, payload.count <= Self.maximumExpandedPayloadBytes else { return plain }
-        var packed = Data(count: payload.count + 1_024)
-        let size = packed.withUnsafeMutableBytes { destination in
-            payload.withUnsafeBytes { source in
-                compression_encode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, destination.count,
-                    source.bindMemory(to: UInt8.self).baseAddress!, source.count, nil, COMPRESSION_ZLIB)
-            }
-        }
-        guard size > 0 else { return plain }
-        packed.count = size
-        let encoded = try JSONSerialization.data(withJSONObject: [
-            "schemaVersion": schemaVersion, "revision": revision,
-            "payload": packed.base64EncodedString(), "payloadEncoding": "zlib-v1",
-            "payloadExpandedBytes": payload.count, "payloadStoredBytes": packed.count
-        ], options: [.sortedKeys])
-        return encoded.count < plain.count ? encoded : plain
-    }
+    // Phase one intentionally has no compressed writer. All encoders keep the
+    // legacy schema-1 payload, so comparison builds can still read new saves.
+
 }
 
 enum IncidentVerdictValidationPolicy {
