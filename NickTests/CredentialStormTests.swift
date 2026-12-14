@@ -9,6 +9,71 @@ final class CredentialStormTests: XCTestCase {
             codeFlags: 1, responsibleAudit: Data([3]), parentAudit: Data([4]), path: path,
             file: Nick.FileIdentity(stat: s), owner: uid, store: "fixture")
     }
+    func testHelperCookieStormChecksCacheBeforeContainingAppTrustWork() {
+        let cache = HelperContainingAppCache()
+        var trustCalls = 0
+        var stampCalls = 0
+        let identity = CredentialAccessPolicy.ValidatedIdentity(bundleID: "com.anthropic.claudefordesktop",
+            teamID: "Q6L2SF6YDW", signingValidated: true, isApplePlatform: false)
+        for _ in 0..<60_000 {
+            let result = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 1,
+                stamp: { _ in stampCalls += 1; return "unchanged" }, validate: { _ in trustCalls += 1; return identity })
+            XCTAssertEqual(result?.bundleID, identity.bundleID)
+        }
+        XCTAssertEqual(trustCalls, 1, "Cache hits must not construct signing information")
+        XCTAssertEqual(stampCalls, 2, "Only cold validation may perform before/after filesystem checks")
+        let snapshot = cache.diagnosticSnapshot()
+        XCTAssertEqual(snapshot["validationCalls"] as? UInt64, UInt64(trustCalls))
+        XCTAssertEqual(snapshot["stampChecks"] as? UInt64, UInt64(stampCalls))
+        XCTAssertEqual(snapshot["observedHelperImages"] as? Int, 1)
+        XCTAssertEqual(snapshot["observedHelperKeys"] as? Int, 1)
+        XCTAssertEqual((snapshot["cache"] as? [String: Any])?["hits"] as? UInt64, 59_999)
+        let serialized = String(data: try! JSONSerialization.data(withJSONObject: snapshot), encoding: .utf8)!
+        XCTAssertFalse(serialized.contains("Claude.app"))
+
+        _ = cache.identity(helperHash: Data([2]), appPath: "/Applications/Claude.app", now: 1,
+            stamp: { _ in "unchanged" }, validate: { _ in trustCalls += 1; return identity })
+        // A change within the observation TTL deliberately waits for expiry.
+        _ = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 1,
+            stamp: { _ in XCTFail("Warm hit performed file I/O"); return "replaced" }, validate: { _ in trustCalls += 1; return identity })
+        _ = cache.identity(helperHash: Data([1]), appPath: "/Applications/Claude.app", now: 61,
+            stamp: { _ in "unchanged" }, validate: { _ in trustCalls += 1; return identity })
+        XCTAssertEqual(trustCalls, 3)
+        XCTAssertEqual(cache.diagnosticSnapshot()["validationCalls"] as? UInt64, 3)
+        XCTAssertEqual(cache.diagnosticSnapshot()["observedHelperImages"] as? Int, 2)
+    }
+
+    func testHelperCacheRejectsChangedValidationAndCachesNegativeAnswers() {
+        let cache = HelperContainingAppCache()
+        var generation = "before"
+        var calls = 0
+        let identity = CredentialAccessPolicy.ValidatedIdentity(bundleID: "fixture", teamID: "TEAM",
+            signingValidated: true, isApplePlatform: false)
+        let changed = cache.identity(helperHash: Data([1]), appPath: "/app", now: 1,
+            stamp: { _ in generation }, validate: { _ in generation = "after"; return identity })
+        XCTAssertNil(changed)
+        for _ in 0..<100 {
+            XCTAssertNil(cache.identity(helperHash: Data([1]), appPath: "/app", now: 1,
+                stamp: { _ in generation }, validate: { _ in calls += 1; return nil }))
+        }
+        XCTAssertEqual(calls, 1)
+        XCTAssertNil(cache.identity(helperHash: Data(), appPath: "/app", now: 1,
+            stamp: { _ in generation }, validate: { _ in XCTFail("Missing ES hash"); return identity }))
+    }
+
+    func testHelperDiagnosticDistinctTrackingIsBoundedAndReportsTruncation() {
+        let cache = HelperContainingAppCache()
+        for n in 0..<1_100 {
+            _ = cache.identity(helperHash: Data(String(n).utf8), appPath: "/fixture/\(n).app", now: 1,
+                stamp: { _ in "stable" }, validate: { _ in nil })
+        }
+        let snapshot = cache.diagnosticSnapshot()
+        XCTAssertEqual(snapshot["observedHelperImages"] as? Int, 1_024)
+        XCTAssertEqual(snapshot["observedHelperKeys"] as? Int, 1_024)
+        XCTAssertEqual(snapshot["distinctTrackingTruncated"] as? Bool, true)
+        XCTAssertEqual(snapshot["validationCalls"] as? UInt64, 1_100)
+    }
+
     func testSixtyThousandRepeatedReadsAdmitOneClosureBeforeQueueing() {
         let gate = CredentialObservationGate()
         var admitted = 0

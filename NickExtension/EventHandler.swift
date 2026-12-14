@@ -94,11 +94,13 @@ final class ESEventHandler {
     private var recentKeychainCommands: [String: CredentialAccessPolicy.RecentHiddenPrompt] = [:]
     private let keychainTransferFallback = KeychainTransferFallbackTracker()
     private let credentialObservationGate = CredentialObservationGate()
+    private let helperContainingAppCache = HelperContainingAppCache()
     private let updaterRenameDiagnostics = UpdaterRenameDiagnostics()
     var updaterRenameDiagnosticSnapshot: [String: UInt64] { updaterRenameDiagnostics.snapshot() }
     var credentialObservationDiagnostics: [String: Any] {
         ["admission": credentialObservationGate.snapshot(), "keychainCorrelation": keychainTransferFallback.diagnosticSnapshot(),
-         "attribution": SecCodeResponsibleProcessIdentityResolver.shared.diagnosticSnapshot()]
+         "attribution": SecCodeResponsibleProcessIdentityResolver.shared.diagnosticSnapshot(),
+         "helperContainingApp": helperContainingAppCache.diagnosticSnapshot()]
     }
     private let tccEventLock = NSLock()
     private var recentTCCEvents: [String: Date] = [:]
@@ -414,10 +416,19 @@ final class ESEventHandler {
             // Certificate validation must never stall the ES callback. Resolve
             // identity-bearing third-party readers on the bounded worker path,
             // keyed by the exact kernel cdhash, before deciding own-store access.
-            var actorCDHash = process.cdhash
-            let credentialActorHash = withUnsafeBytes(of: &actorCDHash) { Data($0) }
-            let credentialActorValidated = actorHasTrustedSigner(process)
-                || DeveloperIDTrustValidator.shared.cachedValidation(cdhash: credentialActorHash) == true
+            var credentialActorHash = Data()
+            let credentialActor = CredentialAccessPolicy.prepareIdentityForOpen(store: credentialStore) {
+                var actorCDHash = process.cdhash
+                credentialActorHash = withUnsafeBytes(of: &actorCDHash) { Data($0) }
+                let credentialActorValidated = actorHasTrustedSigner(process)
+                    || DeveloperIDTrustValidator.shared.cachedValidation(cdhash: credentialActorHash) == true
+                return CredentialAccessPolicy.ValidatedIdentity(
+                    bundleID: esOptionalString(process.signing_id),
+                    teamID: esOptionalString(process.team_id),
+                    signingValidated: credentialActorValidated,
+                    isApplePlatform: process.is_platform_binary
+                )
+            }
             if credentialStore != nil, tamperActorIdentity.isValidIdentitySignature,
                !actorHasTrustedSigner(process),
                (DeveloperIDTrustValidator.shared.cachedValidation(cdhash: credentialActorHash) == nil
@@ -425,12 +436,6 @@ final class ESEventHandler {
                 deferCredentialAuthorization(message: message, actorPath: processPath)
                 break
             }
-            let credentialActor = CredentialAccessPolicy.ValidatedIdentity(
-                bundleID: esOptionalString(process.signing_id),
-                teamID: esOptionalString(process.team_id),
-                signingValidated: credentialActorValidated,
-                isApplePlatform: process.is_platform_binary
-            )
             let ownsCredentialStore = credentialStore != nil && (
                 CredentialAccessPolicy.ownsStore(path: filePath, identity: credentialActor)
                 || CredentialAccessPolicy.ownsStore(path: filePath,
@@ -438,7 +443,8 @@ final class ESEventHandler {
             let nickBrowserScan = CredentialAccessPolicy.isNickBrowserScan(
                 identity: credentialActor, store: credentialStore, readOnly: isReadOpen && !isWriteOpen)
             let strictCredentialRule = "credential_store_access"
-            let blockCredential = !explicitlyAllowed && actorUID != 0 && actorUID == fileUID
+            let blockCredential = credentialStore != nil
+                && !explicitlyAllowed && actorUID != 0 && actorUID == fileUID
                 && !actorHasTrustedSigner(process) && !ownsCredentialStore && !nickBrowserScan
                 && (credentialStore == .browserCookies || credentialStore == .browserLogins
                     || credentialStore == .sshPrivateKey)
@@ -530,6 +536,8 @@ final class ESEventHandler {
                         responsiblePID: responsiblePid > 0 ? responsiblePid : nil,
                         processIdentity: processIdentity,
                         actorIdentity: tamperActorIdentity,
+                        actorUID: actorUID,
+                        actorDistributionValidated: credentialActor?.signingValidated == true,
                         sshReadOwner: isWriteOpen ? nil : (actorUID, fileUID),
                         observationTicket: ticket
                     )
@@ -637,7 +645,8 @@ final class ESEventHandler {
                 pid: pid,
                 processGroupID: processGroupID,
                 processPath: processPath,
-                path: filePath
+                path: filePath,
+                pidVersion: processIdentity.pidVersion
             )
 
             if isSuspicious {
@@ -1096,13 +1105,19 @@ final class ESEventHandler {
             let notifySrcPath = esString(msg.event.rename.source.pointee.path)
             fileScanner?.cache.invalidate(path: notifySrcPath)
             let notifyDestPath: String
+            let destinationSupportsRegularRename: Bool
             if msg.event.rename.destination_type == ES_DESTINATION_TYPE_EXISTING_FILE {
-                notifyDestPath = esString(msg.event.rename.destination.existing_file.pointee.path)
+                let destination = msg.event.rename.destination.existing_file.pointee
+                notifyDestPath = esString(destination.path)
+                destinationSupportsRegularRename = destination.stat.st_mode & S_IFMT == S_IFREG
             } else {
                 let dir  = esString(msg.event.rename.destination.new_path.dir.pointee.path)
                 let name = esString(msg.event.rename.destination.new_path.filename)
                 notifyDestPath = dir + "/" + name
+                destinationSupportsRegularRename = true
             }
+            let isRegularFileRename = destinationSupportsRegularRename
+                && msg.event.rename.source.pointee.stat.st_mode & S_IFMT == S_IFREG
             if xpcServer?.storageOperationRegistry.permits(
                 pid: pid,
                 pidVersion: processIdentity.pidVersion,
@@ -1118,6 +1133,18 @@ final class ESEventHandler {
             let renameTeamID = esOptionalString(process.team_id)
             let renameSigningID = esOptionalString(process.signing_id)
             let renameBurstScope = renameBurstScope(for: notifyDestPath)
+            // A short-lived clang process may exit before dispatchQueue handles
+            // its rename. Match the exact paths and snapshot creation evidence
+            // before NOTIFY_EXIT can remove it. Other renames keep their usual path.
+            let hasClangDependencyCreationEvidence = isRegularFileRename
+                && RansomwareRenamePolicy.isClangDependencyFinalization(
+                    isValidPlatformBinary: renameActorIsPlatform && tamperActorIdentity.isValidIdentitySignature,
+                    signingID: renameSigningID, teamID: renameTeamID, processPath: processPath,
+                    source: notifySrcPath, destination: notifyDestPath
+                )
+                && behaviorTracker?.hasRecentCreationByProcessInstance(
+                    path: notifySrcPath, pid: pid, pidVersion: processIdentity.pidVersion, at: Date()
+                ) == true
             dispatchQueue.async { [weak self] in
                 guard let self else { return }
                 for path in [notifySrcPath, notifyDestPath]
@@ -1170,7 +1197,8 @@ final class ESEventHandler {
                     burstScope: renameBurstScope,
                     replacementEvidence: self.behaviorTracker?.consumeRenameIntent(
                         pid: pid, source: notifySrcPath, destination: notifyDestPath
-                    )
+                    ),
+                    hasClangDependencyCreationEvidence: hasClangDependencyCreationEvidence
                 )
                 self.processTree?.recordFileAccess(pid: pid, path: notifySrcPath, operation: "rename")
                 let browserIdentityCandidate = BrowserDownloadRenamePolicy.shouldIgnoreDestination(
@@ -2291,6 +2319,20 @@ final class ESEventHandler {
         }
     }
 
+    /// Cheap file metadata guards before certificate/signing-information work.
+    /// Replacing either the executable or bundle metadata invalidates enrichment.
+    private static func containingAppObservationStamp(_ bundle: String) -> String? {
+        let info = bundle + "/Contents/Info.plist"
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: info),
+              let data = FileManager.default.contents(atPath: info),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let executable = plist["CFBundleExecutable"] as? String,
+              !executable.isEmpty, !executable.contains("/"), executable != ".", executable != "..",
+              let binary = try? FileManager.default.attributesOfItem(atPath: bundle + "/Contents/MacOS/" + executable) else { return nil }
+        let fields: [FileAttributeKey] = [.systemNumber, .systemFileNumber, .size, .modificationDate, .creationDate]
+        return [attributes, binary].map { row in fields.map { String(describing: row[$0]) }.joined(separator: "|") }.joined(separator: ";")
+    }
+
     private func observeCredentialStoreOpen(
         store: CredentialAccessPolicy.Store,
         path: String,
@@ -2300,12 +2342,30 @@ final class ESEventHandler {
         responsiblePID: Int32?,
         processIdentity: ProcessInstanceIdentity,
         actorIdentity: TamperActorIdentity,
+        actorUID: UInt32,
+        actorDistributionValidated: Bool,
         sshReadOwner: (actor: UInt32, file: UInt32)?,
         observationTicket: CredentialObservationGate.Ticket
     ) {
+        #if DEBUG
+        // Pin both queue ownership and serial execution. Changing this worker
+        // to concurrent makes ordinary blocks fail this barrier precondition.
+        dispatchPrecondition(condition: .onQueueAsBarrier(dispatchQueue))
+        #endif
         var delayedReview = false
         defer { if !delayedReview { credentialObservationGate.finish(observationTicket) } }
         EndpointSecurityClient.healthMetrics.recordCredentialOpenEvaluation()
+        if store == .browserCookies, actorDistributionValidated,
+           CredentialAccessPolicy.isRoutineOwnedHelperCookieOpen(
+                path: path, actorPath: actorPath, actor: Self.credentialIdentity(actorIdentity),
+                actorUID: actorUID, fileUID: observationTicket.key.owner,
+                homeDirectory: UserHomeDirectoryResolver.homeDirectory(for:),
+                validatedContainingApp: { bundle in
+                    self.helperContainingAppCache.identity(helperHash: observationTicket.key.actorHash, appPath: bundle,
+                        stamp: Self.containingAppObservationStamp,
+                        validate: DeveloperIDTrustValidator.shared.validatedDistributionIdentity(path:))
+                }
+           ) { return }
         let attribution = processTree?.responsibleApp(
             actorPID: actorPID,
             responsiblePID: responsiblePID,
@@ -3026,9 +3086,12 @@ final class ESEventHandler {
     }
 
     private func fileSize(at path: String) -> UInt64? {
-        guard let number = try? FileManager.default.attributesOfItem(atPath: path)[.size]
-            as? NSNumber else { return nil }
-        return number.uint64Value
+        // Foundation attributes may enter Carbon volume-resolution IPC. This
+        // worker only needs item size. lstat also avoids following a symlink
+        // into a different volume while examining a close destination.
+        var info = stat()
+        guard path.withCString({ Darwin.lstat($0, &info) }) == 0, info.st_size >= 0 else { return nil }
+        return UInt64(info.st_size)
     }
 
     private func isTrustedPlatformActor(_ path: String) -> Bool {

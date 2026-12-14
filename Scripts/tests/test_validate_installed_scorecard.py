@@ -1,5 +1,6 @@
 import importlib.util
 import base64
+import zlib
 import json
 import os
 from pathlib import Path
@@ -56,6 +57,20 @@ class PrivilegedStoreDecodeTests(unittest.TestCase):
         matched = next(iter(MODULE.incident_fingerprints_from_snapshot(incident).values()))
         self.assertEqual(MODULE.matching_prevention({}, records, matched)["kind"], "killProcess")
         self.assertIsNone(MODULE.matching_prevention(records, records, matched))
+
+    def test_lossless_compressed_incident_record_and_bounds(self):
+        payload = json.dumps({"incidents": [], "evidence": "retained" * 1000}).encode()
+        compressor = zlib.compressobj(wbits=-15)
+        packed = compressor.compress(payload) + compressor.flush()
+        record = {"schemaVersion": 1, "revision": 12, "payloadEncoding": "zlib-v1",
+                  "payloadExpandedBytes": len(payload), "payloadStoredBytes": len(packed), "payload": base64.b64encode(packed).decode()}
+        self.assertEqual(MODULE.decode_privileged_store(json.dumps(record).encode()), json.loads(payload))
+        for size in [0, len(payload) - 1, len(payload) + 1, 16 * 1024**2 + 1]:
+            with self.assertRaises(ValueError):
+                MODULE.decode_privileged_store(json.dumps(dict(record, payloadExpandedBytes=size)).encode())
+        for bad in [packed[:-1], packed + b"trailing"]:
+            with self.assertRaises(ValueError):
+                MODULE.decode_privileged_store(json.dumps(dict(record, payload=base64.b64encode(bad).decode())).encode())
 
     def test_plain_snapshot_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -575,6 +590,19 @@ class InstalledBuildTests(unittest.TestCase):
                 app, extensions = MODULE.installed_build_header(info, Path("/usr/bin/systemextensionsctl"))
         self.assertEqual(app, MODULE.EXPECTED_BUILD)
         self.assertEqual(set(extensions), set(MODULE.EXPECTED_EXTENSIONS))
+
+    def test_installed_build_header_uses_explicit_candidate_build(self):
+        build = "5142"
+        output = self.EXTENSION_OUTPUT.replace(MODULE.EXPECTED_BUILD, build)
+        with tempfile.TemporaryDirectory(prefix="nick-build-header-") as directory:
+            info = Path(directory) / "Info.plist"
+            info.write_bytes(plistlib.dumps({"CFBundleVersion": build}))
+            completed = subprocess.CompletedProcess([], 0, output, "")
+            with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
+                app, _ = MODULE.installed_build_header(info, expected_build=build)
+                self.assertEqual(app, build)
+                with self.assertRaises(RuntimeError):
+                    MODULE.installed_build_header(info, expected_build="5139")
 
     def test_installed_build_header_refuses_any_component_mismatch(self):
         output = self.EXTENSION_OUTPUT.replace(f"NickNetFilter (5.1.0/{MODULE.EXPECTED_BUILD})",

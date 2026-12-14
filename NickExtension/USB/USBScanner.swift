@@ -51,6 +51,9 @@ final class USBScanner {
 
     /// Tracks mounted external volumes to enable quick containment checks.
     private let mountedVolumes = MountedVolumeScans()
+    private let mountPreparationQueue = DispatchQueue(
+        label: "com.ehsanazish.nick.volume-metadata", qos: .utility
+    )
 
     // MARK: - Init
 
@@ -62,27 +65,30 @@ final class USBScanner {
 
     /// Called from `EventHandler` on every `ES_EVENT_TYPE_NOTIFY_MOUNT` event.
     ///
-    /// If the volume is external, a background scan is started immediately.
-    /// Safe to call from the ES callback queue — the scan itself is dispatched
-    /// asynchronously and the mount point string is captured by value.
+    /// Copy-only admission on the ES callback. Volume metadata resolution can
+    /// wait inside Carbon mount IPC, so even classification belongs off-reader.
     func handleMount(volumePath: String, diagnosticID: UInt64? = nil) {
         USBMountDiagnostics.shared.update(diagnosticID, stage: "handler-entered")
-        guard isExternalVolumePath(volumePath, diagnosticID: diagnosticID) else { return }
-
-        guard let mount = mountedVolumes.register(path: volumePath) else {
-            USBMountDiagnostics.shared.update(diagnosticID, stage: "duplicate-mount", finished: true)
+        guard volumePath.hasPrefix("/Volumes/") else {
+            USBMountDiagnostics.shared.update(diagnosticID, stage: "rejected-path-prefix", finished: true)
             return
         }
-        Self.logger.notice("External volume mounted — starting background scan: \(volumePath)")
-
-        USBMountDiagnostics.shared.update(diagnosticID, stage: "queued")
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            guard let self else {
-                USBMountDiagnostics.shared.update(diagnosticID, stage: "scanner-deallocated", finished: true)
-                return
-            }
-            USBMountDiagnostics.shared.update(diagnosticID, stage: "worker-entered")
-            self.scanVolume(mount: mount, diagnosticID: diagnosticID)
+        let queued = mountedVolumes.prepare(path: volumePath, on: mountPreparationQueue,
+            isEligible: { [weak self] _ in
+                self?.isExternalVolumePath(volumePath, diagnosticID: diagnosticID) ?? false
+            }, ready: { [weak self] mount in
+                USBMountDiagnostics.shared.update(diagnosticID, stage: "queued")
+                DispatchQueue.global(qos: .utility).async { [weak self] in
+                    guard let self else {
+                        USBMountDiagnostics.shared.update(diagnosticID, stage: "scanner-deallocated", finished: true)
+                        return
+                    }
+                    USBMountDiagnostics.shared.update(diagnosticID, stage: "worker-entered")
+                    self.scanVolume(mount: mount, diagnosticID: diagnosticID)
+                }
+            })
+        if queued == nil {
+            USBMountDiagnostics.shared.update(diagnosticID, stage: "duplicate-mount", finished: true)
         }
     }
 
@@ -136,62 +142,70 @@ final class USBScanner {
         }
         var threatsFound = 0
 
-        for case let fileURL as URL in enumerator {
-            enumeratedCount += 1
-            if enumeratedCount % 256 == 0 {
-                ScanWorkDiagnostics.shared.usbProgress(diagnosticRun, enumerated: enumeratedCount, scanned: scannedCount)
-            }
-            let stillMounted = mountedVolumes.isCurrent(mount)
-            guard stillMounted, scannedCount < Self.maximumFilesPerMount else {
-                endReason = stillMounted ? "scanned-file-cap" : "unmounted"
-                Self.logger.info("USB scan stopped or reached its file limit: \(path)")
-                break
-            }
-            guard let rv = try? fileURL.resourceValues(forKeys: [.isRegularFileKey,
-                                                                  .fileSizeKey,
-                                                                  .isSymbolicLinkKey,
-                                                                  .isDirectoryKey,
-                                                                  .isExecutableKey])
-            else { continue }
-            if rv.isDirectory == true {
-                if Self.skippedDirectoryNames.contains(fileURL.lastPathComponent) {
-                    enumerator.skipDescendants()
+        // Drain temporary URL and resource-value objects even on volumes where
+        // most entries are skipped. Fetch each entry inside the same pool.
+        while true {
+            let hasMoreEntries = autoreleasepool { () -> Bool in
+                guard let entry = enumerator.nextObject() else { return false }
+                guard let fileURL = entry as? URL else { return true }
+                enumeratedCount += 1
+                if enumeratedCount % 256 == 0 {
+                    ScanWorkDiagnostics.shared.usbProgress(diagnosticRun, enumerated: enumeratedCount, scanned: scannedCount)
                 }
-                continue
+                let stillMounted = mountedVolumes.isCurrent(mount)
+                guard stillMounted, scannedCount < Self.maximumFilesPerMount else {
+                    endReason = stillMounted ? "scanned-file-cap" : "unmounted"
+                    Self.logger.info("USB scan stopped or reached its file limit: \(path)")
+                    return false
+                }
+                guard let rv = try? fileURL.resourceValues(forKeys: [.isRegularFileKey,
+                                                                      .fileSizeKey,
+                                                                      .isSymbolicLinkKey,
+                                                                      .isDirectoryKey,
+                                                                      .isExecutableKey])
+                else { return true }
+                if rv.isDirectory == true {
+                    if Self.skippedDirectoryNames.contains(fileURL.lastPathComponent) {
+                        enumerator.skipDescendants()
+                    }
+                    return true
+                }
+                guard rv.isRegularFile == true, rv.isSymbolicLink != true else { return true }
+
+                // Skip oversized and empty files
+                let fileSize = rv.fileSize ?? 0
+                guard fileSize > 0, fileSize <= Self.scanSizeLimit else { return true }
+
+                let filePath = fileURL.path
+                guard Self.isScanCandidate(path: filePath, isExecutable: rv.isExecutable == true) else { return true }
+                let result = fileScanner.scan(filePath: filePath)
+                scannedCount += 1
+
+                // A read may have finished after this mount was replaced.
+                guard mountedVolumes.isCurrent(mount) else {
+                    endReason = "unmounted"
+                    return false
+                }
+
+                if result.isThreat {
+                    threatsFound += 1
+                    let threat = USBThreat(
+                        id:           UUID(),
+                        timestamp:    Date(),
+                        volumePath:   path,
+                        filePath:     filePath,
+                        threatName:   result.threatName,
+                        threatFamily: result.threatFamily,
+                        sha256:       result.hash.isEmpty ? nil : result.hash
+                    )
+                    Self.logger.warning(
+                        "USB threat found: \(result.threatName ?? "unknown") at \(filePath)"
+                    )
+                    onThreatFound?(threat)
+                }
+                return true
             }
-            guard rv.isRegularFile == true, rv.isSymbolicLink != true else { continue }
-
-            // Skip oversized and empty files
-            let fileSize = rv.fileSize ?? 0
-            guard fileSize > 0, fileSize <= Self.scanSizeLimit else { continue }
-
-            let filePath = fileURL.path
-            guard Self.isScanCandidate(path: filePath, isExecutable: rv.isExecutable == true) else { continue }
-            let result = fileScanner.scan(filePath: filePath)
-            scannedCount += 1
-
-            // A read may have finished after this mount was replaced.
-            guard mountedVolumes.isCurrent(mount) else {
-                endReason = "unmounted"
-                break
-            }
-
-            if result.isThreat {
-                threatsFound += 1
-                let threat = USBThreat(
-                    id:           UUID(),
-                    timestamp:    Date(),
-                    volumePath:   path,
-                    filePath:     filePath,
-                    threatName:   result.threatName,
-                    threatFamily: result.threatFamily,
-                    sha256:       result.hash.isEmpty ? nil : result.hash
-                )
-                Self.logger.warning(
-                    "USB threat found: \(result.threatName ?? "unknown") at \(filePath)"
-                )
-                onThreatFound?(threat)
-            }
+            if !hasMoreEntries { break }
         }
 
         Self.logger.info(

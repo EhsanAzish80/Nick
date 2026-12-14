@@ -231,6 +231,20 @@ final class SecurityEngine {
     /// to present the matching incident.
     var pendingNotificationAlertID: UUID?
 
+    /// Nil until the requested incident has arrived. Reading this tracks the
+    /// observable alert collection without comparing entire arrays in the view.
+    var pendingNotificationAlert: ThreatAlert? {
+        guard let id = pendingNotificationAlertID else { return nil }
+        return alerts.first { $0.id == id }
+    }
+
+    func takePendingNotificationAlert() -> ThreatAlert? {
+        guard let alert = pendingNotificationAlert else { return nil }
+        pendingNotificationAlertID = nil
+        markIncidentSeen(alert.id)
+        return alert
+    }
+
     /// The most recent threat score from the real-time ML pipeline (0.0–1.0).
     var currentThreatScore: Double = 0.0
 

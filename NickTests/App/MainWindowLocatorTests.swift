@@ -127,11 +127,27 @@ final class MainWindowLocatorTests: XCTestCase {
     @MainActor
     func test_hiddenWindowReopensThroughMenuBarEntryPoint() async {
         await withMainWindow { window, delegate in
-            window.orderOut(nil)
+            delegate.openMainWindow()
+            let closeDelegate = window.delegate
+            XCTAssertFalse(closeDelegate?.windowShouldClose?(window) ?? true)
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
             XCTAssertFalse(window.isVisible)
+
+            let presented = expectation(description: "One presentation after leaving accessory mode")
+            let recorder = WindowActivationDiagnostics(enabled: true, sink: { entry in
+                if entry.event == .existingWindowShown { presented.fulfill() }
+            })
+            delegate.activationDiagnostics = recorder
+            let windowNumber = window.windowNumber
             var sceneRequests = 0
             delegate.openMainWindowAction = { sceneRequests += 1 }
-            delegate.openMainWindow()
+
+            delegate.openFromStatusItem()
+            delegate.openFromStatusItem()
+            XCTAssertFalse(window.isVisible, "Do not order the window from inside the role change")
+            await fulfillment(of: [presented], timeout: 1)
+            try? await Task.sleep(for: .milliseconds(250))
+            XCTAssertEqual(window.windowNumber, windowNumber)
             XCTAssertTrue(window.isVisible)
             XCTAssertEqual(sceneRequests, 0, "An existing window must not be recreated")
         }
@@ -183,6 +199,21 @@ final class MainWindowLocatorTests: XCTestCase {
             XCTAssertFalse(window.isVisible)
             try? await Task.sleep(for: .milliseconds(200))
             XCTAssertFalse(window.isVisible, "A focus callback must not reopen a window the user closed")
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+        }
+    }
+
+    @MainActor
+    func testPendingStatusItemOpenDoesNotUndoExplicitClose() async {
+        await withMainWindow { window, delegate in
+            delegate.openMainWindow()
+            let closeDelegate = window.delegate
+            XCTAssertFalse(closeDelegate?.windowShouldClose?(window) ?? true)
+
+            delegate.openFromStatusItem()
+            XCTAssertFalse(closeDelegate?.windowShouldClose?(window) ?? true)
+            try? await Task.sleep(for: .milliseconds(250))
+            XCTAssertFalse(window.isVisible)
             XCTAssertEqual(NSApp.activationPolicy(), .accessory)
         }
     }

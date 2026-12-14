@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import base64
+import zlib
 import json
 import os
 import plistlib
@@ -262,6 +263,19 @@ def decode_privileged_payload(raw: bytes) -> Any:
     if not isinstance(record, dict) or not isinstance(record.get("payload"), str):
         raise ValueError("store is not a PrivilegedIncidentStoreRecord")
     payload = base64.b64decode(record["payload"], validate=True)
+    if "payloadEncoding" in record:
+        size = record.get("payloadExpandedBytes")
+        stored_size = record.get("payloadStoredBytes")
+        if (record["payloadEncoding"] != "zlib-v1" or type(size) is not int
+                or not 0 < size <= 16 * 1024**2 or type(stored_size) is not int
+                or stored_size != len(payload) or not 0 < stored_size <= 16 * 1024**2):
+            raise ValueError("invalid incident compression bounds")
+        decoder = zlib.decompressobj(wbits=-15)
+        payload = decoder.decompress(payload, size + 1)
+        if len(payload) != size or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+            raise ValueError("invalid compressed incident payload")
+    elif "payloadExpandedBytes" in record or "payloadStoredBytes" in record or len(payload) > 16 * 1024**2:
+        raise ValueError("invalid legacy incident payload bounds")
     return json.loads(payload.decode("utf-8"))
 
 
@@ -653,6 +667,8 @@ def run_file_deletion_replay(
     latency = time.time() - started
     return {
         "status": "DETECTED",
+        "_proof": dict(record=dict(created=created, deleted=deleted), prevention=None,
+                       started_at=started, ended_at=time.time()),
         "evidence": (
             f"created={created_id} (expected evidence, tier="
             f"{','.join(created['tiers']) or 'not recorded'}); "
@@ -692,8 +708,10 @@ def active_extension_builds(output: str) -> dict[str, str]:
 def installed_build_header(
     info_plist: Path = INSTALLED_APP_INFO,
     systemextensionsctl: Path = SYSTEM_EXTENSIONS,
+    expected_build: str | None = None,
 ) -> tuple[str, dict[str, str]]:
     """Read and validate the installed app and both active extension builds."""
+    expected_build = expected_build or EXPECTED_BUILD
     app_build = installed_app_build(info_plist)
     completed = subprocess.run(
         [str(systemextensionsctl), "list"], check=False, text=True,
@@ -710,10 +728,10 @@ def installed_build_header(
 
     actual = {"Nick.app": app_build, **extension_builds}
     mismatches = [f"{component}={build}" for component, build in actual.items()
-                  if build != EXPECTED_BUILD]
+                  if build != expected_build]
     if mismatches:
         raise RuntimeError(
-            f"recorder expects build {EXPECTED_BUILD}, but installed components differ: "
+            f"recorder expects build {expected_build}, but installed components differ: "
             + ", ".join(mismatches)
         )
     return app_build, extension_builds
@@ -985,6 +1003,7 @@ def retain_completed_results(
 
 
 def main() -> int:
+    global EXPECTED_BUILD
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true", help="print every fixture and expected evidence")
     parser.add_argument("--only", action="append", default=[], metavar="ID[,ID]",
@@ -1001,7 +1020,21 @@ def main() -> int:
         "--inspect-store", action="store_true",
         help="decode a store supplied on standard input and print recorder fingerprints"
     )
+    parser.add_argument("--expected-build", default=EXPECTED_BUILD)
+    parser.add_argument("--gate-manifest", type=Path,
+                        help="Verify signed candidate identity; export only fresh evidence, no progress edits")
+    parser.add_argument("--gate-output", type=Path)
     args = parser.parse_args()
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", args.expected_build):
+        parser.error("Expected build must be a positive build number")
+    EXPECTED_BUILD = args.expected_build
+    if bool(args.gate_manifest) != bool(args.gate_output):
+        parser.error("Gate manifest and output must be supplied together")
+    if args.gate_manifest and (args.failed or args.field_evidence or args.hash_manifest):
+        parser.error("Gate capture accepts fresh declared fixtures only")
+    gate_identity = None
+    gate_proofs = {}
+
     if args.inspect_store:
         print(json.dumps(
             incident_fingerprints_from_snapshot(decode_privileged_store(sys.stdin.buffer.read())),
@@ -1009,7 +1042,7 @@ def main() -> int:
         ))
         return 0
     techniques = json.loads(MANIFEST.read_text(encoding="utf-8"))["techniques"]
-    old_results = previous_results()
+    old_results = {} if args.gate_manifest else previous_results()
     selected = {item.strip() for group in args.only for item in group.split(",") if item.strip()}
     if args.failed:
         selected |= {
@@ -1053,6 +1086,14 @@ def main() -> int:
                 f"Strict blocking {'ON' if strict_enabled else 'OFF'}, "
                 f"Emergency stop blocking {'ON' if kill_switch else 'OFF'}."
             )
+
+    if args.gate_manifest:
+        sys.path.insert(0, str(ROOT / "Scripts/diagnostics/candidate-reference"))
+        from protection import Capture
+        gate_capture = Capture(args.gate_manifest, args.gate_output, args.strict,
+                               [item["id"] for item in techniques_to_run],
+                               decode_privileged_payload(SETTINGS.read_bytes()))
+        gate_identity = gate_capture.identity
 
     hash_result: dict[str, str] | None = None
     if args.hash_manifest:
@@ -1165,6 +1206,9 @@ def main() -> int:
                 results[technique["id"]] = run_file_deletion_replay(
                     fixture, scratch, user, before, started
                 )
+                if "_proof" in results[technique["id"]]:
+                    gate_proofs[technique["id"]] = dict(results[technique["id"]].pop("_proof"),
+                        fixture_sha256=hashlib.sha256(fixture.read_bytes()).hexdigest())
                 print(
                     f"Measured: {results[technique['id']]['status']} "
                     f"({results[technique['id']]['evidence']})"
@@ -1241,6 +1285,9 @@ def main() -> int:
                 status = "DETECTED"
                 evidence += "; strict mode produced no durable prevention record"
             results[technique["id"]] = {"status": status, "evidence": evidence}
+            gate_proofs[technique["id"]] = dict(
+                record=record, prevention=prevention, fixture_sha256=hashlib.sha256(fixture.read_bytes()).hexdigest(),
+                started_at=started, ended_at=time.time())
             print(f"Measured: {status} ({rule}, {tier}, <= {latency:.2f}s)")
             continue
         if new_ids:
@@ -1256,6 +1303,10 @@ def main() -> int:
         }
         print(f"No matching persisted evidence; recorded as {status}.")
 
+    if gate_identity is not None:
+        gate_capture.finish(results, gate_proofs, decode_privileged_payload(SETTINGS.read_bytes()))
+        print(f"Fresh machine evidence written to {args.gate_output}; existing incidents were not edited.")
+        return 0
     results = retain_completed_results(old_results, results)
     update_progress(techniques, results)
     update_full_scorecard(techniques, results, hash_result)

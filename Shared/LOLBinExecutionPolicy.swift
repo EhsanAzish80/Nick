@@ -427,6 +427,17 @@ enum CredentialAccessPolicy {
         let isApplePlatform: Bool
     }
 
+    /// Ordinary opens cannot produce a credential decision. Classify the target
+    /// first, before allocating cdhash data or consulting identity caches. This
+    /// gates credential identity work only, never the AUTH response or other rules.
+    static func prepareIdentityForOpen(
+        store: Store?,
+        resolve: () -> ValidatedIdentity
+    ) -> ValidatedIdentity? {
+        guard store != nil else { return nil }
+        return resolve()
+    }
+
     enum Store: String, Equatable, Sendable {
         case browserCookies = "Browser cookies"
         case browserLogins = "Browser saved logins"
@@ -567,6 +578,97 @@ enum CredentialAccessPolicy {
         return store == .browserCookies || store == .browserLogins
     }
 
+    struct KnownStoreOwner: Sendable {
+        let teamID: String
+        let profileDirectories: [[String]]
+    }
+
+    /// One identity definition for both product aliases and bundle-named stores.
+    /// A different valid signer may claim a bundle ID, but not this ownership.
+    static let knownStoreOwners: [String: KnownStoreOwner] = [
+        "net.whatsapp.WhatsApp": .init(teamID: "57T9237FN3", profileDirectories: []),
+        "com.google.Chrome": .init(teamID: "EQHXZ8M8AV", profileDirectories: [["Google", "Chrome"]]),
+        "com.openai.chat": .init(teamID: "2DC432GLL2", profileDirectories: [["ChatGPT"], ["Codex"]]),
+        "com.openai.codex": .init(teamID: "2DC432GLL2", profileDirectories: [["ChatGPT"], ["Codex"]]),
+        "com.anthropic.claudefordesktop": .init(teamID: "Q6L2SF6YDW", profileDirectories: [["Claude"]]),
+        "com.tinyspeck.slackmacgap": .init(teamID: "BQR82RBBHL", profileDirectories: [["Slack"]])
+    ]
+
+    /// Observation only, after authorization. A validated embedded helper may
+    /// open cookie layouts owned by its validated, same-team containing app.
+    /// Store aliases and expected teams come only from the owner table above.
+    static func isRoutineOwnedHelperCookieOpen(
+        path: String,
+        actorPath: String,
+        actor: ValidatedIdentity,
+        actorUID: UInt32,
+        fileUID: UInt32,
+        homeDirectory: (UInt32) -> String?,
+        validatedContainingApp: (String) -> ValidatedIdentity?
+    ) -> Bool {
+        guard actor.signingValidated, actor.bundleID?.isEmpty == false,
+              let team = actor.teamID, actorUID != 0, actorUID == fileUID,
+              path.hasPrefix("/"), path == ESCallbackPath.normalize(path),
+              sensitiveStore(at: path) == .browserCookies,
+              let bundle = containingAppForEmbeddedHelper(actorPath),
+              let home = homeDirectory(actorUID), home != "/", home.hasPrefix("/"),
+              home == ESCallbackPath.normalize(home) else { return false }
+        // Reject unrelated profiles before doing a containing-app validation.
+        let candidates = knownStoreOwners.filter { id, owner in
+            owner.teamID == team && isOwnedCookiePath(path, home: home, bundleID: id, owner: owner)
+        }
+        guard !candidates.isEmpty, let app = validatedContainingApp(bundle),
+              app.signingValidated, app.teamID == team, let id = app.bundleID,
+              let owner = candidates[id], owner.teamID == app.teamID else { return false }
+        return true
+    }
+
+    private static func containingAppForEmbeddedHelper(_ path: String) -> String? {
+        guard path.hasPrefix("/"), path == ESCallbackPath.normalize(path) else { return nil }
+        let parts = path.split(separator: "/").map(String.init)
+        let helper = parts.count - 4
+        guard helper >= 3, parts[helper].hasSuffix(".app"),
+              parts[helper + 1] == "Contents", parts[helper + 2] == "MacOS" else { return nil }
+        // Standard nested helper bundles, including helpers in framework trees.
+        // Do not infer a containing app from a similarly named sibling path.
+        for index in stride(from: helper - 3, through: 0, by: -1) {
+            if parts[index].hasSuffix(".app"), parts[index + 1] == "Contents",
+               ["Frameworks", "Helpers"].contains(parts[index + 2]) {
+                return "/" + parts[...index].joined(separator: "/")
+            }
+        }
+        return nil
+    }
+
+    private static func isOwnedCookiePath(
+        _ path: String, home: String, bundleID: String, owner: KnownStoreOwner
+    ) -> Bool {
+        let library = home + "/Library/"
+        let container = library + "Containers/" + bundleID + "/Data/Library/Cookies/"
+        // Lexical match only: URL(fileURLWithPath:) may infer directory metadata.
+        // Keep this check free of filesystem work before the helper cache lookup.
+        if path.hasPrefix(container) {
+            let name = path.dropFirst(container.count)
+            if name == "Cookies" || name.split(separator: ".", omittingEmptySubsequences: false)
+                .elementsEqual(["Cookies", "binarycookies"]) { return true }
+        }
+        let roots = owner.profileDirectories.map { library + "Application Support/" + $0.joined(separator: "/") + "/" }
+            + [library + "Application Support/" + bundleID + "/", library + "HTTPStorages/" + bundleID + "/"]
+        for root in roots where path.hasPrefix(root) {
+            var relative = Array(path.dropFirst(root.count).split(separator: "/"))
+            if relative.first == "Partitions", relative.count >= 3, !relative[1].hasPrefix(".") {
+                relative.removeFirst(2)
+            } else if let first = relative.first {
+                let profileNumber = first.hasPrefix("Profile ") ? first.dropFirst(8) : Substring()
+                let standardProfile = ["Default", "Guest Profile", "System Profile"].contains(String(first))
+                    || (!profileNumber.isEmpty && profileNumber.utf8.allSatisfy { (48...57).contains($0) })
+                if standardProfile { relative.removeFirst() }
+            }
+            if relative.elementsEqual(["Cookies"]) || relative.elementsEqual(["Network", "Cookies"]) { return true }
+        }
+        return false
+    }
+
     static func ownsStore(path: String, identity: ValidatedIdentity?) -> Bool {
         guard let identity,
               identity.signingValidated,
@@ -579,24 +681,15 @@ enum CredentialAccessPolicy {
                 Array(components[offset..<(offset + sequence.count)]) == sequence
             }
         }
-        // Electron profiles use product names instead of bundle identifiers.
-        // Bind these aliases to validated distribution identities, never names.
-        let profileNames: [String]
-        switch (identity.teamID, bundleID) {
-        case ("2DC432GLL2", "com.openai.chat"), ("2DC432GLL2", "com.openai.codex"):
-            profileNames = ["ChatGPT", "Codex"]
-        case ("Q6L2SF6YDW", "com.anthropic.claudefordesktop"):
-            profileNames = ["Claude"]
-        case ("BQR82RBBHL", "com.tinyspeck.slackmacgap"):
-            profileNames = ["Slack"]
-        default: profileNames = []
-        }
-        if identity.teamID == "EQHXZ8M8AV", bundleID == "com.google.Chrome",
-           containsSequence(["Library", "Application Support", "Google", "Chrome"]) {
-            return true
-        }
-        if profileNames.contains(where: { containsSequence(["Library", "Application Support", $0]) }) {
-            return true
+        // Known product identities must qualify before either the product-name
+        // alias or the generic bundle-ID path can establish ownership.
+        if let owner = knownStoreOwners[bundleID] {
+            guard identity.teamID == owner.teamID else { return false }
+            if owner.profileDirectories.contains(where: {
+                containsSequence(["Library", "Application Support"] + $0)
+            }) {
+                return true
+            }
         }
         return containsSequence(["Library", "Containers", bundleID])
             || containsSequence(["Library", "HTTPStorages", bundleID])

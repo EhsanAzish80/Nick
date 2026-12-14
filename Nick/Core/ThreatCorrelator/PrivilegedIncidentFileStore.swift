@@ -6,7 +6,7 @@ import Foundation
 import os
 
 enum ExtensionDiskWriteBudget {
-    static let dailyTargetBytes: UInt64 = 50 * 1_024 * 1_024
+    static let dailyTargetBytes: UInt64 = 50_000_000
 
     static func projectedDailyBytes(
         healthRecordBytes: Int,
@@ -138,13 +138,17 @@ final class PrivilegedIncidentFileStore: @unchecked Sendable {
 
     private func write(_ record: PrivilegedIncidentStoreRecord) throws {
         try prepareDirectory()
+        // Phase one: accept compressed records on read, but every save stays
+        // plain for rollback/comparison compatibility with older extensions.
         let encoded = try JSONEncoder().encode(record)
         try encoded.write(to: fileURL, options: [.atomic])
-        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        // These bytes were written even if permission finalization fails below.
+        // Attribution is not a success acknowledgement; keep propagating errors.
         writeObserver?(
             fileURL.lastPathComponent == "incidents.json" ? "incident-store" : "settings-store",
             encoded.count
         )
+        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
     }
 
     private func prepareDirectory() throws {

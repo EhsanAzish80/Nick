@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/EhsanAzish80/Nick/actions/workflows/ci.yml"><img src="https://github.com/EhsanAzish80/Nick/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
-  <a href="https://github.com/EhsanAzish80/Nick/releases/tag/v5.1.7-build5132"><img src="https://img.shields.io/badge/release-v5.1.7%20%285132%29-blue" alt="Latest release: 5.1.7 build 5132"></a>
+  <a href="https://github.com/EhsanAzish80/Nick/releases/tag/v5.1.7-build5147"><img src="https://img.shields.io/badge/release-v5.1.7%20%285147%29-blue" alt="Latest release: 5.1.7 build 5147"></a>
   <a href="https://codecov.io/gh/EhsanAzish80/Nick"><img src="https://codecov.io/gh/EhsanAzish80/Nick/branch/main/graph/badge.svg" alt="Code coverage"></a>
   <a href="https://sonarcloud.io/summary/new_code?id=EhsanAzish80_Nick"><img src="https://sonarcloud.io/api/project_badges/measure?project=EhsanAzish80_Nick&metric=alert_status" alt="SonarCloud quality gate"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue" alt="AGPL-3.0-only license"></a>
@@ -29,6 +29,10 @@
   ·
   <a href="SUPPORT.md">Support</a>
 </p>
+
+## Latest update
+
+[Nick 5.1.7 build 5147](Packaging/Release/v5.1.7-build5147/RELEASE_NOTES.md) improves mount handling, validated app-owned cookies, compiler output classification and window responsiveness. The release notes disclose incomplete backup/mount validation, event-loss observations and remaining write costs.
 
 ## About Nick
 
@@ -285,7 +289,7 @@ For implementation details and trust boundaries, see
 
 ## What changed in 5.1.7
 
-Build **5132** adds notification threshold/count corrections, background processing improvements, YARA 4.6.0 and 85 reviewed bundled rules, plus a focused ESET rule-source self-match correction. Existing enforcement and incident evidence remain intact. See the [5132 release notes](Packaging/Release/v5.1.7-build5132/RELEASE_NOTES.md) for validation and remaining limitations.
+Build **5132** adds notification threshold/count corrections, background processing improvements, YARA 4.6.0 and 85 reviewed bundled rules, plus a focused ESET rule-source self-match correction. Existing enforcement and incident evidence remain intact. See the [5132 release notes](Packaging/Release/v5.1.7-build5147/RELEASE_NOTES.md) for validation and remaining limitations.
 
 Build **5126**, released December 2, corrects the misleading Remote Login
 Unknown description and repeated fix prompts. Unverified settings remain
@@ -316,7 +320,7 @@ See the [release notes](Packaging/Release/v5.1.7/RELEASE_NOTES.md) and
 
 ### Published release
 
-The current stable release is **Nick 5.1.7 (build 5132)** for macOS 26 and later.
+The current stable release is **Nick 5.1.7 (build 5147)** for macOS 26 and later.
 
 1. Download the notarized Nick installer package from
    [the latest GitHub release](https://github.com/EhsanAzish80/Nick/releases/latest).
@@ -380,8 +384,8 @@ The production release pipeline is documented in
 - The appcast enclosure must reference the exact, unmodified signed package.
 - Manual website and GitHub downloads may use the disk image.
 
-Current build 5132 release notes are in
-[Packaging/Release/v5.1.7-build5132/RELEASE_NOTES.md](Packaging/Release/v5.1.7-build5132/RELEASE_NOTES.md).
+Current build 5147 release notes are in
+[Packaging/Release/v5.1.7-build5147/RELEASE_NOTES.md](Packaging/Release/v5.1.7-build5147/RELEASE_NOTES.md).
 
 ## Quality gates
 
@@ -430,7 +434,7 @@ state and does not mean the extension remains installed.
 
 ## Project status
 
-Nick 5.1.7 (build 5132) is the current production release. Its
+Nick 5.1.7 (build 5147) is the current production release. Its
 [verification record](Documentation/Releases/5.1.7-build5132-CHECKLIST.md) lists completed
 checks and remaining installed validation. Future work includes the historical
 intermittent UI and kernel-termination investigations and full backup-workload
