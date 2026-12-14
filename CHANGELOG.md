@@ -8,6 +8,15 @@ monotonically increasing macOS bundle build number.
 
 ## [Unreleased]
 
+## [5.1.7 build 5147] - 2026-12-14
+
+- Move volume classification off the ES reader and bound mount generations.
+- Correct validated helper ownership, clang output classification, iCloud staging and window/Diagnostics responsiveness.
+- Preserve plain incident writes with compressed-read compatibility; reduce network heartbeat frequency.
+- Add event-family, timing and deadline-kill diagnostics and accurate pressure/quarantine wording.
+- CI: 1,326 tests, four skipped, zero failures. Soak accepted by owner exception; full-day writes, complete mount/backup coverage and the cause of one event-loss burst remain unproven.
+- [Complete notes and limitations](Packaging/Release/v5.1.7-build5147/RELEASE_NOTES.md).
+
 ## [5.1.7 build 5132] - 2026-12-07
 
 ### Fixed
