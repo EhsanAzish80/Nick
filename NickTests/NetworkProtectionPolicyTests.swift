@@ -15,6 +15,13 @@ private actor NetworkSubmissionCounter {
 }
 
 final class NetworkProtectionPolicyTests: XCTestCase {
+    func testHealthCadenceKeepsTwoPublicationsInsideUnchangedFreshnessWindow() {
+        XCTAssertEqual(NetworkProtectionSharedStore.healthPublicationInterval, 15)
+        XCTAssertTrue(NetworkProtectionSharedStore.isCurrentHealthTimestamp(100, now: 130))
+        XCTAssertFalse(NetworkProtectionSharedStore.isCurrentHealthTimestamp(100, now: 130.001))
+        XCTAssertLessThanOrEqual(2 * NetworkProtectionSharedStore.healthPublicationInterval, 30)
+    }
+
     func testSingleHealthSnapshotReadKeepsVersionForMismatchAndRejectsMissingOrMalformedData() throws {
         let good: [String: Any] = ["active": true,
             "configurationVersion": NetworkProtectionConfiguration.configurationVersion,

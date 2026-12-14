@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import base64
+import zlib
 import json
 import os
 import plistlib
@@ -262,6 +263,19 @@ def decode_privileged_payload(raw: bytes) -> Any:
     if not isinstance(record, dict) or not isinstance(record.get("payload"), str):
         raise ValueError("store is not a PrivilegedIncidentStoreRecord")
     payload = base64.b64decode(record["payload"], validate=True)
+    if "payloadEncoding" in record:
+        size = record.get("payloadExpandedBytes")
+        stored_size = record.get("payloadStoredBytes")
+        if (record["payloadEncoding"] != "zlib-v1" or type(size) is not int
+                or not 0 < size <= 16 * 1024**2 or type(stored_size) is not int
+                or stored_size != len(payload) or not 0 < stored_size <= 16 * 1024**2):
+            raise ValueError("invalid incident compression bounds")
+        decoder = zlib.decompressobj(wbits=-15)
+        payload = decoder.decompress(payload, size + 1)
+        if len(payload) != size or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+            raise ValueError("invalid compressed incident payload")
+    elif "payloadExpandedBytes" in record or "payloadStoredBytes" in record or len(payload) > 16 * 1024**2:
+        raise ValueError("invalid legacy incident payload bounds")
     return json.loads(payload.decode("utf-8"))
 
 

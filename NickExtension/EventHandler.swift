@@ -3086,9 +3086,12 @@ final class ESEventHandler {
     }
 
     private func fileSize(at path: String) -> UInt64? {
-        guard let number = try? FileManager.default.attributesOfItem(atPath: path)[.size]
-            as? NSNumber else { return nil }
-        return number.uint64Value
+        // Foundation attributes may enter Carbon volume-resolution IPC. This
+        // worker only needs item size. lstat also avoids following a symlink
+        // into a different volume while examining a close destination.
+        var info = stat()
+        guard path.withCString({ Darwin.lstat($0, &info) }) == 0, info.st_size >= 0 else { return nil }
+        return UInt64(info.st_size)
     }
 
     private func isTrustedPlatformActor(_ path: String) -> Bool {

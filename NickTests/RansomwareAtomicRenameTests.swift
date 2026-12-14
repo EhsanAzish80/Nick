@@ -363,6 +363,30 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         XCTAssertFalse(matches(root + "Resources/model.locked"))
     }
 
+    func testBirdPythonImportMatchesOnlyTheObservedPrivateStagingPair() {
+        let source = "/Users/test/Library/Application Support/FileProvider/EC428E58-1A69-4DFA-A6EA-AF1072C33F5A/wharf/wharf/propagate/276226419"
+        let destination = "/Users/test/Library/Application Support/CloudDocs/session/i/f5a7f53.py"
+        func routine(_ src: String, _ dst: String, platform: Bool = true, signer: String = "com.apple.bird") -> Bool {
+            AppleSyncRenamePolicy.isRoutineMaintenanceRename(isPlatformBinary: platform,
+                signingID: signer, source: src, destination: dst)
+        }
+        XCTAssertTrue(routine(source, destination))
+        XCTAssertFalse(routine(source, destination, platform: false))
+        XCTAssertFalse(routine(source, destination, signer: "com.apple.cloudd"))
+        XCTAssertFalse(routine(source, destination, signer: "example.bird"))
+        for (src, dst) in [
+            (source, destination.replacingOccurrences(of: "/Users/test/", with: "/Users/other/")),
+            (source.replacingOccurrences(of: "276226419", with: "payload"), destination),
+            (source.replacingOccurrences(of: "EC428E58-1A69-4DFA-A6EA-AF1072C33F5A", with: "not-a-uuid"), destination),
+            (source, destination.replacingOccurrences(of: "session/i", with: "session/d")),
+            (source, destination.replacingOccurrences(of: "f5a7f53", with: "script")),
+            (source, destination.replacingOccurrences(of: "f5a7f53", with: "f5a7f5")),
+            (source, destination + ".locked"),
+            (source, "/Users/test/Documents/report.py"),
+            ("/Users/test/Documents/report.txt", destination)
+        ] { XCTAssertFalse(routine(src, dst), "\(src) -> \(dst)") }
+    }
+
     func testObservedCloudDocsTransfersAreScopedToSameUserAndStagingStructure() {
         let lib = "/Users/test/Library/"
         let source = lib + "Application Support/FileProvider/EC428E58-1A69-4DFA-A6EA-AF1072C33F5A/wharf/wharf/propagate/244405655"

@@ -562,6 +562,10 @@ enum NetworkProtectionSharedStore {
         return isCurrentHealthTimestamp(updatedAt, now: now)
     }
 
+    /// Two publications fit inside the unchanged thirty-second stale window.
+    /// Cut heartbeat atomic replacements without weakening stale detection.
+    static let healthPublicationInterval: TimeInterval = 15
+
     /// Shared freshness window for disk snapshots and cached UI presentation.
     /// This check performs no I/O and preserves the existing thirty-second rule.
     static func isCurrentHealthTimestamp(_ updatedAt: TimeInterval, now: TimeInterval) -> Bool {

@@ -51,6 +51,9 @@ final class USBScanner {
 
     /// Tracks mounted external volumes to enable quick containment checks.
     private let mountedVolumes = MountedVolumeScans()
+    private let mountPreparationQueue = DispatchQueue(
+        label: "com.ehsanazish.nick.volume-metadata", qos: .utility
+    )
 
     // MARK: - Init
 
@@ -62,27 +65,30 @@ final class USBScanner {
 
     /// Called from `EventHandler` on every `ES_EVENT_TYPE_NOTIFY_MOUNT` event.
     ///
-    /// If the volume is external, a background scan is started immediately.
-    /// Safe to call from the ES callback queue — the scan itself is dispatched
-    /// asynchronously and the mount point string is captured by value.
+    /// Copy-only admission on the ES callback. Volume metadata resolution can
+    /// wait inside Carbon mount IPC, so even classification belongs off-reader.
     func handleMount(volumePath: String, diagnosticID: UInt64? = nil) {
         USBMountDiagnostics.shared.update(diagnosticID, stage: "handler-entered")
-        guard isExternalVolumePath(volumePath, diagnosticID: diagnosticID) else { return }
-
-        guard let mount = mountedVolumes.register(path: volumePath) else {
-            USBMountDiagnostics.shared.update(diagnosticID, stage: "duplicate-mount", finished: true)
+        guard volumePath.hasPrefix("/Volumes/") else {
+            USBMountDiagnostics.shared.update(diagnosticID, stage: "rejected-path-prefix", finished: true)
             return
         }
-        Self.logger.notice("External volume mounted — starting background scan: \(volumePath)")
-
-        USBMountDiagnostics.shared.update(diagnosticID, stage: "queued")
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            guard let self else {
-                USBMountDiagnostics.shared.update(diagnosticID, stage: "scanner-deallocated", finished: true)
-                return
-            }
-            USBMountDiagnostics.shared.update(diagnosticID, stage: "worker-entered")
-            self.scanVolume(mount: mount, diagnosticID: diagnosticID)
+        let queued = mountedVolumes.prepare(path: volumePath, on: mountPreparationQueue,
+            isEligible: { [weak self] _ in
+                self?.isExternalVolumePath(volumePath, diagnosticID: diagnosticID) ?? false
+            }, ready: { [weak self] mount in
+                USBMountDiagnostics.shared.update(diagnosticID, stage: "queued")
+                DispatchQueue.global(qos: .utility).async { [weak self] in
+                    guard let self else {
+                        USBMountDiagnostics.shared.update(diagnosticID, stage: "scanner-deallocated", finished: true)
+                        return
+                    }
+                    USBMountDiagnostics.shared.update(diagnosticID, stage: "worker-entered")
+                    self.scanVolume(mount: mount, diagnosticID: diagnosticID)
+                }
+            })
+        if queued == nil {
+            USBMountDiagnostics.shared.update(diagnosticID, stage: "duplicate-mount", finished: true)
         }
     }
 

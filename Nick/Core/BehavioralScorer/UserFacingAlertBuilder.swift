@@ -78,6 +78,15 @@ final class UserFacingAlertBuilder: Sendable {
                 severity: .warning, actions: [.showDetails]
             )
         }
+        if alert.isCredentialObservationPressureOnly {
+            return AlertPattern(
+                headline: alert.title,
+                explanation: ThreatAlert.observationPressureDescription,
+                assessment: "Some observations were not analyzed",
+                recommendedAction: ThreatAlert.observationPressureAction,
+                severity: .warning, actions: [.showDetails, .dismiss]
+            )
+        }
         if let continuity = signals.first(where: {
             $0.metadata["threatFamily"] == "protection-continuity"
                 || $0.metadata["reason"] == "protection_continuity"
