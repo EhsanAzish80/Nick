@@ -534,7 +534,7 @@ private struct AlertRow: View {
         if simpleAlertMode {
             return userAlert.explanation
         }
-        return alert.explanation ?? alert.description
+        return alert.presentationExplanation
     }
 
     @ViewBuilder

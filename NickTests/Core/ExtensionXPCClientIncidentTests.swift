@@ -155,6 +155,20 @@ final class ExtensionXPCClientIncidentTests: XCTestCase {
         XCTAssertEqual(client.pendingIncidentWriteWaiterCount, 0)
     }
 
+    func testObservationPressurePersistsAccurateDescriptionWithoutClaimingReconnection() async throws {
+        let event = ESEvent(eventType: .notifyWrite, processPath: "/fixture/node", pid: 77, parentPid: 1,
+            decision: .notApplicable, threat: .init(threatName: "Credential observation degraded under load",
+                threatFamily: "protection-continuity", metadata: ["rule": "credential_observation_pressure",
+                    "analysisDropped": "true", "enforcementUnchanged": "true", "ruleTier": "review",
+                    "reason": "protection_continuity", "deliveryLevel": "inform"]))
+        let resolved = await ExtensionFinding.resolve(event: event)
+        let finding = try XCTUnwrap(resolved)
+        XCTAssertEqual(finding.signal.description, ThreatAlert.observationPressureDescription)
+        XCTAssertEqual(finding.recommendedAction, ThreatAlert.observationPressureAction)
+        XCTAssertEqual(finding.signal.severity, .medium)
+        XCTAssertEqual(finding.signal.metadata["ruleTier"], "review")
+    }
+
     func testRestartRecoveryAndRealGapRemainDistinctAndPreserveOriginalTime() async throws {
         let original = Date(timeIntervalSince1970: 1_800_000_000)
         for gap in [false, true] {

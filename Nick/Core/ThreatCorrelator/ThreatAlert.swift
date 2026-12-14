@@ -49,6 +49,25 @@ struct ThreatAlert: Identifiable, Sendable, Codable, Equatable {
     /// Number of times the same evidence-backed incident has been observed.
     let occurrenceCount: Int
 
+    static let observationPressureDescription = "Nick dropped some optional credential-access observations because the analysis queue was full. Credential-access enforcement was unchanged."
+    static let observationPressureAction = "Review the recorded load if this repeats. This event does not indicate a protection restart."
+
+    /// Presentation only: old persisted incidents keep their original evidence,
+    /// identifiers and lifecycle. Mixed real-gap evidence keeps gap wording.
+    var isCredentialObservationPressureOnly: Bool {
+        !contributingSignals.isEmpty && contributingSignals.allSatisfy {
+            $0.metadata["rule"] == "credential_observation_pressure"
+                && $0.metadata["analysisDropped"] == "true"
+                && $0.metadata["enforcementUnchanged"] == "true"
+        }
+    }
+
+    var presentationExplanation: String {
+        isCredentialObservationPressureOnly
+            ? Self.observationPressureDescription + " " + Self.observationPressureAction
+            : explanation ?? description
+    }
+
     // MARK: - Init
 
     init(

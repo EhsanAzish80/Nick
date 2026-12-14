@@ -6,6 +6,35 @@ import XCTest
 @testable import Nick
 
 final class UserFacingAlertBuilderTests: XCTestCase {
+    func testLegacyPressureAlertDoesNotClaimReconnectionOrChangeHistory() throws {
+        let signal = ThreatSignal(source: .endpointSecurity, severity: .medium,
+            title: "Credential observation degraded under load", description: "Protection availability changed.",
+            context: .init(metadata: ["reason": "protection_continuity", "threatFamily": "protection-continuity",
+                "rule": "credential_observation_pressure", "analysisDropped": "true", "enforcementUnchanged": "true",
+                "ruleTier": "review", "deliveryLevel": "inform"]))
+        let alert = ThreatAlert(score: 0.35,
+            content: .init(title: signal.title, description: signal.description, severity: .medium,
+                recommendedAction: "Protection has reconnected.", explanation: "Protection has reconnected."),
+            contributingSignals: [signal])
+        let encoded = try JSONEncoder().encode(alert)
+        let copy = try JSONDecoder().decode(ThreatAlert.self, from: encoded)
+        let user = UserFacingAlertBuilder.shared.build(from: copy)
+        XCTAssertTrue(copy.isCredentialObservationPressureOnly)
+        XCTAssertFalse(copy.presentationExplanation.contains("reconnected"))
+        XCTAssertTrue(copy.presentationExplanation.contains("optional"))
+        XCTAssertTrue(user.explanation.contains("enforcement was unchanged"))
+        XCTAssertFalse(user.recommendedAction.contains("reconnected"))
+        XCTAssertEqual(user.severity, .warning)
+        XCTAssertEqual(copy, alert, "Rendering must not rewrite persisted history")
+        XCTAssertEqual(IncidentDisplayStatus(alert: copy), .needsReview)
+        let gap = ThreatSignal(source: .endpointSecurity, severity: .high, title: "Protection interrupted",
+            description: "Real gap", context: .init(metadata: ["threatFamily": "protection-continuity", "unobservedWindow": "true"]))
+        let mixed = ThreatAlert(score: 0.9, content: .init(title: gap.title, description: gap.description,
+            severity: .high, recommendedAction: "Review"), contributingSignals: [gap, signal])
+        XCTAssertFalse(mixed.isCredentialObservationPressureOnly)
+        XCTAssertTrue(UserFacingAlertBuilder.shared.build(from: mixed).recommendedAction.contains("reconnected"))
+    }
+
     func testExpectedRestartIsInformationalWithoutSuspiciousLanguage() {
         let signal = ThreatSignal(source: .endpointSecurity, severity: .medium,
             title: "Protection resumed after restart", description: "Protection resumed.",

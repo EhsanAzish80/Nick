@@ -333,7 +333,7 @@ struct AlertTechnicalDetails: View {
             }
             Text(alert.title)
                 .font(.system(size: 13, weight: .medium))
-            Text(alert.explanation ?? alert.description)
+            Text(alert.presentationExplanation)
                 .font(.system(size: 12))
                 .foregroundStyle(Color.nickSecondaryText)
                 .fixedSize(horizontal: false, vertical: true)

@@ -2051,6 +2051,12 @@ struct ExtensionFinding: Sendable {
             recommendedAction = "Check the sender and the attachment before opening it."
             return
         }
+        if signal.metadata["rule"] == "credential_observation_pressure",
+           signal.metadata["analysisDropped"] == "true",
+           signal.metadata["enforcementUnchanged"] == "true" {
+            recommendedAction = ThreatAlert.observationPressureAction
+            return
+        }
         recommendedAction = isProtectionContinuity
             ? "Protection has reconnected. Review the recorded interval if you did not expect the interruption."
             : (isObservedEvent || isAuditEvent || isReviewEvent)
@@ -2076,6 +2082,11 @@ struct ExtensionFinding: Sendable {
         isDocumentedUninstall: Bool,
         isLOLBinBehavior: Bool
     ) -> String {
+        if event.metadata?["rule"] == "credential_observation_pressure",
+           event.metadata?["analysisDropped"] == "true",
+           event.metadata?["enforcementUnchanged"] == "true" {
+            return ThreatAlert.observationPressureDescription
+        }
         if event.threatFamily == "protection-continuity" {
             switch event.threatName {
             case "Nick app observed protection unavailable":
