@@ -3,6 +3,7 @@
 // Licensed under AGPL-3.0. See LICENSE for details.
 
 import Foundation
+import Compression
 
 enum StorageOperationKind: String, Codable, Sendable {
     case sizeScan
@@ -261,6 +262,88 @@ public struct PrivilegedIncidentStoreRecord: Codable, Sendable, Equatable {
         self.schemaVersion = schemaVersion
         self.revision = revision
         self.payload = payload
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, revision, payload, payloadEncoding, payloadExpandedBytes, payloadStoredBytes
+    }
+    static let maximumExpandedPayloadBytes = 16 * 1_024 * 1_024
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        revision = try c.decode(UInt64.self, forKey: .revision)
+        let stored = try c.decode(Data.self, forKey: .payload)
+        guard let encoding = try c.decodeIfPresent(String.self, forKey: .payloadEncoding) else {
+            guard !c.contains(.payloadExpandedBytes), !c.contains(.payloadStoredBytes), stored.count <= Self.maximumExpandedPayloadBytes else {
+                throw DecodingError.dataCorruptedError(forKey: .payload, in: c, debugDescription: "Invalid legacy payload bounds")
+            }
+            payload = stored
+            return
+        }
+        let size = try c.decode(Int.self, forKey: .payloadExpandedBytes)
+        let storedSize = try c.decode(Int.self, forKey: .payloadStoredBytes)
+        guard storedSize == stored.count, encoding == "zlib-v1", size > 0, size <= Self.maximumExpandedPayloadBytes,
+              !stored.isEmpty, stored.count <= Self.maximumExpandedPayloadBytes else {
+            throw DecodingError.dataCorruptedError(forKey: .payload, in: c, debugDescription: "Invalid compressed payload bounds")
+        }
+        var expanded = Data(count: size + 1)
+        let valid = expanded.withUnsafeMutableBytes { destination in
+            stored.withUnsafeBytes { source -> Bool in
+                var stream = compression_stream(
+                    dst_ptr: destination.bindMemory(to: UInt8.self).baseAddress!, dst_size: destination.count,
+                    src_ptr: source.bindMemory(to: UInt8.self).baseAddress!, src_size: source.count, state: nil
+                )
+                guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) != COMPRESSION_STATUS_ERROR else { return false }
+                defer { compression_stream_destroy(&stream) }
+                stream.src_ptr = source.bindMemory(to: UInt8.self).baseAddress!
+                stream.src_size = source.count
+                stream.dst_ptr = destination.bindMemory(to: UInt8.self).baseAddress!
+                stream.dst_size = destination.count
+                var status = COMPRESSION_STATUS_OK
+                repeat {
+                    let previousSource = stream.src_size
+                    let previousDestination = stream.dst_size
+                    status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                    if status == COMPRESSION_STATUS_OK,
+                       previousSource == stream.src_size, previousDestination == stream.dst_size { return false }
+                } while status == COMPRESSION_STATUS_OK && stream.dst_size > 0
+                return status == COMPRESSION_STATUS_END && stream.src_size == 0 && stream.dst_size == 1
+            }
+        }
+        guard valid else {
+            throw DecodingError.dataCorruptedError(forKey: .payload, in: c, debugDescription: "Truncated, oversized or trailing compressed payload")
+        }
+        expanded.count = size
+        payload = expanded
+    }
+
+    // XPC remains the legacy schema-1 representation. Compression is disk-only.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(revision, forKey: .revision)
+        try c.encode(payload, forKey: .payload)
+    }
+
+    func encodedForDisk() throws -> Data {
+        let plain = try JSONEncoder().encode(self)
+        guard payload.count >= 4 * 1_024, payload.count <= Self.maximumExpandedPayloadBytes else { return plain }
+        var packed = Data(count: payload.count + 1_024)
+        let size = packed.withUnsafeMutableBytes { destination in
+            payload.withUnsafeBytes { source in
+                compression_encode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, destination.count,
+                    source.bindMemory(to: UInt8.self).baseAddress!, source.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard size > 0 else { return plain }
+        packed.count = size
+        let encoded = try JSONSerialization.data(withJSONObject: [
+            "schemaVersion": schemaVersion, "revision": revision,
+            "payload": packed.base64EncodedString(), "payloadEncoding": "zlib-v1",
+            "payloadExpandedBytes": payload.count, "payloadStoredBytes": packed.count
+        ], options: [.sortedKeys])
+        return encoded.count < plain.count ? encoded : plain
     }
 }
 

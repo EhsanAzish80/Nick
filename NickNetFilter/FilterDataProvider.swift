@@ -63,7 +63,8 @@ final class FilterDataProvider: NEFilterDataProvider {
         Self.logger.info("NickNetFilter: content filter starting")
         publishHealth()
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        timer.schedule(deadline: .now() + 10, repeating: 10)
+        timer.schedule(deadline: .now() + NetworkProtectionSharedStore.healthPublicationInterval,
+                       repeating: NetworkProtectionSharedStore.healthPublicationInterval)
         timer.setEventHandler { [weak self] in self?.publishHealth() }
         timer.resume()
         healthTimer = timer
