@@ -444,7 +444,8 @@ enum AppleSyncRenamePolicy {
                relative[1...3].elementsEqual(["wharf", "wharf", "propagate"]),
                !relative[4].isEmpty, relative[4].allSatisfy(\.isNumber),
                (destination as NSString).deletingLastPathComponent == cloud + "i",
-               ["pcm", "flat", "meta", "dia"].contains((destination as NSString).pathExtension) { return true }
+               (["pcm", "flat", "meta", "dia"].contains((destination as NSString).pathExtension)
+                || isCloudDocsPythonStagingName(destination)) { return true }
         }
         // A downloaded item moves from CloudDocs' private staging slot to
         // the same user's iCloud provider DownloadStage, preserving its name.
@@ -452,6 +453,16 @@ enum AppleSyncRenamePolicy {
         let name = (destination as NSString).lastPathComponent
         return name.hasPrefix("content-") && source == cloud + "d/" + name + "/item"
             && (destination as NSString).deletingLastPathComponent + "/" == download
+    }
+
+    private static func isCloudDocsPythonStagingName(_ destination: String) -> Bool {
+        // Observed iCloud import: private numeric provider slot -> session/i/f5a7f53.py.
+        // The caller already requires verified Apple bird and same-user staging.
+        let name = (destination as NSString).lastPathComponent
+        guard name.hasSuffix(".py") else { return false }
+        let stem = name.dropLast(3)
+        return (7...32).contains(stem.count)
+            && stem.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
     private static func sameUserMaintenanceDirectory(
