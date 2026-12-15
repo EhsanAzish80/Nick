@@ -48,3 +48,5 @@ Failure blocks this PR. Inconclusive installed evidence defers this PR; it does 
 - The full suite covers reassessment refusal for surviving signatures, actionable findings, mail context, changed hashes, partial rules and incomplete scans, and preservation of the original legacy alert JSON and evidence after resolution in an isolated test store.
 
 The code-side blocker identified in the first draft is corrected. Installed reassessment remains unverified; #221 and #222 remain open, and the PR remains draft. No installer or live incident mutation was performed for these checks.
+
+CI follow-up: run 49482909106 passed the benign corpus, builds and native tests but caught `SIGNATURE_BASE_OSX_Backdoor_Evilosx` in the test executable. Some new positive controls were stored as Base64, which itself reproduced that rule's encoded-command pattern. The controls now use hexadecimal storage and decode to exactly the same 27 byte sequences. All 32 YARA tests pass again and a raw vendored-libyara scan reports zero matches in the rebuilt test executable. No detector rule, product policy or CI gate was changed; the corrected head must pass CI before private 5149 is built.
