@@ -8,6 +8,8 @@ monotonically increasing macOS bundle build number.
 
 ## [Unreleased]
 
+## [5.1.7 build 5152] - 2026-12-15
+
 ### Fixed
 
 - Check the installed XProtect version against the version Apple offers, so an old file date alone does not create a stale-definitions alert.
