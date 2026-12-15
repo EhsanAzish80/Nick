@@ -6,6 +6,63 @@ import XCTest
 @testable import Nick
 
 final class QuarantineRecordCompatibilityTests: XCTestCase {
+    func testLegacyRemediationDecodeAndNewEvidenceRoundTrip() throws {
+        let old = Data(#"{"timestamp":100,"threatPath":"/synthetic/archive","threatName":"fixture","actions":[]}"#.utf8)
+        var report = try JSONDecoder().decode(RemediationReport.self, from: old)
+        XCTAssertNil(report.sourceEventID)
+        XCTAssertNil(report.sourceSHA256)
+        report.sourceEventID = UUID()
+        report.sourceSHA256 = String(repeating: "a", count: 64)
+        let copy = try JSONDecoder().decode(RemediationReport.self, from: JSONEncoder().encode(report))
+        XCTAssertEqual(copy.sourceEventID, report.sourceEventID)
+        XCTAssertEqual(copy.sourceSHA256, report.sourceSHA256)
+        let finding = ExtensionFinding(report: copy)
+        XCTAssertEqual(finding.signal.fileInfo?.sha256Hash, report.sourceSHA256)
+        XCTAssertEqual(finding.signal.metadata["sourceEventID"], report.sourceEventID?.uuidString)
+    }
+
+    func testLegacyJournalRecoveryRequiresExactFailureAndUnambiguousDetectorEvidence() throws {
+        let hash = String(repeating: "a", count: 64)
+        let path = "/synthetic/archive"
+        let title = "YARA:fixture"
+        let time = Date(timeIntervalSinceReferenceDate: 819006623.173175)
+        func detector(_ digest: String, offset: Double = -0.019759, kind: PersistedExtensionFinding.Kind = .threat) throws -> PersistedExtensionFinding {
+            let event = ESEvent(eventType: .notifyWrite, processPath: "/synthetic/git", pid: 1, parentPid: 0,
+                                filePath: path, decision: .notApplicable,
+                                threat: .init(sha256: digest, threatName: title), timestamp: time.addingTimeInterval(offset))
+            return .init(kind: kind, timestamp: event.timestamp, payload: try JSONEncoder().encode(event))
+        }
+        let failure = RemediationReport(timestamp: time, threatPath: path, threatName: title,
+            quarantineRecord: nil, actions: [.init(type: .quarantineFile, target: path, success: false, detail: "Original failure")])
+        let remediation = PersistedExtensionFinding(kind: .remediation, timestamp: time, payload: try JSONEncoder().encode(failure))
+        let detection = try detector(hash)
+        func journal(_ rows: [PersistedExtensionFinding]) throws -> Data {
+            var data = Data()
+            for row in rows { data.append(try JSONEncoder().encode(row)); data.append(10) }
+            return data
+        }
+        func recover(_ bytes: Data, timestamp: Date? = nil) -> LegacyReassessmentReceipt? {
+            LegacyReassessmentReceipt.recover(journal: bytes, path: path, threatName: title, timestamp: timestamp ?? time)
+        }
+        let bytes = try journal([detection, remediation, detector(hash, offset: 71, kind: .endpointEvent)])
+        let receipt = try XCTUnwrap(recover(bytes))
+        XCTAssertEqual(receipt.sha256, hash)
+        XCTAssertEqual(receipt.detectionFindingID, detection.id)
+        XCTAssertEqual(receipt.remediationFindingID, remediation.id)
+        XCTAssertNil(recover(bytes, timestamp: time.addingTimeInterval(0.001)))
+        XCTAssertNil(recover(try journal([detection])))
+        XCTAssertNil(recover(try journal([remediation])))
+        XCTAssertNil(recover(try journal([detection, remediation, detector(String(repeating: "b", count: 64), offset: 71)])))
+        XCTAssertNil(recover(try journal([detection, remediation, detector(hash, offset: -0.5)])))
+        XCTAssertNil(recover(try journal([remediation, detector(hash, offset: -2)])))
+        XCTAssertNil(recover(Data(bytes.dropLast())))
+        XCTAssertNil(recover(Data(repeating: 10, count: 8 * 1024 * 1024 + 1)))
+        var acknowledged = bytes
+        acknowledged.append(Data(("{\"acknowledgedFindingIDs\":[\"" + detection.id.uuidString + "\"]}\n").utf8))
+        XCTAssertNotNil(recover(acknowledged), "Lookup must not replay or discard acknowledged original evidence")
+    }
+
+
 
     func test_decodesLegacyRecordWithoutFileMetadata() throws {
         let id = UUID()

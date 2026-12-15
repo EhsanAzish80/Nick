@@ -1638,6 +1638,16 @@ public final class ExtensionXPCClient: NSObject {
         )
     }
 
+    public func recoverLegacyReassessment(path: String, threatName: String, timestamp: Date,
+                                          completion: @escaping @MainActor (LegacyReassessmentReceipt?) -> Void) {
+        guard let proxy = extensionProxy() else { completion(nil); return }
+        let reply = MainActorOneShot<Data?>(completion: { data in
+            completion(data.flatMap { try? JSONDecoder().decode(LegacyReassessmentReceipt.self, from: $0) })
+        })
+        proxy.recoverLegacyReassessment(path: path, threatName: threatName, timestamp: timestamp) { reply.resolve($0) }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15) { reply.resolve(nil) }
+    }
+
     public func requestReassessFile(path: String, expectedSHA256: String,
                                    completion: @escaping @MainActor (Bool) -> Void) {
         guard let proxy = extensionProxy() else { completion(false); return }
@@ -2248,12 +2258,13 @@ struct ExtensionFinding: Sendable {
             context: ThreatSignalContext(
                 fileInfo: FileInfo(
                     path: report.threatPath,
-                    sha256Hash: nil,
+                    sha256Hash: report.sourceSHA256,
                     entropy: nil,
                     signingStatus: nil,
                     sizeBytes: nil
                 ),
                 metadata: [
+                    "sourceEventID": report.sourceEventID?.uuidString ?? "",
                     "reason": "endpoint_remediation",
                     "rule": "endpoint_remediation",
                     "ruleTier": "protected",

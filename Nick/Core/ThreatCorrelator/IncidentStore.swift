@@ -408,6 +408,7 @@ final class IncidentStore {
     private(set) var learnedReviewEntries: [LearnedReviewEntry] = []
     private(set) var networkIngestCursor: NetworkIngestCursor?
     private var verdictLearningEnabled = false
+    private var recoveredReassessmentTargets: [UUID: LegacyReassessmentReceipt] = [:]
     private let now: () -> Date
     private let identityValidator: @Sendable (String, String, String) -> Bool
     private var privilegedPersistence: ((Data, UInt64) -> Void)?
@@ -908,10 +909,35 @@ final class IncidentStore {
         verdictLearningEnabled && learningKey(for: alert) != nil
     }
 
+    func legacyReassessmentSignal(for alert: ThreatAlert) -> ThreatSignal? {
+        guard alert.contributingSignals.count == 1, let signal = alert.contributingSignals.first,
+              signal.metadata["reason"] == "endpoint_remediation",
+              signal.metadata["remediationStatus"] == "quarantine-failed",
+              signal.fileInfo?.sha256Hash == nil, signal.fileInfo?.path.hasPrefix("/") == true else { return nil }
+        return signal
+    }
+
+    func acceptRecoveredReassessment(_ receipt: LegacyReassessmentReceipt, for alert: ThreatAlert) -> Bool {
+        guard let signal = legacyReassessmentSignal(for: alert),
+              signal.fileInfo?.path == receipt.path, signal.title == receipt.threatName,
+              signal.timestamp == receipt.remediationTimestamp,
+              LegacyReassessmentReceipt.validDigest(receipt.sha256) else { return false }
+        recoveredReassessmentTargets = recoveredReassessmentTargets.filter { key, _ in incidents.contains { $0.alert.id == key } }
+        guard recoveredReassessmentTargets.count < 100 || recoveredReassessmentTargets[alert.id] != nil else { return false }
+        recoveredReassessmentTargets[alert.id] = receipt
+        return true
+    }
+
     /// Legacy remediation records lack a digest. Pair only with a unique
     /// detector digest for the same file, rule title and exact event timestamp.
     func reassessmentTarget(for alert: ThreatAlert) -> (path: String, sha256: String)? {
         if let target = alert.reviewedQuarantineTarget { return target }
+        if let receipt = recoveredReassessmentTargets[alert.id],
+           let failure = legacyReassessmentSignal(for: alert),
+           failure.fileInfo?.path == receipt.path, failure.title == receipt.threatName,
+           failure.timestamp == receipt.remediationTimestamp {
+            return (receipt.path, receipt.sha256)
+        }
         guard let failure = alert.contributingSignals.first(where: {
             $0.metadata["reason"] == "endpoint_remediation" && $0.metadata["remediationStatus"] == "quarantine-failed"
         }), let path = failure.fileInfo?.path else { return nil }
@@ -937,7 +963,10 @@ final class IncidentStore {
               reassessmentTarget(for: incidents[index].alert)?.sha256 == expectedHash else { return }
         incidents[index].actions.append(IncidentActionRecord(
             action: .resolved, actor: .user, timestamp: now(),
-            detail: "verified-no-actionable-detection-sha256:" + expectedHash))
+            detail: "verified-no-actionable-detection-sha256:" + expectedHash +
+                (recoveredReassessmentTargets[alertID].map {
+                    ";recovered-finding:" + $0.detectionFindingID.uuidString + ";remediation-finding:" + $0.remediationFindingID.uuidString + ";source-event:" + $0.sourceEventID.uuidString
+                } ?? "")))
         incidents[index].state = .resolved
         incidents[index].isVisible = true
         persist()

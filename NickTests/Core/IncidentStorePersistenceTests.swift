@@ -4,6 +4,42 @@ import UserNotifications
 
 final class IncidentStorePersistenceTests: XCTestCase {
     @MainActor
+    func testRecoveredLegacyTargetIsTransientAndResolutionPreservesOriginalEvidence() throws {
+        let store = try privilegedStore(now: { Date(timeIntervalSince1970: 200) })
+        let time = Date(timeIntervalSinceReferenceDate: 819006623.173175)
+        let signal = ThreatSignal(source: .filesystem, severity: .critical, timestamp: time,
+            title: "YARA:fixture", description: "Original failed quarantine",
+            context: ThreatSignalContext(fileInfo: FileInfo(path: "/synthetic/archive", sha256Hash: nil,
+                entropy: nil, signingStatus: nil, sizeBytes: nil), metadata: ["reason": "endpoint_remediation",
+                "ruleTier": "protected", "remediationStatus": "quarantine-failed"]))
+        let alert = ThreatAlert(score: 0.98, content: .init(title: signal.title, description: signal.description,
+            severity: .critical, recommendedAction: "Review"), contributingSignals: [signal], timestamp: time)
+        _ = store.ingest([alert])
+        let original = try XCTUnwrap(store.incidents.first)
+        let hash = String(repeating: "a", count: 64)
+        func receipt(path: String = "/synthetic/archive", digest: String? = nil) -> LegacyReassessmentReceipt {
+            .init(path: path, threatName: signal.title, remediationTimestamp: time, sha256: digest ?? hash,
+                  remediationFindingID: UUID(), detectionFindingID: UUID(), sourceEventID: UUID())
+        }
+        XCTAssertNil(store.reassessmentTarget(for: original.alert))
+        XCTAssertFalse(store.acceptRecoveredReassessment(receipt(path: "/synthetic/other"), for: original.alert))
+        XCTAssertFalse(store.acceptRecoveredReassessment(receipt(digest: "invalid"), for: original.alert))
+        let recovered = receipt()
+        XCTAssertTrue(store.acceptRecoveredReassessment(recovered, for: original.alert))
+        XCTAssertEqual(store.incidents.first, original, "Recovery alone must not change incident history")
+        XCTAssertEqual(store.reassessmentTarget(for: original.alert)?.sha256, hash)
+        store.recordVerifiedReassessment(alertID: original.alert.id, expectedHash: String(repeating: "b", count: 64))
+        XCTAssertEqual(store.incidents.first, original)
+        store.recordVerifiedReassessment(alertID: original.alert.id, expectedHash: hash)
+        let resolved = try XCTUnwrap(store.incidents.first)
+        XCTAssertEqual(resolved.alert, original.alert)
+        XCTAssertEqual(resolved.evidence, original.evidence)
+        XCTAssertEqual(resolved.state, .resolved)
+        XCTAssertTrue(resolved.actions.last?.detail?.contains(recovered.sourceEventID.uuidString) == true)
+    }
+
+
+    @MainActor
     func testVerifiedReassessmentPreservesFailureHistoryAndRequiresMatchingDigest() throws {
         let store = try privilegedStore(now: { Date(timeIntervalSince1970: 200) })
         let hash = String(repeating: "a", count: 64)

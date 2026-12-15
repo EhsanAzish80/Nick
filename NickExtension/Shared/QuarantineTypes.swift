@@ -301,6 +301,8 @@ public struct RemediationReport: Codable, Sendable {
     public let quarantineRecord: QuarantineRecord?
     public let actions: [RemediationAction]
     public var writer: WriterContainment? = nil
+    public var sourceEventID: UUID? = nil
+    public var sourceSHA256: String? = nil
 
     /// Persist the behavioral finding before acting. The only containment
     /// capability supplied to this path accepts the identity of the writer.
@@ -477,5 +479,64 @@ public enum FileIntegrityDeletionEvidence {
             "removedAt": removed,
             "evidence": "created at \(created) and removed at \(removed) without review",
         ]
+    }
+}
+
+/// A transient receipt, never a replacement for original incident evidence.
+public struct LegacyReassessmentReceipt: Codable, Sendable {
+    public let path: String
+    public let threatName: String
+    public let remediationTimestamp: Date
+    public let sha256: String
+    public let remediationFindingID: UUID
+    public let detectionFindingID: UUID
+    public let sourceEventID: UUID
+
+    static func validDigest(_ value: String) -> Bool {
+        value.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    /// Requires an exact retained failure and one immediately preceding detector
+    /// event. All matching retained digests must agree, including later events.
+    /// Acknowledgements are not replayed or removed: this is evidence lookup only.
+    static func recover(journal: Data, path: String, threatName: String, timestamp: Date) -> Self? {
+        guard journal.count <= 8 * 1024 * 1024, journal.last == 10,
+              let text = String(data: journal, encoding: .utf8) else { return nil }
+        struct Ack: Decodable { let acknowledgedFindingIDs: [UUID] }
+        var failureIDs = Set<UUID>()
+        var candidates: [(UUID, ESEvent)] = []
+        var hashes = Set<String>()
+        let decoder = JSONDecoder()
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false).dropLast() {
+            guard !line.isEmpty, line.utf8.count <= 1024 * 1024 else { return nil }
+            let bytes = Data(line.utf8)
+            if (try? decoder.decode(Ack.self, from: bytes)) != nil { continue }
+            guard let finding = try? decoder.decode(PersistedExtensionFinding.self, from: bytes) else { return nil }
+            if finding.kind == .remediation {
+                guard let report = try? decoder.decode(RemediationReport.self, from: finding.payload) else { return nil }
+                if report.threatPath == path && report.threatName == threatName && report.timestamp == timestamp,
+                   report.quarantineRecord == nil,
+                   report.actions.contains(where: { $0.type == .quarantineFile && !$0.success }) {
+                    failureIDs.insert(finding.id)
+                }
+            } else if finding.kind == .threat || finding.kind == .endpointEvent {
+                guard let event = try? decoder.decode(ESEvent.self, from: finding.payload) else { return nil }
+                guard event.filePath == path, event.threatName == threatName else { continue }
+                guard let hash = event.sha256?.lowercased(), validDigest(hash) else { return nil }
+                hashes.insert(hash)
+                let age = timestamp.timeIntervalSince(event.timestamp)
+                if finding.kind == .threat && age >= 0 && age <= 1 {
+                    if !candidates.contains(where: { $0.0 == finding.id && $0.1.id == event.id }) {
+                        candidates.append((finding.id, event))
+                    }
+                }
+            }
+        }
+        guard failureIDs.count == 1, let failureID = failureIDs.first,
+              hashes.count == 1, let hash = hashes.first, candidates.count == 1,
+              let candidate = candidates.first else { return nil }
+        return Self(path: path, threatName: threatName, remediationTimestamp: timestamp,
+                    sha256: hash, remediationFindingID: failureID,
+                    detectionFindingID: candidate.0, sourceEventID: candidate.1.id)
     }
 }

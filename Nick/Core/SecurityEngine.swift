@@ -1241,13 +1241,25 @@ final class SecurityEngine {
     }
 
     func canReassessDetection(_ alert: ThreatAlert) -> Bool {
-        incidentStore.reassessmentTarget(for: alert) != nil
+        incidentStore.reassessmentTarget(for: alert) != nil || incidentStore.legacyReassessmentSignal(for: alert) != nil
     }
 
     func reassessDetection(_ alert: ThreatAlert, using client: ExtensionXPCClient,
                            scanFinished: @escaping () -> Void = {},
                            completion: @escaping (Bool) -> Void) {
-        guard let target = incidentStore.reassessmentTarget(for: alert) else { completion(false); return }
+        guard let target = incidentStore.reassessmentTarget(for: alert) else {
+            guard let signal = incidentStore.legacyReassessmentSignal(for: alert), let path = signal.fileInfo?.path else {
+                completion(false); return
+            }
+            client.recoverLegacyReassessment(path: path, threatName: signal.title, timestamp: signal.timestamp) { [weak self] receipt in
+                guard let self, let receipt,
+                      self.incidentStore.acceptRecoveredReassessment(receipt, for: alert) else {
+                    scanFinished(); completion(false); return
+                }
+                self.reassessDetection(alert, using: client, scanFinished: scanFinished, completion: completion)
+            }
+            return
+        }
         client.requestReassessFile(path: target.path, expectedSHA256: target.sha256) { [weak self] clean in
             scanFinished()
             guard let self, clean else { completion(false); return }
