@@ -694,6 +694,9 @@ enum IncidentStoreWritePolicy {
     /// This rehydrates the UI after either side of the XPC connection restarts.
     func getPendingFIMViolations(reply: @escaping (Data) -> Void)
 
+    func prepareFIMReview(ids: [String], reply: @escaping (Data?) -> Void)
+    func acknowledgeFIMReview(id: String, authorizationExternalForm: Data?, reply: @escaping (Bool) -> Void)
+
     /// Accepts one durable FIM violation and advances its baseline only when
     /// the current file still matches the reviewed evidence.
     func acknowledgeFIMViolation(

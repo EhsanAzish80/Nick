@@ -104,6 +104,7 @@ final class FileIntegrityMonitor {
     // Keep disk commits ordered without blocking readers of status and pending counts.
     private let storageLock = NSLock()
     private var acknowledgedPendingIDs = Set<UUID>()
+    private var reviewPreviews: [UUID: FIMReviewPreview] = [:]
 
 
     var baselineCount: Int {
@@ -313,6 +314,64 @@ final class FileIntegrityMonitor {
 
     /// Accepts the current state only after the authenticated app explicitly
     /// acknowledges the exact pending violation.
+    /// Capture current state off the ES reader. No baseline or pending record
+    /// is changed by preparing or cancelling this preview.
+    func prepareReview(ids: [UUID], now: Date = Date()) -> FIMReviewPreview? {
+        storageLock.lock()
+        defer { storageLock.unlock() }
+        guard !ids.isEmpty, ids.count <= 1000, Set(ids).count == ids.count else { return nil }
+        let records = lock.withLock { ids.compactMap { pendingViolations[$0] } }
+        guard records.count == ids.count else { return nil }
+        var states: [FIMReviewPreview.FileState] = []
+        for path in Set(records.map(\.path)).sorted() {
+            let state = fileState(path)
+            guard state != .unavailable else { return nil }
+            states.append(.init(path: path, sha256: state.digest))
+        }
+        reviewPreviews = reviewPreviews.filter { now.timeIntervalSince($0.value.preparedAt) < 300 }
+        guard reviewPreviews.count < 16 else { return nil }
+        let preview = FIMReviewPreview(id: UUID(), preparedAt: now, violations: records, states: states)
+        reviewPreviews[preview.id] = preview
+        return preview
+    }
+
+    /// User-authorized review of historical changes. The current state must
+    /// still match the preview, even when an old created/modified file is gone.
+    /// Only selected IDs are retired; new or unselected evidence remains pending.
+    func acknowledgeReview(id: UUID, now: Date = Date()) -> Bool {
+        storageLock.lock()
+        defer { storageLock.unlock() }
+        guard let review = reviewPreviews.removeValue(forKey: id),
+              now >= review.preparedAt, now.timeIntervalSince(review.preparedAt) < 300,
+              lock.withLock({ review.violations.allSatisfy { pendingViolations[$0.id] == $0 } }) else { return false }
+        for state in review.states {
+            let current = fileState(state.path)
+            guard current != .unavailable, current.digest == state.sha256 else { return false }
+        }
+        // Preserve the original evidence BEFORE retiring any pending ID. This
+        // separate audit file survives rollback to older baseline writers.
+        let historyPath = pendingViolationsPath + ".review-history"
+        var history: [FIMReviewPreview] = []
+        if FileManager.default.fileExists(atPath: historyPath) {
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: historyPath)),
+                  let stored = try? JSONDecoder().decode([FIMReviewPreview].self, from: data) else { return false }
+            history = stored
+        }
+        guard persist(history + [review], at: historyPath) else { return false }
+        var entries = lock.withLock { baselines }
+        for state in review.states { entries[state.path] = state.sha256 }
+        let ids = Set(review.violations.map(\.id))
+        let acknowledged = acknowledgedPendingIDs.union(ids)
+        guard saveBaselines(entries, acknowledged: acknowledged) else { return false }
+        acknowledgedPendingIDs = acknowledged
+        lock.withLock {
+            baselines = entries
+            for id in ids { pendingViolations.removeValue(forKey: id) }
+        }
+        savePendingViolations()
+        return true
+    }
+
     func acknowledgeViolation(id: UUID) -> Bool {
         storageLock.lock()
         defer { storageLock.unlock() }
