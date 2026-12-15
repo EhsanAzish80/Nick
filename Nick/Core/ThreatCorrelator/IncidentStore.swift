@@ -937,7 +937,7 @@ final class IncidentStore {
               reassessmentTarget(for: incidents[index].alert)?.sha256 == expectedHash else { return }
         incidents[index].actions.append(IncidentActionRecord(
             action: .resolved, actor: .user, timestamp: now(),
-            detail: "verified-clean-rescan-sha256:" + expectedHash))
+            detail: "verified-no-actionable-detection-sha256:" + expectedHash))
         incidents[index].state = .resolved
         incidents[index].isVisible = true
         persist()

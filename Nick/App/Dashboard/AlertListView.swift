@@ -531,6 +531,9 @@ private struct AlertRow: View {
     }
 
     private var simpleMode_explanation: String {
+        if engine.incident(for: alert)?.hasVerifiedReassessment == true {
+            return "The recorded content was re-scanned. No signature or actionable file detection was confirmed. The file was not moved or deleted. Original evidence is retained in history."
+        }
         if simpleAlertMode {
             return userAlert.explanation
         }
@@ -573,7 +576,7 @@ private struct AlertRow: View {
                     .foregroundStyle(Color.textSecondary)
                 if let signal = alert.contributingSignals.first,
                    signal.metadata["remediationStatus"] == "quarantine-failed" {
-                    Text(signal.metadata["remediationStatusLine"] ?? "Quarantine failed")
+                    Text((engine.incident(for: alert)?.hasVerifiedReassessment == true ? "Earlier quarantine attempt: " : "") + (signal.metadata["remediationStatusLine"] ?? "Quarantine failed"))
                         .font(.nickBodyMedium)
                         .foregroundStyle(Color.statusRed)
                     if let volume = signal.metadata["remediationVolumeName"] {
@@ -581,7 +584,9 @@ private struct AlertRow: View {
                             .font(.nickCaption)
                             .foregroundStyle(Color.textSecondary)
                     }
-                    Text(signal.metadata["remediationGuidance"] ?? alert.recommendedAction)
+                    Text(engine.incident(for: alert)?.hasVerifiedReassessment == true
+                         ? "This earlier failure is retained as history. The verified recheck resolved this finding."
+                         : (signal.metadata["remediationGuidance"] ?? alert.recommendedAction))
                         .font(.nickCaption)
                         .foregroundStyle(Color.textSecondary)
                 }

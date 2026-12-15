@@ -59,9 +59,11 @@ final class YARAEngine: @unchecked Sendable {
         let pointer: UnsafeMutablePointer<YR_RULES>
         let fileCount: Int
         let allFilesLoaded: Bool
+        let sourceNamespaces: Set<String>
         let mailRulesReady: Bool
 
-        init(pointer: UnsafeMutablePointer<YR_RULES>, fileCount: Int, allFilesLoaded: Bool) {
+        init(pointer: UnsafeMutablePointer<YR_RULES>, fileCount: Int, allFilesLoaded: Bool, sourceNamespaces: Set<String>) {
+            self.sourceNamespaces = sourceNamespaces
             self.pointer = pointer
             self.allFilesLoaded = allFilesLoaded
             self.fileCount = fileCount
@@ -140,7 +142,7 @@ final class YARAEngine: @unchecked Sendable {
         let started = ProcessInfo.processInfo.systemUptime
         let matches = try scanMemory(data, rules: rules.pointer, path: path,
                                      timeout: Self.perFileScanTimeoutSeconds, holder: holder, rawPtr: rawPtr)
-        return recheckKnownRuleSource(matches, data: data, rules: rules.pointer, path: path, started: started)
+        return recheckKnownRuleSource(matches, data: data, rules: rules, path: path, started: started)
     }
 
     /// Scans the file at `path` against all compiled YARA rules.
@@ -268,6 +270,7 @@ final class YARAEngine: @unchecked Sendable {
         defer { yr_compiler_destroy(compiler) }
 
         var compiled = 0
+        var sourceNamespaces = Set<String>()
         for (fullPath, namespace) in yarFiles {
             // A per-file namespace keeps identically named rules from
             // different sources from colliding.
@@ -279,7 +282,19 @@ final class YARAEngine: @unchecked Sendable {
                 Self.log.warning("Cannot open YARA rule file: \(fullPath, privacy: .private)")
                 continue
             }
-            let errCount = yr_compiler_add_file(compiler, fp, namespace, fullPath)
+            // Only a bounded, digest-pinned snapshot can authorize additional
+            // source reconsideration. Compile those exact bytes, rather than
+            // trusting a filename or a second read that could have changed.
+            let sourceSnapshot = KnownYARASourceEvidence.compilationSnapshot(fd: fileno(fp))
+            let errCount: Int32
+            if var sourceSnapshot {
+                sourceSnapshot.append(0)
+                errCount = sourceSnapshot.withUnsafeBytes { buffer in
+                    yr_compiler_add_string(compiler, buffer.baseAddress!.assumingMemoryBound(to: CChar.self), namespace)
+                }
+            } else {
+                errCount = yr_compiler_add_file(compiler, fp, namespace, fullPath)
+            }
             fclose(fp)
             guard errCount == 0 else {
                 // Validated files should never fail here; if one does, the
@@ -288,6 +303,7 @@ final class YARAEngine: @unchecked Sendable {
                 break
             }
             compiled += 1
+            if sourceSnapshot != nil { sourceNamespaces.insert(namespace) }
         }
 
         guard compiled > 0 else {
@@ -300,7 +316,7 @@ final class YARAEngine: @unchecked Sendable {
             throw YARAError.compilerCreationFailed(code: getCode)
         }
         Self.log.info("YARA: compiled \(compiled) of \(yarFiles.count) rule file(s)")
-        return CompiledRules(pointer: rules, fileCount: compiled, allFilesLoaded: compiled == yarFiles.count)
+        return CompiledRules(pointer: rules, fileCount: compiled, allFilesLoaded: compiled == yarFiles.count, sourceNamespaces: sourceNamespaces)
     }
 
     private static func makeCompiler() throws -> UnsafeMutablePointer<YR_COMPILER> {
@@ -376,7 +392,7 @@ final class YARAEngine: @unchecked Sendable {
         let rawMatches = try Self.result(for: code, path: path, holder: holder)
         // Ordinary files never allocate a snapshot. Reconsideration is optional,
         // non-blocking, and globally limited to one pair of bounded buffers.
-        guard rawMatches.contains(where: KnownYARASourceEvidence.isAffected),
+        guard rawMatches.contains(where: { Self.isSourceReconsiderable($0, rules: rules) }),
               status.st_size >= KnownYARASourceEvidence.sourceLength,
               status.st_size <= KnownYARASourceEvidence.maximumBytes,
               Self.sourceReconsiderationSlot.wait(timeout: .now()) == .success else { return rawMatches }
@@ -386,7 +402,7 @@ final class YARAEngine: @unchecked Sendable {
               let bytes = try? handle.read(upToCount: Int(status.st_size) + 1),
               bytes.count == status.st_size,
               Self.fileUnchanged(fd, since: status) else { return rawMatches }
-        let corrected = recheckKnownRuleSource(rawMatches, data: bytes, rules: rules.pointer,
+        let corrected = recheckKnownRuleSource(rawMatches, data: bytes, rules: rules,
                                                path: path, started: started, slotHeld: true)
         return Self.fileUnchanged(fd, since: status) ? corrected : rawMatches
     }
@@ -412,17 +428,17 @@ final class YARAEngine: @unchecked Sendable {
         return try Self.result(for: code, path: path, holder: holder)
     }
 
-    /// Reconsider only the named source-self-matching rules. Other signatures
-    /// survive even when their bytes occur inside known source text. No archive
+    /// Reconsider only digest-proven compiled rules and the scoped legacy
+    /// corrections. Independent signatures survive source masking. No archive
     /// is extracted and no path, extension, signer or outer-file hash is trusted.
     private func recheckKnownRuleSource(_ matches: [YARAMatch], data: Data,
-                                       rules: UnsafeMutablePointer<YR_RULES>, path: String,
+                                       rules: CompiledRules, path: String,
                                        started: TimeInterval, slotHeld: Bool = false) -> [YARAMatch] {
         if !slotHeld {
             guard Self.sourceReconsiderationSlot.wait(timeout: .now()) == .success else { return matches }
         }
         defer { if !slotHeld { Self.sourceReconsiderationSlot.signal() } }
-        guard matches.contains(where: KnownYARASourceEvidence.isAffected),
+        guard matches.contains(where: { Self.isSourceReconsiderable($0, rules: rules) }),
               ProcessInfo.processInfo.systemUptime - started < Double(Self.perFileScanTimeoutSeconds - 1),
               let masked = KnownYARASourceEvidence.maskedCopy(data) else { return matches }
         let remaining = Int32(Double(Self.perFileScanTimeoutSeconds) - (ProcessInfo.processInfo.systemUptime - started))
@@ -430,23 +446,29 @@ final class YARAEngine: @unchecked Sendable {
         let holder = ScanResultsHolder(filePath: path)
         let rawPtr = Unmanaged.passRetained(holder).toOpaque()
         defer { Unmanaged<ScanResultsHolder>.fromOpaque(rawPtr).release() }
-        guard let rechecked = try? scanMemory(masked, rules: rules, path: path, timeout: remaining,
+        guard let rechecked = try? scanMemory(masked, rules: rules.pointer, path: path, timeout: remaining,
                                              holder: holder, rawPtr: rawPtr) else { return matches }
         func sameRule(_ lhs: YARAMatch, _ rhs: YARAMatch) -> Bool {
             lhs.ruleName == rhs.ruleName && lhs.ruleNamespace == rhs.ruleNamespace
         }
         var corrected = matches.filter { match in
-            !KnownYARASourceEvidence.isAffected(match) || rechecked.contains { sameRule($0, match) }
+            !Self.isSourceReconsiderable(match, rules: rules) || rechecked.contains { sameRule($0, match) }
         }
-        // The canonical packed Keydnap rule has non-zero ASCII positive
-        // markers and a source-only negative marker. Zero-filling cannot
-        // invent those positives. Do not surface arbitrary new rules that
-        // could instead match synthetic zero bytes introduced by masking.
-        for match in rechecked where KnownYARASourceEvidence.isRevealedPackedPayload(match)
+        // Removing source-only negative markers can reveal a real payload.
+        // Surface those findings only from digest-verified compiled source (or
+        // the existing canonical Keydnap rule). An unrelated rule matching the
+        // synthetic zero fill must never acquire invented evidence.
+        for match in rechecked where (KnownYARASourceEvidence.isRevealedPackedPayload(match)
+            || rules.sourceNamespaces.contains(match.ruleNamespace ?? ""))
             && !corrected.contains(where: { sameRule($0, match) }) {
             corrected.append(match)
         }
         return corrected
+    }
+
+    private static func isSourceReconsiderable(_ match: YARAMatch, rules: CompiledRules) -> Bool {
+        KnownYARASourceEvidence.isAffected(match)
+            || rules.sourceNamespaces.contains(match.ruleNamespace ?? "")
     }
 
     private static func result(for scanCode: Int32, path: String, holder: ScanResultsHolder) throws -> [YARAMatch] {
@@ -546,7 +568,7 @@ private let yaraMatchCallback: YR_CALLBACK_FUNC = { _, message, messageData, use
 }
 
 
-/// Content provenance for the exact rule source implicated in #168, not a file
+/// Content provenance for eight reviewed rule sources, not a file
 /// allowlist. The source's bytes alone have no executed harvesting behavior.
 /// Removing only this verified span lets a separate payload in the same buffer
 /// keep matching. Modified/unknown source and exhausted bounds retain findings.
@@ -572,8 +594,41 @@ enum KnownYARASourceEvidence {
         Source(length: 3_524,
                digest: "0cfadb49a24ec99b60ab6c1928b208becc73792c301f4ca7953f9484cff5b0b2",
                marker: Data("// Nick bundled family signatures — https://github.com/eset/malware-ioc".utf8)),
+        Source(length: 2301,
+               digest: "6f98d7bf343447bd31cb1f8cbf1db4a869f7ffc17f4e6520b1261046f5511297",
+               marker: Data("// Nick YARA Rules — macOS adware behaviour".utf8)),
+        Source(length: 2379,
+               digest: "f443c1442ac6f80f90b3c0d2b1fb6ffeefea882fd8f37ebdc53a110e2e1ee897",
+               marker: Data("// Nick YARA Rules — macOS backdoor and persistence behaviour".utf8)),
+        Source(length: 2422,
+               digest: "a2aaede24f9110253e248e9ec0dea76ad5f3df1cff74adb0c08f52a610f85603",
+               marker: Data("// Nick YARA Rules — macOS ransomware behaviour".utf8)),
+        Source(length: 35288,
+               digest: "36f382d852a1b251a1cea99dc98a617b266909a36f8ac8dc363a17a8a456b891",
+               marker: Data("// Nick bundled family signatures — https://github.com/Neo23x0/signature-base".utf8)),
+        Source(length: 22371,
+               digest: "cce269b17f068e95165d2e8b78a5b94f486d8182bc6ec7f93c58ba9b446426d5",
+               marker: Data("// Nick bundled family signatures — https://github.com/SEKOIA-IO/Community".utf8)),
+        Source(length: 19147,
+               digest: "56ccfe47e5f7fd312a1a5f3511849e6c0870202eca2822f5cd32da30163e70c4",
+               marker: Data("// Nick bundled family signatures — https://github.com/volexity/threat-intel".utf8)),
     ]
     fileprivate static let sourceLength = sources.map(\.length).min()!
+
+    /// Compile-time only: no event-path filesystem work. A short read or any
+    /// change to the reviewed bytes grants no additional rule eligibility.
+    static func compilationSnapshot(fd: Int32) -> Data? {
+        var status = stat()
+        guard fstat(fd, &status) == 0,
+              sources.contains(where: { $0.length == status.st_size }) else { return nil }
+        var bytes = Data(count: Int(status.st_size))
+        let count = bytes.withUnsafeMutableBytes { buffer in
+            pread(fd, buffer.baseAddress, buffer.count, 0)
+        }
+        guard count == bytes.count else { return nil }
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        return sources.contains { $0.length == bytes.count && $0.digest == digest } ? bytes : nil
+    }
 
     static func isAffected(_ match: YARAMatch) -> Bool {
         let ruleClass = YARAVerdictPolicy.ruleClass(ruleName: match.ruleName, metadata: match.metadata)

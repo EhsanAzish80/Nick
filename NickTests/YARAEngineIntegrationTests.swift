@@ -306,9 +306,51 @@ final class YARAEngineIntegrationTests: XCTestCase {
         XCTAssertFalse(try engine.scanDataBlocking(archive, reportingPath: "memory-only-archive").contains { $0.ruleName == name })
         let bundled = try YARAEngine(rulesDirectory: root.appendingPathComponent("Rules").path)
         let bundledMatches = try bundled.scanDataBlocking(archive, reportingPath: "memory-only-all-rules")
-        XCTAssertFalse(bundledMatches.contains(where: KnownYARASourceEvidence.isAffected))
+        XCTAssertEqual(Set(bundledMatches.map(\.ruleName)), ["nick_email_office_macro_dropper", "macos_launchagent_install", "macos_browser_credential_theft"])
+        XCTAssertFalse(bundledMatches.contains { YARAVerdictPolicy.isContextFreeThreat(ruleName: $0.ruleName, metadata: $0.metadata, tags: $0.tags) })
         print("Issue221 exact archive, bundled rules: " + bundledMatches.map(\.ruleName).joined(separator: ","))
         XCTAssertTrue(try engine.scanDataBlocking(archive + issue168Payload(), reportingPath: "memory-only-mixed").contains { $0.ruleName == name })
+        // Positive marker controls for every corrected rule, reconstructed from
+        // diagnostic match offsets. No sample, credential operation or command
+        // executes. Every control must survive alone and beside the full archive.
+        let controls: [(String, String)] = [
+            ("macos_browser_extension_inject", "L0V4dGVuc2lvbnMvCm1hbmlmZXN0Lmpzb24KY29udGVudF9zY3JpcHRzCndlYl9hY2Nlc3NpYmxlX3Jlc291cmNlcw=="),
+            ("macos_dns_hijack", "L2V0Yy9yZXNvbHYuY29uZgpTdGF0ZTovTmV0d29yay9HbG9iYWwvRE5TClNDRHluYW1pY1N0b3JlU2V0VmFsdWU="),
+            ("macos_network_proxy_intercept", "a0NGTmV0d29ya1Byb3hpZXNIVFRQUwpuZXR3b3Jrc2V0dXAgLXNldHNlY3VyZXdlYnByb3h5ClNlY0NlcnRpZmljYXRlQWRkVG9LZXljaGFpbgphZGQtdHJ1c3RlZC1jZXJ0"),
+            ("macos_reverse_shell", "L2Rldi90Y3AvCm5jIC1lIC9iaW4vCnNvY2F0IGV4ZWM6Cm1rZmlmbyAvdG1wLwovYmluL2Jhc2ggLWkKL2Jpbi9zaCAtaQovYmluL3pzaCAtaQowPiYxCnB0eS5zcGF3big="),
+            ("macos_dylib_injection", "RFlMRF9JTlNFUlRfTElCUkFSSUVTCkRZTERfRk9SQ0VfRkxBVF9OQU1FU1BBQ0U="),
+            ("macos_ransom_note", "SE9XX1RPX0RFQ1JZUFQKWU9VUl9GSUxFU19BUkVfRU5DUllQVEVECkRFQ1JZUFRfSU5TVFJVQ1RJT05TCllPVVJfREFUQV9JU19MT0NLRUQKYWxsIHlvdXIgZmlsZXMgaGF2ZSBiZWVuIGVuY3J5cHRlZA=="),
+            ("macos_backup_deletion", "ZGVsZXRlTG9jYWxTbmFwc2hvdHMKdG11dGlsIGRlbGV0ZWxvY2Fsc25hcHNob3RzCnRtdXRpbCByZW1vdmVzbmFwc2hvdAp0bXV0aWwgZGlzYWJsZQ=="),
+            ("macos_mass_file_rename", "LmxvY2tlZAouZW5jcnlwdGVkCkNDQ3J5cHQKU2VjS2V5RW5jcnlwdApFVlBfRW5jcnlwdEluaXQKUkVBRE1FX0RFQ1JZUFQKSE9XX1RPX0RFQ1JZUFQKZGVjcnlwdCB5b3VyIGZpbGVzCmJpdGNvaW4="),
+            ("macos_shadow_copy_delete", "dnNzYWRtaW4gZGVsZXRlIHNoYWRvd3MKd21pYyBzaGFkb3djb3B5IGRlbGV0ZQ=="),
+            ("macos_keychain_access", "U2VjS2V5Y2hhaW5GaW5kR2VuZXJpY1Bhc3N3b3JkClNlY0tleWNoYWluRmluZEludGVybmV0UGFzc3dvcmQKL0xpYnJhcnkvS2V5Y2hhaW5zCmxvZ2luLmtleWNoYWluLWRi"),
+            ("macos_screenshot_capture", "Q0dXaW5kb3dMaXN0Q3JlYXRlSW1hZ2VGcm9tQXJyYXkKQ0dNYWluRGlzcGxheUlECmtDR1dpbmRvd0ltYWdlQm91bmRzSWdub3JlRnJhbWluZw=="),
+            ("macos_icloud_token_theft", "Y29tLmFwcGxlLmFjY291bnQuQXBwbGVBY2NvdW50CmNvbS5hcHBsZS5iaXJkCk1NQ1NBdXRoVG9rZW4="),
+            ("macos_stealer_password_prompt", "ZGlzcGxheSBkaWFsb2cKd2l0aCBoaWRkZW4gYW5zd2VyCmRzY2wgLiBhdXRob25seQpkc2NsIC4gLWF1dGhvbmx5CmRzY2wgL0xvY2FsL0RlZmF1bHQgLWF1dGhvbmx5"),
+            ("macos_stealer_credential_harvest", "d2l0aCBoaWRkZW4gYW5zd2VyCmRzY2wgLiBhdXRob25seQotYXV0aG9ubHkKQXBwbGljYXRpb24gU3VwcG9ydC9FeG9kdXMKRWxlY3RydW0vd2FsbGV0cwpDb2lub21pCm5rYmloZmJlb2dhZWFvZWhsZWZua29kYmVmZ3Bna25uClRlbGVncmFtIERlc2t0b3AvdGRhdGEKTm90ZVN0b3JlLnNxbGl0ZQpsb2dpbi5rZXljaGFpbi1kYgpDb29raWVzLmJpbmFyeWNvb2tpZXMKYXRvbWljL0xvY2FsIFN0b3JhZ2UKTGVkZ2VyIExpdmUKZGl0dG8gLWMgLWsgLS1zZXF1ZXN0ZXJSc3JjCmN1cmwgLVggUE9TVA=="),
+            ("ESET_Keydnap_Downloader", "aWNsb3Vkc3luY2QKa2lsbGFsbCBUZXJtaW5hbApvcGVuICVz"),
+            ("ESET_Keydnap_Backdoor", "YXBpL29zeC9nZXRfdGFzawphcGkvb3N4L2NtZF9leGVjdXRlZApMb2FkZXItCnUyUkxoaCshTEdkOXA4IVp0dUtjTgpjb20uYXBwbGUuaUNsb3VkLnN5bmMuZGFlbW9u"),
+            ("SIGNATURE_BASE_APT_Equation_Group_Op_Triangulation_Triangledb_Implant_Jun23_1", "dW5tdW5nZUhleFN0cmluZwpDUlB3ckluZm8KQ1JDb25maWcKQ1JYQ29uZmlndXJlREJTZXJ2ZXI="),
+            ("SIGNATURE_BASE_MAL_RANSOM_LNX_Macos_Lockbit_Apr23_1", "cmVzdG9yZS1teS1maWxlcy50eHQKbnR1c2VyLmRhdC5sb2cKYm9vdHNlY3QuYmFrCmF1dG9ydW4uaW5mCmxvY2tiaXQ="),
+            ("SIGNATURE_BASE_MAL_RANSOM_Lockbit_Locker_LOG_Apr23_1", "IGlzIGVuY3J5cHRlZC4gQ2hlY2tzdW0gYWZ0ZXIgZW5jcnlwdGlvbiAKfn5+fn5IYXJkd2FyZX5+fn4KWytdIEFkZCBkaXJlY3RvcnkgdG8gZW5jcnlwdDoKXVsrXSBMYXVuY2ggcGFyYW1ldGVyczog"),
+            ("SIGNATURE_BASE_MAL_RANSOM_Lockbit_Forensicartifacts_Apr23_1", "L3RtcC9sb2NrZXIubG9nCkV4ZWN1dGFibGU9TG9ja0JpdC9sb2NrZXJf"),
+            ("SIGNATURE_BASE_OSX_Backdoor_Bella", "c3VicHJvY2VzcwpzdWJwcm9jZXNzCnN1YnByb2Nlc3MKc3VicHJvY2VzcwpzdWJwcm9jZXNzCnN1YnByb2Nlc3MKc3VicHJvY2VzcwpzdWJwcm9jZXNzCmltcG9ydCBzeXMKaW1wb3J0IHN5cwppbXBvcnQgc3lzCmltcG9ydCBzeXMKaW1wb3J0IHN5cwppbXBvcnQgc3lzCmltcG9ydCBzeXMKaW1wb3J0IHN5cwpzaHV0aWwKc2h1dGlsCnNodXRpbApzaHV0aWwKc2h1dGlsCnNodXRpbApzaHV0aWwKc2h1dGlsCmNyZWF0ZV9iZWxsYV9oZWxwZXJzCmlzX3RoZXJlX1NVSURfc2hlbGwKQkVMTEEgSVMgTk9XIFJVTk5JTkcKU0VMRUNUICogRlJPTSBiZWxsYSBXSEVSRSBpZAppbmplY3RfcGF5bG9hZHMKY2hlY2tfaWZfcGF5bG9hZHMKdXBkYXRlREIKYXBwbGVJRFBoaXNoSGVscAphcHBsZUlEUGhpc2gKaVR1bmVz"),
+            ("SIGNATURE_BASE_OSX_Backdoor_Evilosx", "aW1wb3J0IGJhc2U2NApiNjRkZWNvZGUKRXZpbE9TWApnZXRfbGF1bmNoX2FnZW50X2RpcmVjdG9yeQpBSFlBYVFCc0FFOEFVd0JZQQpBR1VBZEFCZkFHd0FZUUIxQUc0QVl3Qm9BRjhBWVFCbkFHVUFiZ0IwQUY4QVpBQnBBSElBWlFCakFIUUFid0J5QUhrQQ=="),
+            ("SEKOIA_Downloader_Mac_Rustbucket_Swiftloader", "L1VzZXJzL2dob3N0L0Rlc2t0b3AvRWRvbmVWaWV3ZXIvRWRvbmVWaWV3ZXIvCkVkb25lVmlld2VyQXBwLnN3aWZ0"),
+            ("VOLEXITY_Apt_Malware_Macos_Reloadext_Installer", "L0N1c3RvbVBsdWcxbi8KQ2hyb21lIE5PVCBpbnN0YWxsZWQuCi1mIGZvcmNlIGtpbGwgQ2hyb21lCi8qfSAmJmNwIC1yZiAkew=="),
+            ("VOLEXITY_Apt_Malware_Macos_Gimmick", "aHR0cDovL2NnaTEuYXBuaWMubmV0L2NnaS1iaW4vbXktaXAucGhwIC0tY29ubmVjdC10aW1lb3V0IDEwIC1tIDIwCmJhc2VfanNvbgpkb3duX2pzb24KdXBsb2FkX2pzb24KdGVybWluX2pzb24KcmVxdWVzdF9qc29uCm9ubGluZV9qc29uCndvcmtfanNvbgpiYXNoX3BpZDogJWQsIEZEU19DSElMRDogJWQsIEZEU19QQVJFTlQ6ICVkCnBpZCAlZCBpcyBkZWFkCmV4aXQgd2l0aCBjb2RlICVkCnJlY3Ygc2lnbmFsICVkClJlYWRDbWRRdWV1ZQpyZWFkX2NtZF9zZXJ2ZXJfdGltZXIKZW5hYmxlUHJveHlzCnJlc3VsdF9ibG9jawpjcmVhdGVEaXJMb2NrCnByb3h5TG9jawpjcmVhdGVEaXJUbXBJdGVtCmRvd2ZpbGVMb2NrCmRvd25GaWxlVG1wSXRlbQpmaWxlUGF0aFRtcEl0ZW0KdXBsb2FkSXRlbXMKZG93bkl0ZW1zCmZhaWxVcGxvYWRJdGVtcwpmYWlsRG93bkl0ZW1zCmRvd25sb2FkQ21kcwp1cGxvYWRGaWxlcwpiYXNoIGNhbGxiYWNrLi4uLg=="),
+            ("VOLEXITY_Apt_Malware_Macos_Vpnclient_Cc_Oct23", "bmV0d29ya3NldHVwIC1zZXRzb2Nrc2ZpcmV3YWxscHJveHlzdGF0ZSB3aS1maSBvZmYKbmV0d29ya3NldHVwIC1zZXRzb2Nrc2ZpcmV3YWxscHJveHkgd2ktZmkgX19fc2VydmVyQWRkX19fIF9fX3BvcnROdW1fX187IG5ldHdvcmtzZXR1cCAtc2V0c29ja3NmaXJld2FsbHByb3h5c3RhdGUgd2ktZmkgb24KTmV3IGZpbGUgaW1wb3J0ZWQgc3VjY2Vzc2Z1bGx5LgpFcnJvciBpbiBpbXBvcnRpbmcgdGhlIEZpbGUu"),
+            ("VOLEXITY_Apt_Malware_Any_Macma_A", "Y3VybCAtbyAlcyBodHRwOi8vY2dpMS5hcG5pYy5uZXQvY2dpLWJpbi9teS1pcC5waHAKW0ZTVCVkXTogV2h5VXNlckNhbmNlbCBVTktOT1c6ICVkCltGU1QlZF06IHdhaXQgQzIgcHJlcGFyZSByZWFkeSBUSU1FT1VULCBmZDogJWQKW0ZTVCVkXTogd2FpdCBDMiBhY2sgZmlsZSBjb250ZW50IFRJTUVPVVQsIGZkOiAlZApbRlNUJWRdOiBUSU1FUl9DSEVDS19DQU5DRUwgV2h5VXNlckNhbmNlbCBVTktOT1c6ICVkCltGU1QlZF06IGVuY3J5cHQgZmlsZSBpbmZvIGtleT0lcywgY3JjIHYxPTB4JXAsIHYyPTB4JXAKYXV0byBiYmJiYmFhZW5kOiVkIHBhdGggJXMKMGtleWJvYXJkUmVjaXJkZXJTdG9wdgpjdXJsIGJlZ2luLi4uCmN1cmwgb3ZlciEKa0FnZW50IGZhaWwKcHV0ICEhISEKdnJldCEhISEhISAlZApzYXZlIFNldHRpbmcgU3VjY2VzcwpTdGFydCBGaWxlc3lzdGUgU2VhcmNoLgouL1NlYXJjaEZpbGVUb29sCnB1dCB1bmtub3cgZXhjZXB0aW9uIGluIE1vbml0b3JRdWV1ZQouL25ldGNmZzIuaW5pCi5raWxsY2hlY2tlcl8KLi9wYXJhbS5pbmk="),
+        ]
+        for (rule, encoded) in controls {
+            let payload = try XCTUnwrap(Data(base64Encoded: encoded))
+            XCTAssertTrue(try bundled.scanDataBlocking(payload, reportingPath: "inert-positive-control").contains { $0.ruleName == rule }, rule)
+            // Insert before the verified EOF padding, as a real tar member.
+            XCTAssertTrue(archive[17_026_560...].allSatisfy { $0 == 0 })
+            let mixed = Data(archive.prefix(17_026_560)) + sourceControlTarMember(payload) + Data(repeating: 0, count: 1024)
+            XCTAssertTrue(try bundled.scanDataBlocking(mixed, reportingPath: "inert-mixed-control").contains { $0.ruleName == rule }, rule)
+        }
+
 
         // Unlink while empty, before writing any signature-bearing bytes. The
         // installed extension cannot encounter another named source archive.
@@ -319,10 +361,54 @@ final class YARAEngineIntegrationTests: XCTestCase {
         defer { try? handle.close() }
         try FileManager.default.removeItem(at: path)
         try handle.write(contentsOf: archive)
-        XCTAssertFalse(try engine.scanOpenedFile(handle, reportingPath: "unlinked-archive").contains { $0.ruleName == name })
+        XCTAssertEqual(Set(try bundled.scanOpenedFile(handle, reportingPath: "unlinked-archive").map(\.ruleName)), Set(bundledMatches.map(\.ruleName)))
         try handle.seekToEnd()
         try handle.write(contentsOf: issue168Payload())
         XCTAssertTrue(try engine.scanOpenedFile(handle, reportingPath: "unlinked-mixed").contains { $0.ruleName == name })
+    }
+
+    func testNewSourceProofDoesNotTrustRuleNameNamespaceOrMetadata() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try Data(contentsOf: root.appendingPathComponent("Rules/families/neo23x0.yar"))
+        // Same name and filename as a pinned source, but different compiled
+        // bytes. Its independent finding must remain, even inside known source.
+        let fake = try makeEngine(rule: """
+            rule SIGNATURE_BASE_OSX_Backdoor_Bella {
+                meta: class = "signature" severity = "HIGH"
+                      logic_hash = "c2fa72072decd850698fbaaa9c2a6687cdf64e6bac068ff52a97963053db4339"
+                strings: $s = "signature-base"
+                condition: $s
+            }
+            """, filename: "neo23x0.yar")
+        XCTAssertTrue(try fake.scanDataBlocking(source, reportingPath: "memory-only-independent-rule")
+            .contains { $0.ruleName == "SIGNATURE_BASE_OSX_Backdoor_Bella" })
+    }
+
+    func testPinnedSourceSnapshotsAndModifiedContentFailClosed() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let paths = ["community/macos_stealers.yar", "community/macos_ransomware.yar",
+                     "community/macos_adware.yar", "community/macos_backdoors.yar",
+                     "families/eset.yar", "families/neo23x0.yar", "families/sekoia_io.yar", "families/volexity.yar"]
+        let bundled = try YARAEngine(rulesDirectory: root.appendingPathComponent("Rules").path)
+        let scratch = ProcessInfo.processInfo.environment["NICK_TEST_SCRATCH"].map { URL(fileURLWithPath: $0) } ?? tmpDir!
+        let path = scratch.appendingPathComponent("empty-proof-" + UUID().uuidString)
+        XCTAssertTrue(FileManager.default.createFile(atPath: path.path, contents: nil))
+        let handle = try FileHandle(forUpdating: path)
+        defer { try? handle.close() }
+        try FileManager.default.removeItem(at: path)
+        for relative in paths {
+            let source = try Data(contentsOf: root.appendingPathComponent("Rules/" + relative))
+            try handle.truncate(atOffset: 0); try handle.seek(toOffset: 0)
+            try handle.write(contentsOf: source)
+            XCTAssertEqual(KnownYARASourceEvidence.compilationSnapshot(fd: handle.fileDescriptor), source, relative)
+            var modified = source; modified[0] = 32
+            try handle.seek(toOffset: 0); try handle.write(contentsOf: modified)
+            XCTAssertNil(KnownYARASourceEvidence.compilationSnapshot(fd: handle.fileDescriptor), relative)
+            XCTAssertNil(KnownYARASourceEvidence.maskedCopy(modified), relative)
+            XCTAssertNil(KnownYARASourceEvidence.maskedCopy(Data(source.dropLast())), relative)
+            let matches = try bundled.scanDataBlocking(modified, reportingPath: "memory-only-modified-source")
+            XCTAssertFalse(matches.isEmpty, "Modified source must retain raw findings: " + relative)
+        }
     }
 
     func testReassessmentRefusesPartialCompiledRuleSet() throws {
@@ -330,6 +416,22 @@ final class YARAEngineIntegrationTests: XCTestCase {
         try Data("rule broken { condition: }".utf8).write(to: rulesDir.appendingPathComponent("broken.yar"))
         XCTAssertThrowsError(try engine.scanDataBlocking(Data("benign".utf8), reportingPath: "memory-only", requiresCompleteRuleSet: true))
         XCTAssertFalse(engine.allRuleFilesLoaded)
+    }
+
+    /// One inert regular-file ustar member, never materialized or extracted.
+    private func sourceControlTarMember(_ body: Data) -> Data {
+        var header = Data(repeating: 0, count: 512)
+        func field(_ offset: Int, _ width: Int, _ value: String) {
+            let bytes = Data(value.utf8.prefix(width))
+            header.replaceSubrange(offset..<(offset + bytes.count), with: bytes)
+        }
+        field(0, 100, "unknown.item"); field(100, 8, "0000644")
+        field(108, 8, "0000000"); field(116, 8, "0000000")
+        field(124, 12, String(format: "%011o", body.count)); field(136, 12, "00000000000")
+        header.replaceSubrange(148..<156, with: Data(repeating: 32, count: 8))
+        field(156, 1, "0"); field(257, 6, "ustar"); field(263, 2, "00")
+        field(148, 6, String(format: "%06o", header.reduce(0) { $0 + Int($1) })); header[154] = 0
+        return header + body + Data(repeating: 0, count: (512 - body.count % 512) % 512)
     }
 
     private func issue168Source() throws -> Data {

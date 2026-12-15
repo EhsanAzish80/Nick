@@ -29,6 +29,12 @@ final class IncidentStorePersistenceTests: XCTestCase {
         let resolved = try XCTUnwrap(store.incidents.first { $0.id == failure.id })
         XCTAssertEqual(resolved.displayStatus, .resolved)
         XCTAssertFalse(resolved.requiresAttention)
+        let copy = SimpleAlertCopy.make(alert: resolved.alert, user: UserFacingAlertBuilder.shared.build(from: resolved.alert),
+            isQuarantined: false, fileStillPresent: true, incident: resolved)
+        XCTAssertEqual(copy.tone, .safe)
+        XCTAssertEqual(copy.status, .resolved)
+        XCTAssertTrue(copy.whatNickDid.contains("not moved or deleted"))
+        XCTAssertFalse(copy.whatToDo.lowercased().contains("retry"))
         XCTAssertEqual(resolved.alert, failure.alert, "Original JSON evidence is retained")
         XCTAssertEqual(resolved.evidence, failure.evidence)
         XCTAssertTrue(resolved.isVisible)

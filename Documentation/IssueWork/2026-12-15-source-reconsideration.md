@@ -1,35 +1,50 @@
 # #221: bounded source reconsideration and verified rechecking
 
-The 5148 source archive is 17,029,120 bytes, just above the former 16 MiB reconsideration bound. Its raw credential-harvest match came from source text; the source-provenance correction was never attempted. The exact archive is regenerated from commit 95b3e66ab0e446dc0bdc8fe11d7b93b6e9b01dda in memory and SHA-256 checked in the regression. Tests do not open the installed scanner's blocked archive or extract or execute its contents.
+## Cause and byte attribution
 
-## Scanner correction
+The 5148 source archive is 17,029,120 bytes, just above the former 16 MiB reconsideration bound. Its exact SHA-256 is `9b3d59fffaafb76bd9cd8fb133fe27dcf78bd2f9fb1f0a6a1ffed732a67dbf8a`. Tests regenerate it from commit `95b3e66ab0e446dc0bdc8fe11d7b93b6e9b01dda` entirely in memory. They never open the installed scanner's blocked archive or extract or execute its contents.
 
-Ordinary descriptor scans now use libyara's descriptor path without allocating a whole-file snapshot. Only affected raw findings enter optional source reconsideration. A process-wide, non-waiting semaphore limits this to one operation across engine instances and memory/descriptor entry points. The input limit is 64 MiB, so source reconsideration adds at most two bounded buffers (approximately 128 MiB); this is not a total process-footprint guarantee. Previously up to sixteen concurrent descriptor scans could each allocate a snapshot and its masked copy even below the old 16 MiB bound.
+The initial bound correction exposed further source matches. A diagnostic linked against the vendored libyara mapped matched string offsets to tar members, then rescanned after zeroing only eight exact digest-verified rule-source sections. Thirty raw rule matches become three contextual heuristics; 27 source self-matches disappear. See `2026-12-15-source-match-attribution.json` for the reviewed source hashes and member attribution. The standalone diagnostic and full offset record remain on LaCie in `Nick-222-remaining.LCPkRMQ1`.
 
-Exact reviewed source spans, candidate/copy limits and full-rule rescanning remain in force. There is no outer archive hash, directory, signer or extension exemption. Independent raw matches remain visible, and appended credential-harvest content still matches. The descriptor's inode, device, size, mtime and ctime are checked after reading and after reconsideration. Changes, contention, exhausted time, oversized inputs and failed rescans retain the raw finding. The existing ten-second scan budget includes reconsideration; no work moves onto the ES reader.
+The remaining rules are `nick_email_office_macro_dropper`, `macos_launchagent_install` and `macos_browser_credential_theft`. Their strings occur in Nick's detector implementation, documentation and tests. They remain in the scan result. The existing verdict policy treats the two medium behavioral rules as context-dependent; the Office rule is also context-dependent and its attachment formats do not include tar. This change does not weaken or edit that policy. Deep Scan can still classify the two medium heuristics as suspicious when it has no verified development context; this patch deliberately preserves that contextual coverage rather than declaring the entire archive universally safe.
 
-## Persistent findings
+## Scanner correction and limits
 
-Simple and Advanced details provide an explicit Recheck Detection action. The extension bypasses a stale cached result, hashes and scans the opened object, and refuses successful reassessment unless the exact recorded SHA-256 still matches, all discovered rule files compiled in the ruleset actually used, scanning finished and no pattern or hash finding remains. No allow-once entry or suppression rule is installed.
+Ordinary descriptor scans use libyara's descriptor path without allocating a whole-file snapshot. Only affected raw findings enter optional source reconsideration. A process-wide, non-waiting semaphore limits this to one operation across engine instances and memory/descriptor entry points. The input limit is 64 MiB, so source reconsideration adds at most two bounded buffers (approximately 128 MiB); this is not a total process-footprint guarantee. Previously up to sixteen concurrent descriptor scans could each allocate a snapshot and its masked copy below the old 16 MiB bound.
 
-A legacy remediation record without a digest is eligible only when a companion endpoint detection provides one unique digest for the same path, rule title and exact signal timestamp. Missing or conflicting evidence is inconclusive. A successful recheck uses the existing incident-action authorization before appending a resolved action. Original alert JSON, evidence, failure actions and occurrence counts remain recorded. An intervening occurrence prevents resolution. Other incidents are not automatically resolved; each retains its own authorization and evidence check.
+Eight reviewed source sections are pinned by byte length and SHA-256: four community files (stealers, ransomware, adware, backdoors) and four family files (ESET, Neo23x0, SEKOIA and Volexity). The 64-candidate and eight-copy limits remain unchanged. Source changes fail closed until reviewed and repinned. No outer archive hash, directory, signer, extension or archive member name grants an exemption.
+
+For the six newly covered sources, a rule's namespace is eligible only if it was compiled from a bounded, immutable snapshot with the pinned source digest. Matching the filename, rule name or copied `logic_hash` metadata is insufficient. The compiler receives those exact snapshot bytes. This happens during lazy rule compilation, never per event. The three earlier source-correction rules retain their existing compatibility behavior.
+
+The full rule set rescans the masked bytes. Original independent findings are retained. A newly revealed match is admitted only from digest-verified compiled source, or the previously reviewed packed-Keydnap rule, so a real payload hidden by source-only negative markers can surface without inventing evidence for arbitrary zero-matching rules. Every corrected rule has an independent inert positive control, tested alone and inside the same archive. These are marker bytes, not executable samples.
+
+The descriptor's device, inode, size, mtime and ctime are checked after reading and after reconsideration. Changes, contention, exhausted time, oversized inputs and failed rescans retain raw findings. The existing ten-second scan budget includes reconsideration; no work moves onto the ES reader. Larger archives, more than eight verified source copies, or unknown rule revisions can conservatively retain a source warning. This patch is not a general archive extractor or deobfuscator.
+
+## Persistent findings and history
+
+Simple and Advanced details provide an explicit Recheck Detection action. The extension bypasses a stale cached result and hashes and scans the opened object. Resolution requires the exact recorded SHA-256, a completed scan using a complete compiled ruleset, no remaining signature (at any severity), no actionable file detection and no applicable mail-attachment finding. Contextual behavior hints remain recorded. No allow-once entry, suppression rule or persistent trust is installed.
+
+A legacy remediation record without a digest is eligible only when a companion endpoint detection supplies one unique digest for the same path, rule title and exact signal timestamp. Missing or conflicting evidence is inconclusive. A successful recheck uses the existing incident-action authorization before appending a resolved action. Original alert JSON, evidence, failure actions and occurrence counts remain recorded. An intervening occurrence prevents resolution. Other incidents are not automatically resolved; each retains its own authorization and evidence check.
+
+The resolved Simple copy says the recorded content was re-scanned, the original evidence remains, and the file was not moved or deleted. Advanced details label the earlier quarantine failure as history. Raw JSON remains the original evidence, including the original recommendation. A verified resolution does not assert that the file never contained suspicious strings or that future modified content is trusted.
 
 ## Installed acceptance, before any candidate build
 
 Use one private candidate containing this fix plus #220. Record its integration hash and unused build number. Pass requires:
 
 - both extensions match the candidate;
-- rescanning the recorded archive no longer produces the source-only credential finding;
+- the recorded archive has no source-only signature or actionable file detection; contextual hints may remain;
 - rechecking each of the two existing records resolves attention while retaining original evidence and adding the verified resolution;
-- changed or unreadable content, missing companion digest, incomplete rules and a remaining match do not resolve a finding;
+- changed or unreadable content, missing companion digest, incomplete rules, a remaining signature or actionable detection do not resolve a finding;
+- Simple and Advanced show the current recheck outcome and retain the earlier failure as history;
 - no protection setting, history clear, allowlist or allow-once action is needed.
 
-Failure blocks this PR. Inconclusive installed evidence defers this PR; it does not trigger another build. No merge or public release is part of this round. The focused native tests establish scanner and lifecycle behavior; they do not establish installed XPC/UI success.
+Failure blocks this PR. Inconclusive installed evidence defers this PR; it does not trigger another build. No merge or public release is authorized. Unit tests establish scanner and lifecycle behavior, not installed XPC/UI success. No live history has been modified.
 
-## Current outcome and build disposition
+## Validation
 
-The focused native run passed 75 tests, including exact archive hash, descriptor/memory parity, appended payload retention, complete-rule requirements, stale-cache bypass, and preservation of legacy failure evidence. The full bundled-rule scan also exposed additional matches after the original credential self-match was removed. These include family signatures as well as behavioral rules. They are deliberately retained; the exact archive is **not certified clean** by this patch, and the recheck consequently refuses to resolve its findings.
+- Full native `NickTests`: **1,330 passed, three skipped, zero failures** (1,333 total); no runtime warnings in the result summary. Result: `/Volumes/Lacie/AI-Scratch/codex/Nick-222-remaining.LCPkRMQ1/Full.xcresult`.
+- Final test-only strengthening: **32 YARA integration tests passed**, including all 27 standalone and valid mixed-tar positive controls, exact archive hash, descriptor/memory parity, all eight changed-source proofs, spoofed compiled-rule metadata, independent signatures, zero-fill guard, copy/candidate limits and timeouts. Result: `TarMembers.xcresult` in the same directory.
+- The full suite covers reassessment refusal for surviving signatures, actionable findings, mail context, changed hashes, partial rules and incomplete scans, and preservation of the original legacy alert JSON and evidence after resolution in an isolated test store.
 
-Therefore #221 remains open and this PR remains draft. Do not build another candidate on the assumption that the archive warning is solved. The next code decision needs a separate review of the remaining rule-source self-matches and mixed-payload safety. Increasing this input bound or clearing the incident alone cannot close #221. No installed validation has been claimed and no live incident was changed.
-
-Final-head validation: 111 native Xcode tests passed with zero failures across YARAEngineIntegrationTests, EndpointFileScannerTests, IncidentStorePersistenceTests, BehaviorIncidentPresentationTests and ExtensionXPCClientIncidentTests. Result bundle: `/Volumes/Lacie/AI-Scratch/codex/Nick-221.u4LtZLAf/Head.xcresult`. This verifies the partial correction and fail-closed recheck, not closure of the full archive case.
+The code-side blocker identified in the first draft is corrected. Installed reassessment remains unverified; #221 and #222 remain open, and the PR remains draft. No installer or live incident mutation was performed for these checks.

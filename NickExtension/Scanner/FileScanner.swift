@@ -47,6 +47,16 @@ final class FileScanner {
         var attachmentReviewRule: String?
         var hasBlockingHashOrUserApproval = false
         var patternMatchCount = 0
+        var remainingSignatureCount = 0
+
+        /// Contextual behavior hints remain recorded, but do not themselves
+        /// confirm a context-free malware detection. Any surviving signature,
+        /// actionable behavior, mail-context finding or incomplete scan refuses.
+        func permitsReassessment(expectedSHA256: String, allRulesLoaded: Bool) -> Bool {
+            patternScanCompleted && allRulesLoaded && !isThreat
+                && remainingSignatureCount == 0 && attachmentReviewRule == nil
+                && !hash.isEmpty && hash == expectedSHA256
+        }
 
         func attachmentReviewEvent(source: String, actorPath: String, pid: Int32, parentPID: Int32) -> ESEvent? {
             guard !isThreat, let rule = attachmentReviewRule else { return nil }
@@ -254,7 +264,8 @@ final class FileScanner {
             actionableYARARules: ruleIDs,
             attachmentReviewRule: attachmentReviewRule,
             hasBlockingHashOrUserApproval: hashMatch != nil,
-            patternMatchCount: yaraMatches.count
+            patternMatchCount: yaraMatches.count,
+            remainingSignatureCount: yaraMatches.filter { YARAVerdictPolicy.ruleClass(ruleName: $0.ruleName, metadata: $0.metadata) == .signature }.count
         )
     }
 

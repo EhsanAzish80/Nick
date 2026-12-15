@@ -35,6 +35,16 @@ struct SimpleAlertCopy: Equatable {
         now: Date = Date()
     ) -> SimpleAlertCopy {
         let when = HomeFormatting.dayAndTime(alert.lastSeen, now: now)
+        if !isQuarantined, incident?.hasVerifiedReassessment == true {
+            return SimpleAlertCopy(
+                title: "Nick rechecked this file",
+                subline: "\(when) · Earlier finding resolved",
+                status: .resolved, tone: .safe,
+                whatHappened: "Nick previously reported \(alert.title). The original evidence remains in Activity.",
+                whatNickDid: "Re-scanned the recorded content. No signature or actionable file detection was confirmed. The file was not moved or deleted.",
+                whatToDo: "No further action is needed for this finding. Protection remains active.",
+                isHighRisk: false, technicalSummary: technicalSummary(for: alert))
+        }
         let isRenameBurst = alert.contributingSignals.contains { $0.metadata["reason"] == "mass_file_rename" }
         let isContinuity = alert.contributingSignals.contains { $0.metadata["threatFamily"] == "protection-continuity" }
         let processState = isContinuity ? "Protection status recorded" : isRenameBurst ? "Rename activity recorded"

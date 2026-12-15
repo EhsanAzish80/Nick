@@ -22,10 +22,7 @@ enum IncidentDisplayStatus: String, Equatable, Sendable {
     }
 
     init(alert: ThreatAlert, incident: SecurityIncident? = nil) {
-        if let incident, incident.state == .resolved,
-           let last = incident.actions.last, last.action == .resolved, last.actor == .user,
-           last.timestamp >= alert.lastSeen,
-           last.detail?.hasPrefix("verified-clean-rescan-sha256:") == true {
+        if incident?.hasVerifiedReassessment == true {
             self = .resolved
         } else if incident?.actions.contains(where: { $0.action == .quarantineFailed }) == true
             || alert.contributingSignals.contains(where: {
@@ -72,6 +69,16 @@ enum IncidentDisplayStatus: String, Equatable, Sendable {
 }
 
 extension SecurityIncident {
+    var hasVerifiedReassessment: Bool {
+        guard state == .resolved, let last = actions.last,
+              last.action == .resolved, last.actor == .user,
+              last.timestamp >= alert.lastSeen,
+              let detail = last.detail,
+              detail.hasPrefix("verified-no-actionable-detection-sha256:") else { return false }
+        let hash = detail.dropFirst("verified-no-actionable-detection-sha256:".count)
+        return hash.count == 64 && hash.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
     /// The canonical user-visible lifecycle for this incident. All surfaces
     /// consume this value instead of reinterpreting severity or evidence state.
     /// Acknowledgment clears attention, never the recorded enforcement outcome.

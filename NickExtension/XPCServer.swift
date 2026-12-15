@@ -801,8 +801,7 @@ extension ESXPCServer: NickExtensionXPCProtocol {
             let result = scanner.scan(filePath: path, maximumBytes: Int64(KnownYARASourceEvidence.maximumBytes), bypassCache: true)
             // The scanner validates its opened object's identity before storing
             // the fresh verdict. A failure never installs an allow-once entry.
-            reply(result.patternScanCompleted && scanner.allPatternRulesLoaded
-                  && !result.isThreat && result.patternMatchCount == 0 && result.attachmentReviewRule == nil && result.hash == digest)
+            reply(result.permitsReassessment(expectedSHA256: digest, allRulesLoaded: scanner.allPatternRulesLoaded))
         }
     }
 
