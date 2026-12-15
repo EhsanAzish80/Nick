@@ -58,14 +58,12 @@ final class YARAEngine: @unchecked Sendable {
     private final class CompiledRules: @unchecked Sendable {
         let pointer: UnsafeMutablePointer<YR_RULES>
         let fileCount: Int
-        let allFilesLoaded: Bool
         let sourceNamespaces: Set<String>
         let mailRulesReady: Bool
 
-        init(pointer: UnsafeMutablePointer<YR_RULES>, fileCount: Int, allFilesLoaded: Bool, sourceNamespaces: Set<String>) {
+        init(pointer: UnsafeMutablePointer<YR_RULES>, fileCount: Int, sourceNamespaces: Set<String>) {
             self.sourceNamespaces = sourceNamespaces
             self.pointer = pointer
-            self.allFilesLoaded = allFilesLoaded
             self.fileCount = fileCount
             var mailRuleIDs = Set<String>()
             for index in 0..<pointer.pointee.num_rules {
@@ -128,9 +126,8 @@ final class YARAEngine: @unchecked Sendable {
     /// hashed), avoiding a second read of the same file.
     ///
     /// - Parameter path: Reported as the match's file path.
-    func scanDataBlocking(_ data: Data, reportingPath path: String, requiresCompleteRuleSet: Bool = false) throws -> [YARAMatch] {
+    func scanDataBlocking(_ data: Data, reportingPath path: String) throws -> [YARAMatch] {
         let rules = try compiledRules()
-        guard !requiresCompleteRuleSet || rules.allFilesLoaded else { throw YARAError.noRulesCompiled }
         guard !data.isEmpty else { return [] }
 
         let holder = ScanResultsHolder(filePath: path)
@@ -215,10 +212,6 @@ final class YARAEngine: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         current = try compileRulesLocked()
-    }
-
-    var allRuleFilesLoaded: Bool {
-        lock.withLock { current?.allFilesLoaded == true }
     }
 
     var mailRulesReady: Bool {
@@ -316,7 +309,7 @@ final class YARAEngine: @unchecked Sendable {
             throw YARAError.compilerCreationFailed(code: getCode)
         }
         Self.log.info("YARA: compiled \(compiled) of \(yarFiles.count) rule file(s)")
-        return CompiledRules(pointer: rules, fileCount: compiled, allFilesLoaded: compiled == yarFiles.count, sourceNamespaces: sourceNamespaces)
+        return CompiledRules(pointer: rules, fileCount: compiled, sourceNamespaces: sourceNamespaces)
     }
 
     private static func makeCompiler() throws -> UnsafeMutablePointer<YR_COMPILER> {
@@ -369,14 +362,13 @@ final class YARAEngine: @unchecked Sendable {
 
     /// Retain the opened object. Only affected raw findings receive a bounded
     /// source snapshot; changes, contention and exhausted budgets fail closed.
-    func scanOpenedFile(_ handle: FileHandle, reportingPath path: String, requiresCompleteRuleSet: Bool = false) throws -> [YARAMatch] {
+    func scanOpenedFile(_ handle: FileHandle, reportingPath path: String) throws -> [YARAMatch] {
         var status = stat()
         let fd = handle.fileDescriptor
         guard fstat(fd, &status) == 0, (status.st_mode & S_IFMT) == S_IFREG else {
             throw YARAError.fileNotReadable(path: path)
         }
         let rules = try compiledRules()
-        guard !requiresCompleteRuleSet || rules.allFilesLoaded else { throw YARAError.noRulesCompiled }
         let holder = ScanResultsHolder(filePath: path)
         let rawPtr = Unmanaged.passRetained(holder).toOpaque()
         defer { Unmanaged<ScanResultsHolder>.fromOpaque(rawPtr).release() }

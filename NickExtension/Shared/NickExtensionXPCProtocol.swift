@@ -596,11 +596,6 @@ enum IncidentStoreWritePolicy {
         reply: @escaping (Bool, String?, Data?) -> Void
     )
 
-    /// Freshly hash and scan the exact reviewed content. No allowlist or
-    /// one-shot bypass is installed; an incomplete or changed file fails closed.
-    func recoverLegacyReassessment(path: String, threatName: String, timestamp: Date, reply: @escaping (Data?) -> Void)
-    func requestReassessFile(path: String, expectedSHA256: String, reply: @escaping (Bool) -> Void)
-
     /// Clears a stale cached denial and permits the next authorization for the
     /// selected file. This is deliberately one-shot.
     func requestAllowFileOnce(

@@ -2,52 +2,6 @@ import XCTest
 @testable import Nick
 
 final class EndpointFileScannerTests: XCTestCase {
-    func testFreshReassessmentBypassesOldDetectionWithoutInstallingAnAllowance() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let file = root.appendingPathComponent("ordinary")
-        try Data("harmless reassessment fixture".utf8).write(to: file)
-        try Data("rule current_clean { condition: false }".utf8).write(to: root.appendingPathComponent("current.yar"))
-        let database = SignatureDatabase(path: root.appendingPathComponent("catalog.db").path, bundledCatalogURL: nil)
-        let engine = try YARAEngine(rulesDirectory: root.path)
-        let scanner = FileScanner(signatureDB: database, yaraEngine: engine)
-        let identity = try XCTUnwrap(FileIdentity(path: file.path))
-        let hash = try XCTUnwrap(scanner.contentHash(path: file.path))
-        scanner.cache.store(path: file.path, catalogRevision: database.catalogRevision,
-            identity: identity, hash: hash, isThreat: true, mayBlock: true, patternScanCompleted: true)
-        XCTAssertTrue(scanner.scan(filePath: file.path).isThreat)
-        let fresh = scanner.scan(filePath: file.path, bypassCache: true)
-        XCTAssertFalse(fresh.isThreat)
-        XCTAssertTrue(fresh.patternScanCompleted)
-        XCTAssertTrue(scanner.allPatternRulesLoaded)
-        XCTAssertEqual(fresh.hash, hash)
-        XCTAssertEqual(fresh.patternMatchCount, 0)
-        XCTAssertFalse(scanner.cache.consumeOneTimeAllowance(path: file.path, identity: identity))
-        XCTAssertFalse(try XCTUnwrap(scanner.cache.lookup(path: file.path, identity: identity)).isThreat)
-    }
-
-    func testReassessmentRetainsContextHintsButRejectsAnySignatureOrActionableFinding() {
-        let hash = String(repeating: "a", count: 64)
-        func result(threat: Bool = false) -> FileScanner.ScanResult {
-            .init(filePath: "/synthetic", identity: nil, hash: hash, isThreat: threat,
-                  mayBlock: false, threatName: nil, threatFamily: nil, isTestIndicator: false,
-                  indicatorIdentifier: nil, patternScanCompleted: true, patternMatchCount: 3)
-        }
-        let contextual = result()
-        XCTAssertTrue(contextual.permitsReassessment(expectedSHA256: hash, allRulesLoaded: true))
-        XCTAssertEqual(contextual.patternMatchCount, 3, "Contextual evidence was not erased")
-        XCTAssertFalse(contextual.permitsReassessment(expectedSHA256: String(repeating: "b", count: 64), allRulesLoaded: true))
-        XCTAssertFalse(contextual.permitsReassessment(expectedSHA256: hash, allRulesLoaded: false))
-        XCTAssertFalse(result(threat: true).permitsReassessment(expectedSHA256: hash, allRulesLoaded: true))
-        var signature = result(); signature.remainingSignatureCount = 1
-        XCTAssertFalse(signature.permitsReassessment(expectedSHA256: hash, allRulesLoaded: true))
-        var incomplete = result(); incomplete.patternScanCompleted = false
-        XCTAssertFalse(incomplete.permitsReassessment(expectedSHA256: hash, allRulesLoaded: true))
-        var attachment = result(); attachment.attachmentReviewRule = "mail-context-match"
-        XCTAssertFalse(attachment.permitsReassessment(expectedSHA256: hash, allRulesLoaded: true))
-    }
-
     func testCommittedCatalogChangeRejectsLatePositiveAndNegativeScanWrites() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

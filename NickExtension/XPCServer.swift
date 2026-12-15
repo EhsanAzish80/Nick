@@ -802,50 +802,6 @@ extension ESXPCServer: NickExtensionXPCProtocol {
         ) == errSecSuccess
     }
 
-    private static let legacyReassessmentLookupLock = NSLock()
-
-    func recoverLegacyReassessment(path: String, threatName: String, timestamp: Date, reply: @escaping (Data?) -> Void) {
-        guard path.hasPrefix("/"), path.utf8.count <= 4096, threatName.utf8.count <= 512,
-              timestamp.timeIntervalSinceReferenceDate.isFinite else { reply(nil); return }
-        DispatchQueue.global(qos: .utility).async {
-            guard Self.legacyReassessmentLookupLock.try() else { reply(nil); return }
-            defer { Self.legacyReassessmentLookupLock.unlock() }
-            // Open only Nick's fixed, root-owned journal; never the reported file.
-            let fd = open("/Library/Application Support/com.ehsanazish.nick/events/endpoint-events.json.journal", O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-            guard fd >= 0 else { reply(nil); return }
-            defer { close(fd) }
-            var before = stat()
-            guard fstat(fd, &before) == 0, before.st_uid == 0,
-                  before.st_mode & S_IFMT == S_IFREG, before.st_mode & 0o022 == 0,
-                  before.st_size > 0, before.st_size <= 8 * 1024 * 1024 else { reply(nil); return }
-            var bytes = [UInt8](repeating: 0, count: Int(before.st_size))
-            let count = bytes.withUnsafeMutableBytes { pread(fd, $0.baseAddress, $0.count, 0) }
-            var after = stat()
-            guard count == bytes.count, fstat(fd, &after) == 0,
-                  before.st_ino == after.st_ino, before.st_size == after.st_size,
-                  before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
-                  before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec,
-                  before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
-                  before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec,
-                  let receipt = LegacyReassessmentReceipt.recover(journal: Data(bytes), path: path,
-                                                                 threatName: threatName, timestamp: timestamp) else { reply(nil); return }
-            reply(try? JSONEncoder().encode(receipt))
-        }
-    }
-
-    func requestReassessFile(path: String, expectedSHA256: String, reply: @escaping (Bool) -> Void) {
-        let digest = expectedSHA256.lowercased()
-        guard path.hasPrefix("/"), digest.count == 64,
-              digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-              let scanner = ESXPCServer.fileScannerRef else { reply(false); return }
-        DispatchQueue.global(qos: .utility).async {
-            let result = scanner.scan(filePath: path, maximumBytes: Int64(KnownYARASourceEvidence.maximumBytes), bypassCache: true)
-            // The scanner validates its opened object's identity before storing
-            // the fresh verdict. A failure never installs an allow-once entry.
-            reply(result.permitsReassessment(expectedSHA256: digest, allRulesLoaded: scanner.allPatternRulesLoaded))
-        }
-    }
-
     func requestAllowFileOnce(
         path: String,
         authorizationExternalForm: Data?,

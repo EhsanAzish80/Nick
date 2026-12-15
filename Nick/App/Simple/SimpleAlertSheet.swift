@@ -261,17 +261,6 @@ struct SimpleAlertSheet: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Color.nickAccent)
             }
-            if engine.canReassessDetection(alert) {
-                Button("Recheck Detection") {
-                    quarantining = true
-                    engine.reassessDetection(alert, using: xpcClient, scanFinished: { quarantining = false }) { clean in
-                        quarantining = false
-                        if clean { dismiss() }
-                        else { actionError = "Nick could not confirm that the recorded content is clear. The finding remains actionable." }
-                    }
-                }
-                .disabled(quarantining)
-            }
             if quarantineRecord != nil {
                 Button("Keep in Quarantine") {
                     engine.hideAlert(alert.id)

@@ -417,13 +417,6 @@ final class YARAEngineIntegrationTests: XCTestCase {
         }
     }
 
-    func testReassessmentRefusesPartialCompiledRuleSet() throws {
-        let engine = try makeEngine(rule: "rule complete { condition: false }")
-        try Data("rule broken { condition: }".utf8).write(to: rulesDir.appendingPathComponent("broken.yar"))
-        XCTAssertThrowsError(try engine.scanDataBlocking(Data("benign".utf8), reportingPath: "memory-only", requiresCompleteRuleSet: true))
-        XCTAssertFalse(engine.allRuleFilesLoaded)
-    }
-
     /// One inert regular-file ustar member, never materialized or extracted.
     private func sourceControlTarMember(_ body: Data) -> Data {
         var header = Data(repeating: 0, count: 512)

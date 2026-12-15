@@ -532,9 +532,6 @@ private struct AlertRow: View {
     }
 
     private var simpleMode_explanation: String {
-        if engine.incident(for: alert)?.hasVerifiedReassessment == true {
-            return "The recorded content was re-scanned. No signature or actionable file detection was confirmed. The file was not moved or deleted. Original evidence is retained in history."
-        }
         if simpleAlertMode {
             return userAlert.explanation
         }
@@ -543,16 +540,6 @@ private struct AlertRow: View {
 
     @ViewBuilder
     private var detectionSummary: some View {
-        if engine.canReassessDetection(alert) {
-            Button("Recheck Detection") {
-                quarantining = true
-                engine.reassessDetection(alert, using: xpcClient, scanFinished: { quarantining = false }) { clean in
-                    quarantining = false
-                    quarantineError = clean ? nil : "Nick could not confirm that the recorded content is clear. The finding remains actionable."
-                }
-            }
-            .disabled(quarantining)
-        }
         if let path = detectedFilePath, fileIsAvailable {
             VStack(alignment: .leading, spacing: NickSpacing.xs) {
                 Label("Detected file", systemImage: "doc.fill")
@@ -577,7 +564,7 @@ private struct AlertRow: View {
                     .foregroundStyle(Color.textSecondary)
                 if let signal = alert.contributingSignals.first,
                    signal.metadata["remediationStatus"] == "quarantine-failed" {
-                    Text((engine.incident(for: alert)?.hasVerifiedReassessment == true ? "Earlier quarantine attempt: " : "") + (signal.metadata["remediationStatusLine"] ?? "Quarantine failed"))
+                    Text(signal.metadata["remediationStatusLine"] ?? "Quarantine failed")
                         .font(.nickBodyMedium)
                         .foregroundStyle(Color.statusRed)
                     if let volume = signal.metadata["remediationVolumeName"] {
@@ -585,9 +572,7 @@ private struct AlertRow: View {
                             .font(.nickCaption)
                             .foregroundStyle(Color.textSecondary)
                     }
-                    Text(engine.incident(for: alert)?.hasVerifiedReassessment == true
-                         ? "This earlier failure is retained as history. The verified recheck resolved this finding."
-                         : (signal.metadata["remediationGuidance"] ?? alert.recommendedAction))
+                    Text(signal.metadata["remediationGuidance"] ?? alert.recommendedAction)
                         .font(.nickCaption)
                         .foregroundStyle(Color.textSecondary)
                 }
