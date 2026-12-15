@@ -135,10 +135,28 @@ struct SystemCheckResult: Sendable, Codable, Identifiable, Equatable {
     /// Actionable remediation steps shown when `status` is `.fail` or `.warning`.
     let recommendation: String?
 
+    /// Structured Apple evidence; missing on older persisted audit results.
+    var xprotectEvidence: XProtectAuditEvidence? = nil
+
     // MARK: - Convenience
 
     /// Derives the `SignalSeverity` implied by this result.
     var impliedSeverity: SignalSeverity {
         status.severity(for: check)
+    }
+}
+
+// Typed display avoids parsing a human-readable age string as security evidence.
+extension SystemCheckResult {
+    var xprotectDisplayRows: [(label: String, value: String)] {
+        let evidence = xprotectEvidence
+        return [
+            ("Installed definition version", evidence?.installedVersion ?? "Unavailable"),
+            ("Installed on", evidence?.installedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Not verified"),
+            ("Version offered by Apple", evidence?.availableVersion ?? "Not verified"),
+            ("Update check", evidence == nil ? "Not verified" : (status == .pass ? "Matches installed version" : (status == .warning ? "Newer version available" : "Not verified"))),
+            ("Checked on", evidence?.checkedAt.formatted(date: .abbreviated, time: .shortened) ?? "Not verified"),
+            ("Provider", "Apple")
+        ]
     }
 }

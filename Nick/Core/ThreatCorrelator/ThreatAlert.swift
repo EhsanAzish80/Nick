@@ -62,8 +62,36 @@ struct ThreatAlert: Identifiable, Sendable, Codable, Equatable {
         }
     }
 
+    /// Recognizes only the obsolete timestamp-only assessment, not an actual
+    /// Apple update result, malware detection or a mixed hardening incident.
+    var isLegacyXProtectAgeOnly: Bool {
+        title == "System hardening misconfiguration" && severity == .medium
+            && !contributingSignals.isEmpty && contributingSignals.allSatisfy {
+                $0.source == .systemAudit && $0.processInfo == nil
+                    && Set($0.metadata.keys) == ["check", "value"]
+                    && $0.metadata["check"] == "xprotect"
+                    && $0.metadata["value"]?.range(of: #"^Version [0-9]+ \(updated [0-9]+d ago\)$"#, options: .regularExpression) != nil
+            }
+    }
+
+    var presentationTitle: String {
+        isLegacyXProtectAgeOnly ? "Earlier XProtect age assessment" : title
+    }
+
+    var presentationRecommendedAction: String {
+        isLegacyXProtectAgeOnly
+            ? "Review the current XProtect check in System Audit. The earlier file-age assessment did not verify whether Apple offered an update."
+            : recommendedAction
+    }
+
     var presentationExplanation: String {
-        isCredentialObservationPressureOnly
+        if isLegacyXProtectAgeOnly {
+            return "An earlier Nick version used a local file timestamp to infer that XProtect was outdated. That timestamp did not establish an available update or a security misconfiguration. The original record is retained; see System Audit for the current Apple update check."
+        }
+        if !contributingSignals.isEmpty && contributingSignals.allSatisfy({ $0.source == .systemAudit }) {
+            return description + " " + recommendedAction
+        }
+        return isCredentialObservationPressureOnly
             ? Self.observationPressureDescription + " " + Self.observationPressureAction
             : explanation ?? description
     }

@@ -543,6 +543,22 @@ public final class ExtensionXPCClient: NSObject {
         }
     }
 
+    /// Optional with older extensions: timeout/errors are unverified, never current.
+    func fetchXProtectAudit() async -> XProtectAuditEvidence? {
+        // Never send an unknown selector to an older installed extension.
+        guard extensionHealth?["xprotectAuditSupported"] as? Bool == true,
+              let connection else { return nil }
+        let data: Data = await withCheckedContinuation { continuation in
+            let reply = OneShotDataReply { continuation.resume(returning: $0) }
+            guard let proxy = connection.remoteObjectProxyWithErrorHandler({ _ in reply.resolve(Data()) })
+                as? NickExtensionXPCProtocol else { reply.resolve(Data()); return }
+            proxy.getXProtectAudit { reply.resolve($0) }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10) { reply.resolve(Data()) }
+        }
+        guard self.connection === connection, data.count <= 8192 else { return nil }
+        return try? JSONDecoder().decode(XProtectAuditEvidence.self, from: data)
+    }
+
     public func refreshExtensionHealth() async {
         guard let connection else {
             extensionHealth = nil

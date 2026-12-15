@@ -132,6 +132,7 @@ private struct AlertRow: View {
     }
 
     private var displaySeverity: SignalSeverity {
+        if alert.isLegacyXProtectAgeOnly { return .info }
         guard simpleAlertMode else { return alert.severity }
         switch userAlert.severity {
         case .safe:     return .info
@@ -527,7 +528,7 @@ private struct AlertRow: View {
         if simpleAlertMode {
             return userAlert.headline
         }
-        return alert.title
+        return alert.presentationTitle
     }
 
     private var simpleMode_explanation: String {

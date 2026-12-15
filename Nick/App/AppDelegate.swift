@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// construct scanners, monitors, or persistence stores.
     lazy var engine = SecurityEngine(endpointAvailability: { [weak self] in
         self?.xpcClient.endpointAvailability ?? .unavailable
+    }, xprotectProvider: { [weak self] in
+        await self?.xpcClient.fetchXProtectAudit()
     })
 
     /// XPC client that bridges the container app to NickExtension.
