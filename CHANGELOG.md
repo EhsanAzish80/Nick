@@ -8,6 +8,22 @@ monotonically increasing macOS bundle build number.
 
 ## [Unreleased]
 
+## [5.1.7 build 5152] - 2026-12-15
+
+### Fixed
+
+- Check the installed XProtect version against the version Apple offers, so an old file date alone does not create a stale-definitions alert.
+- Recognize exact reviewed YARA source representations within bounded source archives while retaining independent signature matches and contextual findings.
+- Preserve the scanned digest and source event ID in new remediation reports, including failed quarantine attempts.
+
+### Changed
+
+- Give File Integrity a dedicated Advanced-only review tab with explanations, exact selection, current-state previews and authorized acknowledgment of historical changes. Original evidence is preserved; unselected and future changes remain reviewable.
+
+### Validation limits
+
+- No new full-day resource measurement or full Backblaze backup validation is claimed. The resource and backup limitations documented with 5.1.7 build 5147 remain open.
+
 ## [5.1.7 build 5147] - 2026-12-14
 
 - Move volume classification off the ES reader and bound mount generations.

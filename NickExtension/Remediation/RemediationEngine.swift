@@ -234,7 +234,8 @@ final class RemediationEngine {
         pid:         Int32,
         processIdentity: ProcessInstanceIdentity?,
         actorAuditToken: audit_token_t,
-        terminateProcess: Bool = true
+        terminateProcess: Bool = true,
+        sourceEventID: UUID? = nil
     ) -> RemediationReport {
         var actions: [RemediationAction] = []
 
@@ -281,7 +282,9 @@ final class RemediationEngine {
             threatPath:       threatPath,
             threatName:       threatName,
             quarantineRecord: record,
-            actions:          actions
+            actions:          actions,
+            sourceEventID: sourceEventID,
+            sourceSHA256: hash
         )
 
         let succeeded = actions.filter(\.success).count

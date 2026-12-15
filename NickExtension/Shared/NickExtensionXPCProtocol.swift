@@ -573,6 +573,9 @@ enum IncidentStoreWritePolicy {
     /// privileged health file directly.
     func getExtensionHealth(reply: @escaping (Data) -> Void)
 
+    /// Read-only Apple XProtect installed/offered versions; no caller-supplied command.
+    func getXProtectAudit(reply: @escaping (Data) -> Void)
+
     /// Registers one user-clicked, process-instance-bound Storage operation.
     func registerStorageOperation(_ payload: Data, reply: @escaping (Bool) -> Void)
 
@@ -690,6 +693,9 @@ enum IncidentStoreWritePolicy {
     /// Returns the authoritative root-owned set of pending integrity changes.
     /// This rehydrates the UI after either side of the XPC connection restarts.
     func getPendingFIMViolations(reply: @escaping (Data) -> Void)
+
+    func prepareFIMReview(ids: [String], reply: @escaping (Data?) -> Void)
+    func acknowledgeFIMReview(id: String, authorizationExternalForm: Data?, reply: @escaping (Bool) -> Void)
 
     /// Accepts one durable FIM violation and advances its baseline only when
     /// the current file still matches the reviewed evidence.

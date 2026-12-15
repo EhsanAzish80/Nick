@@ -78,6 +78,17 @@ final class UserFacingAlertBuilder: Sendable {
                 severity: .warning, actions: [.showDetails]
             )
         }
+        if alert.isLegacyXProtectAgeOnly {
+            return AlertPattern(headline: alert.presentationTitle,
+                explanation: alert.presentationExplanation, assessment: "Earlier assessment corrected",
+                recommendedAction: alert.presentationRecommendedAction,
+                severity: .safe, actions: [.showDetails, .dismiss])
+        }
+        if !signals.isEmpty && signals.allSatisfy({ $0.source == .systemAudit }) {
+            return AlertPattern(headline: alert.title, explanation: alert.description,
+                assessment: "System setting needs review", recommendedAction: alert.recommendedAction,
+                actions: [.showDetails, .dismiss])
+        }
         if alert.isCredentialObservationPressureOnly {
             return AlertPattern(
                 headline: alert.title,

@@ -301,6 +301,9 @@ public struct RemediationReport: Codable, Sendable {
     public let quarantineRecord: QuarantineRecord?
     public let actions: [RemediationAction]
     public var writer: WriterContainment? = nil
+    /// Already-scanned identity retained even when quarantine fails.
+    public var sourceEventID: UUID? = nil
+    public var sourceSHA256: String? = nil
 
     /// Persist the behavioral finding before acting. The only containment
     /// capability supplied to this path accepts the identity of the writer.
@@ -362,7 +365,7 @@ public struct RemediationAction: Codable, Sendable {
 
 /// A File Integrity Monitor event: a monitored path was created, modified, or deleted.
 /// Serialised as JSON and passed over XPC.
-public struct IntegrityViolation: Codable, Sendable, Identifiable {
+public struct IntegrityViolation: Codable, Sendable, Identifiable, Equatable {
 
     public enum ViolationType: String, Codable, Sendable {
         case modified   // hash changed from baseline
@@ -478,4 +481,18 @@ public enum FileIntegrityDeletionEvidence {
             "evidence": "created at \(created) and removed at \(removed) without review",
         ]
     }
+}
+
+/// Read-only preview created by the privileged monitor, bound to an exact set
+/// of pending records and the current state shown in the review sheet.
+public struct FIMReviewPreview: Codable, Sendable, Identifiable {
+    public struct FileState: Codable, Sendable {
+        public let path: String
+        /// nil means confirmed absent, never unreadable.
+        public let sha256: String?
+    }
+    public let id: UUID
+    public let preparedAt: Date
+    public let violations: [IntegrityViolation]
+    public let states: [FileState]
 }

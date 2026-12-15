@@ -6,7 +6,7 @@ import SwiftUI
 
 // MARK: - SimpleSection
 
-/// The Simple interface's destinations: four items plus Settings.
+/// Primary destinations plus Settings. Detailed integrity review is Advanced-only.
 enum SimpleSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     case home
     case scan
@@ -54,6 +54,7 @@ enum InterfaceModeRouting {
         case .smartScan, .scan:      .scan
         case .alerts, .quarantine:   .activity
         case .performance:           .storage
+        case .integrity:             .home
         case .settings:              .settings
         default:                     .home
         }
@@ -85,7 +86,7 @@ struct SimpleSidebar: View {
                     .tag(section)
             }
         }
-        // Settings sits at the bottom of the sidebar, apart from the four
+        // Settings sits at the bottom of the sidebar, apart from the
         // main destinations.
         .safeAreaInset(edge: .bottom) {
             Button { selection = .settings } label: {

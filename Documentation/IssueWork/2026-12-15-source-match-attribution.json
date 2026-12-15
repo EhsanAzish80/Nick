@@ -1,0 +1,332 @@
+{
+  "archive_sha256": "9b3d59fffaafb76bd9cd8fb133fe27dcf78bd2f9fb1f0a6a1ffed732a67dbf8a",
+  "archive_commit": "95b3e66ab0e446dc0bdc8fe11d7b93b6e9b01dda",
+  "archive_bytes": 17029120,
+  "method": "Vendored libyara in-memory scan; match offsets mapped to tar member ranges. No extraction or payload execution.",
+  "raw_rule_count": 30,
+  "verified_source_spans": [
+    {
+      "source": "Rules/community/macos_adware.yar",
+      "offset": 15768064,
+      "length": 2301,
+      "sha256": "6f98d7bf343447bd31cb1f8cbf1db4a869f7ffc17f4e6520b1261046f5511297"
+    },
+    {
+      "source": "Rules/community/macos_backdoors.yar",
+      "offset": 15771136,
+      "length": 2379,
+      "sha256": "f443c1442ac6f80f90b3c0d2b1fb6ffeefea882fd8f37ebdc53a110e2e1ee897"
+    },
+    {
+      "source": "Rules/community/macos_ransomware.yar",
+      "offset": 15774208,
+      "length": 2422,
+      "sha256": "a2aaede24f9110253e248e9ec0dea76ad5f3df1cff74adb0c08f52a610f85603"
+    },
+    {
+      "source": "Rules/community/macos_stealers.yar",
+      "offset": 15777280,
+      "length": 4390,
+      "sha256": "b9580fa55be3fc7c6054bf0f49466a5b24fd22f65730ac605e4b6e29568cfeb5"
+    },
+    {
+      "source": "Rules/families/eset.yar",
+      "offset": 15840256,
+      "length": 3524,
+      "sha256": "0cfadb49a24ec99b60ab6c1928b208becc73792c301f4ca7953f9484cff5b0b2"
+    },
+    {
+      "source": "Rules/families/neo23x0.yar",
+      "offset": 15846912,
+      "length": 35288,
+      "sha256": "36f382d852a1b251a1cea99dc98a617b266909a36f8ac8dc363a17a8a456b891"
+    },
+    {
+      "source": "Rules/families/sekoia_io.yar",
+      "offset": 15882752,
+      "length": 22371,
+      "sha256": "cce269b17f068e95165d2e8b78a5b94f486d8182bc6ec7f93c58ba9b446426d5"
+    },
+    {
+      "source": "Rules/families/volexity.yar",
+      "offset": 15905792,
+      "length": 19147,
+      "sha256": "56ccfe47e5f7fd312a1a5f3511849e6c0870202eca2822f5cd32da30163e70c4"
+    }
+  ],
+  "remaining_contextual_rules": [
+    {
+      "rule": "nick_email_office_macro_dropper",
+      "members": [
+        "Nick/Core/DeepScan/DeepScanner.swift",
+        "Rules/community/email_guard_day_one.yar"
+      ]
+    },
+    {
+      "rule": "macos_launchagent_install",
+      "members": [
+        "Documentation/SECURITY_AUDIT.md",
+        "Nick/Core/PersistenceWatcher/PlistParser.swift",
+        "Nick/Models/PersistenceItem.swift",
+        "Rules/community/email_guard_day_one.yar"
+      ]
+    },
+    {
+      "rule": "macos_browser_credential_theft",
+      "members": [
+        "Documentation/5.1.1-HISTORY-REVIEW-2026-11-13.md",
+        "Documentation/5.1.1-VALIDATION-HISTORY.md",
+        "Documentation/5.1.2-FOLLOWUP.md",
+        "Nick/Core/PerformanceEngine/BrowserDetector.swift",
+        "Nick/Core/ProcessMonitor/ParentChainAnalyzer.swift",
+        "NickTests/CredentialAccessPolicyTests.swift"
+      ]
+    }
+  ],
+  "raw_attribution": [
+    {
+      "rule": "nick_email_office_macro_dropper",
+      "compiled_source": "Rules/community/email_guard_day_one.yar",
+      "members": [
+        "Nick/Core/DeepScan/DeepScanner.swift",
+        "Rules/community/email_guard_day_one.yar"
+      ]
+    },
+    {
+      "rule": "macos_browser_extension_inject",
+      "compiled_source": "Rules/community/macos_adware.yar",
+      "members": [
+        "Rules/community/macos_adware.yar"
+      ]
+    },
+    {
+      "rule": "macos_dns_hijack",
+      "compiled_source": "Rules/community/macos_adware.yar",
+      "members": [
+        "Rules/community/macos_adware.yar"
+      ]
+    },
+    {
+      "rule": "macos_network_proxy_intercept",
+      "compiled_source": "Rules/community/macos_adware.yar",
+      "members": [
+        "Rules/community/macos_adware.yar"
+      ]
+    },
+    {
+      "rule": "macos_reverse_shell",
+      "compiled_source": "Rules/community/macos_backdoors.yar",
+      "members": [
+        "Rules/community/macos_backdoors.yar"
+      ]
+    },
+    {
+      "rule": "macos_launchagent_install",
+      "compiled_source": "Rules/community/macos_backdoors.yar",
+      "members": [
+        "Documentation/SECURITY_AUDIT.md",
+        "Nick/Core/PersistenceWatcher/PlistParser.swift",
+        "Nick/Models/PersistenceItem.swift",
+        "Rules/community/email_guard_day_one.yar"
+      ]
+    },
+    {
+      "rule": "macos_dylib_injection",
+      "compiled_source": "Rules/community/macos_backdoors.yar",
+      "members": [
+        "Nick/App/AppDelegate.swift",
+        "Rules/community/macos_backdoors.yar"
+      ]
+    },
+    {
+      "rule": "macos_ransom_note",
+      "compiled_source": "Rules/community/macos_ransomware.yar",
+      "members": [
+        "Rules/community/macos_ransomware.yar"
+      ]
+    },
+    {
+      "rule": "macos_backup_deletion",
+      "compiled_source": "Rules/community/macos_ransomware.yar",
+      "members": [
+        "Rules/community/macos_ransomware.yar"
+      ]
+    },
+    {
+      "rule": "macos_mass_file_rename",
+      "compiled_source": "Rules/community/macos_ransomware.yar",
+      "members": [
+        "Documentation/5.1.1-VALIDATION-HISTORY.md",
+        "NickExtension/Behavioral/BehaviorTracker.swift",
+        "NickExtension/Ransomware/RansomwareDetector.swift",
+        "Rules/community/macos_ransomware.yar"
+      ]
+    },
+    {
+      "rule": "macos_shadow_copy_delete",
+      "compiled_source": "Rules/community/macos_ransomware.yar",
+      "members": [
+        "Rules/community/macos_ransomware.yar"
+      ]
+    },
+    {
+      "rule": "macos_keychain_access",
+      "compiled_source": "Rules/community/macos_stealers.yar",
+      "members": [
+        "Documentation/Diagnostics/DIAGNOSTICS-5117.md",
+        "NickTests/Core/ThreatCorrelatorTests.swift",
+        "Rules/community/macos_stealers.yar"
+      ]
+    },
+    {
+      "rule": "macos_browser_credential_theft",
+      "compiled_source": "Rules/community/macos_stealers.yar",
+      "members": [
+        "Documentation/5.1.1-HISTORY-REVIEW-2026-11-13.md",
+        "Documentation/5.1.1-VALIDATION-HISTORY.md",
+        "Documentation/5.1.2-FOLLOWUP.md",
+        "Nick/Core/PerformanceEngine/BrowserDetector.swift",
+        "Nick/Core/ProcessMonitor/ParentChainAnalyzer.swift",
+        "NickTests/CredentialAccessPolicyTests.swift",
+        "Rules/community/macos_stealers.yar"
+      ]
+    },
+    {
+      "rule": "macos_screenshot_capture",
+      "compiled_source": "Rules/community/macos_stealers.yar",
+      "members": [
+        "Rules/community/macos_stealers.yar"
+      ]
+    },
+    {
+      "rule": "macos_icloud_token_theft",
+      "compiled_source": "Rules/community/macos_stealers.yar",
+      "members": [
+        "Documentation/5.1.1-VALIDATION-HISTORY.md",
+        "Rules/community/macos_stealers.yar"
+      ]
+    },
+    {
+      "rule": "macos_stealer_password_prompt",
+      "compiled_source": "Rules/community/macos_stealers.yar",
+      "members": [
+        "NickTests/CredentialAccessPolicyTests.swift",
+        "Rules/community/macos_stealers.yar"
+      ]
+    },
+    {
+      "rule": "macos_stealer_credential_harvest",
+      "compiled_source": "Rules/community/macos_stealers.yar",
+      "members": [
+        "Documentation/5.1.1-VALIDATION-HISTORY.md",
+        "NickTests/Core/ThreatCorrelatorTests.swift",
+        "NickTests/CredentialAccessPolicyTests.swift",
+        "Rules/community/macos_stealers.yar"
+      ]
+    },
+    {
+      "rule": "ESET_Keydnap_Downloader",
+      "compiled_source": "Rules/families/eset.yar",
+      "members": [
+        "Rules/families/eset.yar"
+      ]
+    },
+    {
+      "rule": "ESET_Keydnap_Backdoor",
+      "compiled_source": "Rules/families/eset.yar",
+      "members": [
+        "Rules/families/eset.yar"
+      ]
+    },
+    {
+      "rule": "SIGNATURE_BASE_APT_Equation_Group_Op_Triangulation_Triangledb_Implant_Jun23_1",
+      "compiled_source": "Rules/families/neo23x0.yar",
+      "members": [
+        "Rules/families/neo23x0.yar"
+      ]
+    },
+    {
+      "rule": "SIGNATURE_BASE_MAL_RANSOM_LNX_Macos_Lockbit_Apr23_1",
+      "compiled_source": "Rules/families/neo23x0.yar",
+      "members": [
+        "NickExtension/EventHandler.swift",
+        "Rules/families/neo23x0.yar"
+      ]
+    },
+    {
+      "rule": "SIGNATURE_BASE_MAL_RANSOM_Lockbit_Locker_LOG_Apr23_1",
+      "compiled_source": "Rules/families/neo23x0.yar",
+      "members": [
+        "Rules/families/neo23x0.yar"
+      ]
+    },
+    {
+      "rule": "SIGNATURE_BASE_MAL_RANSOM_Lockbit_Forensicartifacts_Apr23_1",
+      "compiled_source": "Rules/families/neo23x0.yar",
+      "members": [
+        "Rules/families/neo23x0.yar"
+      ]
+    },
+    {
+      "rule": "SIGNATURE_BASE_OSX_Backdoor_Bella",
+      "compiled_source": "Rules/families/neo23x0.yar",
+      "members": [
+        "Documentation/SECURITY_AUDIT.md",
+        "Models/Training/generate_training_data.py",
+        "Models/Training/train_model.py",
+        "Nick/Core/NetworkAnalyzer/ConnectionScanner.swift",
+        "NickTests/InteractiveShellPipelinePolicyTests.swift",
+        "Rules/families/neo23x0.yar",
+        "Scripts/build-vendored-libyara.sh",
+        "Scripts/candidate_gate.py",
+        "Scripts/diagnostics/backup-repro/io_worker.py",
+        "Scripts/diagnostics/backup-repro/repro.py",
+        "Scripts/diagnostics/backup-repro/validate_harness.py"
+      ]
+    },
+    {
+      "rule": "SIGNATURE_BASE_OSX_Backdoor_Evilosx",
+      "compiled_source": "Rules/families/neo23x0.yar",
+      "members": [
+        "Nick/Core/ProcessMonitor/LOLBinDetector.swift",
+        "NickTests/InteractiveShellPipelinePolicyTests.swift",
+        "Rules/families/neo23x0.yar"
+      ]
+    },
+    {
+      "rule": "SEKOIA_Downloader_Mac_Rustbucket_Swiftloader",
+      "compiled_source": "Rules/families/sekoia_io.yar",
+      "members": [
+        "Rules/families/sekoia_io.yar"
+      ]
+    },
+    {
+      "rule": "VOLEXITY_Apt_Malware_Macos_Reloadext_Installer",
+      "compiled_source": "Rules/families/volexity.yar",
+      "members": [
+        "Rules/families/volexity.yar"
+      ]
+    },
+    {
+      "rule": "VOLEXITY_Apt_Malware_Macos_Gimmick",
+      "compiled_source": "Rules/families/volexity.yar",
+      "members": [
+        "Rules/families/volexity.yar"
+      ]
+    },
+    {
+      "rule": "VOLEXITY_Apt_Malware_Macos_Vpnclient_Cc_Oct23",
+      "compiled_source": "Rules/families/volexity.yar",
+      "members": [
+        "Rules/families/volexity.yar"
+      ]
+    },
+    {
+      "rule": "VOLEXITY_Apt_Malware_Any_Macma_A",
+      "compiled_source": "Rules/families/volexity.yar",
+      "members": [
+        "Rules/families/volexity.yar"
+      ]
+    }
+  ]
+}

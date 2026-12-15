@@ -121,6 +121,7 @@ struct SimpleMacSetting: Identifiable, Equatable {
 
     var explanation: String {
         if state == .unknown {
+            if check == .xprotect { return "Nick couldn’t verify whether Apple offers newer definitions. See XProtect details in System Audit." }
             return check == .remoteLogin
                 ? "Nick couldn’t read whether Remote Login is on or off. Check System Settings → General → Sharing."
                 : "Nick couldn’t verify this setting."
@@ -135,7 +136,7 @@ struct SimpleMacSetting: Identifiable, Equatable {
         case .firewall:         "Blocks unwanted incoming connections."
         case .firewallStealth:  "Makes your Mac harder to find on public Wi-Fi."
         case .automaticUpdates: "Installs Apple’s security fixes for you."
-        case .xprotect:         "Apple’s built-in list of known malware is up to date."
+        case .xprotect:         state == .ok ? "Installed definitions match Apple’s update check." : "Apple’s update check reports newer definitions. Open Software Update to review."
         case .remoteLogin:
             state == .ok
                 ? "Other computers can’t sign in to this Mac."

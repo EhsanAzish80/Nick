@@ -543,6 +543,22 @@ public final class ExtensionXPCClient: NSObject {
         }
     }
 
+    /// Optional with older extensions: timeout/errors are unverified, never current.
+    func fetchXProtectAudit() async -> XProtectAuditEvidence? {
+        // Never send an unknown selector to an older installed extension.
+        guard extensionHealth?["xprotectAuditSupported"] as? Bool == true,
+              let connection else { return nil }
+        let data: Data = await withCheckedContinuation { continuation in
+            let reply = OneShotDataReply { continuation.resume(returning: $0) }
+            guard let proxy = connection.remoteObjectProxyWithErrorHandler({ _ in reply.resolve(Data()) })
+                as? NickExtensionXPCProtocol else { reply.resolve(Data()); return }
+            proxy.getXProtectAudit { reply.resolve($0) }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10) { reply.resolve(Data()) }
+        }
+        guard self.connection === connection, data.count <= 8192 else { return nil }
+        return try? JSONDecoder().decode(XProtectAuditEvidence.self, from: data)
+    }
+
     public func refreshExtensionHealth() async {
         guard let connection else {
             extensionHealth = nil
@@ -1689,6 +1705,34 @@ public final class ExtensionXPCClient: NSObject {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10) { reply.resolve(false) }
     }
 
+    func prepareFIMReview(ids: [UUID], completion: @escaping @MainActor (FIMReviewPreview?) -> Void) {
+        guard let proxy = extensionProxy() else { completion(nil); return }
+        let reply = MainActorOneShot<Data?>(completion: { data in
+            completion(data.flatMap { try? JSONDecoder().decode(FIMReviewPreview.self, from: $0) })
+        })
+        proxy.prepareFIMReview(ids: ids.map(\.uuidString)) { reply.resolve($0) }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15) { reply.resolve(nil) }
+    }
+
+    func acknowledgeFIMReview(_ preview: FIMReviewPreview, completion: @escaping @MainActor (Bool) -> Void) {
+        guard let proxy = extensionProxy(), let authorization = requestProtectionModificationAuthorization() else {
+            completion(false); return
+        }
+        let reply = MainActorOneShot<Bool>(completion: { [weak self] accepted in
+            guard let self else { completion(false); return }
+            self.finishProtectionAuthorization(authorization)
+            if accepted {
+                for record in preview.violations {
+                    self.integrityViolations.removeAll { $0.id == record.id }
+                    self.applyOrDeferIntegrityAcknowledgement(record.id)
+                }
+            }
+            completion(accepted)
+        })
+        proxy.acknowledgeFIMReview(id: preview.id.uuidString, authorizationExternalForm: authorization) { reply.resolve($0) }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15) { reply.resolve(false) }
+    }
+
     public func acknowledgeFIMViolation(
         id: UUID,
         completion: @escaping @MainActor (Bool) -> Void
@@ -2240,12 +2284,13 @@ struct ExtensionFinding: Sendable {
             context: ThreatSignalContext(
                 fileInfo: FileInfo(
                     path: report.threatPath,
-                    sha256Hash: nil,
+                    sha256Hash: report.sourceSHA256,
                     entropy: nil,
                     signingStatus: nil,
                     sizeBytes: nil
                 ),
                 metadata: [
+                    "sourceEventID": report.sourceEventID?.uuidString ?? "",
                     "reason": "endpoint_remediation",
                     "rule": "endpoint_remediation",
                     "ruleTier": "protected",
