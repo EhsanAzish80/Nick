@@ -877,6 +877,21 @@ extension ESXPCServer: NickExtensionXPCProtocol {
         reply(data)
     }
 
+    func prepareFIMReview(ids: [String], reply: @escaping (Data?) -> Void) {
+        guard ids.count <= 1000, let monitor = ESXPCServer.fimMonitorRef else { reply(nil); return }
+        let parsed = ids.compactMap(UUID.init(uuidString:))
+        guard parsed.count == ids.count else { reply(nil); return }
+        DispatchQueue.global(qos: .utility).async {
+            reply(monitor.prepareReview(ids: parsed).flatMap { try? JSONEncoder().encode($0) })
+        }
+    }
+
+    func acknowledgeFIMReview(id: String, authorizationExternalForm: Data?, reply: @escaping (Bool) -> Void) {
+        guard let id = UUID(uuidString: id), let monitor = ESXPCServer.fimMonitorRef,
+              verifyProtectionAuthorization(authorizationExternalForm) else { reply(false); return }
+        DispatchQueue.global(qos: .utility).async { reply(monitor.acknowledgeReview(id: id)) }
+    }
+
     func acknowledgeFIMViolation(
         id: String,
         authorizationExternalForm: Data?,

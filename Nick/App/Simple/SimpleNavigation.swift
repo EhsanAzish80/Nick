@@ -6,13 +6,14 @@ import SwiftUI
 
 // MARK: - SimpleSection
 
-/// The Simple interface's destinations: four items plus Settings.
+/// Primary destinations plus Settings; File Integrity is available in either mode.
 enum SimpleSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     case home
     case scan
     case activity
     case protection
     case storage
+    case integrity
     case settings
 
     var id: String { rawValue }
@@ -24,6 +25,7 @@ enum SimpleSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .activity:   "Activity"
         case .protection: "Protection"
         case .storage:    "Storage"
+        case .integrity:  "File Integrity"
         case .settings:   "Settings"
         }
     }
@@ -35,12 +37,13 @@ enum SimpleSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .activity:   "bell"
         case .protection: "slider.horizontal.3"
         case .storage:    "internaldrive"
+        case .integrity:  "doc.badge.clock"
         case .settings:   "gearshape"
         }
     }
 
     /// The main destinations (Settings sits at the bottom).
-    static let primary: [SimpleSection] = [.home, .scan, .activity, .protection, .storage]
+    static let primary: [SimpleSection] = [.home, .scan, .activity, .protection, .integrity, .storage]
 }
 
 // MARK: - Mode switch routing
@@ -54,6 +57,7 @@ enum InterfaceModeRouting {
         case .smartScan, .scan:      .scan
         case .alerts, .quarantine:   .activity
         case .performance:           .storage
+        case .integrity:             .integrity
         case .settings:              .settings
         default:                     .home
         }
@@ -66,6 +70,7 @@ enum InterfaceModeRouting {
         case .activity:   .alerts
         case .protection: .settings
         case .storage:    .performance
+        case .integrity:  .integrity
         case .settings:   .settings
         }
     }
@@ -85,7 +90,7 @@ struct SimpleSidebar: View {
                     .tag(section)
             }
         }
-        // Settings sits at the bottom of the sidebar, apart from the four
+        // Settings sits at the bottom of the sidebar, apart from the
         // main destinations.
         .safeAreaInset(edge: .bottom) {
             Button { selection = .settings } label: {

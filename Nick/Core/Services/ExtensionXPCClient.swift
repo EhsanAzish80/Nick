@@ -1689,6 +1689,34 @@ public final class ExtensionXPCClient: NSObject {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10) { reply.resolve(false) }
     }
 
+    func prepareFIMReview(ids: [UUID], completion: @escaping @MainActor (FIMReviewPreview?) -> Void) {
+        guard let proxy = extensionProxy() else { completion(nil); return }
+        let reply = MainActorOneShot<Data?>(completion: { data in
+            completion(data.flatMap { try? JSONDecoder().decode(FIMReviewPreview.self, from: $0) })
+        })
+        proxy.prepareFIMReview(ids: ids.map(\.uuidString)) { reply.resolve($0) }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15) { reply.resolve(nil) }
+    }
+
+    func acknowledgeFIMReview(_ preview: FIMReviewPreview, completion: @escaping @MainActor (Bool) -> Void) {
+        guard let proxy = extensionProxy(), let authorization = requestProtectionModificationAuthorization() else {
+            completion(false); return
+        }
+        let reply = MainActorOneShot<Bool>(completion: { [weak self] accepted in
+            guard let self else { completion(false); return }
+            self.finishProtectionAuthorization(authorization)
+            if accepted {
+                for record in preview.violations {
+                    self.integrityViolations.removeAll { $0.id == record.id }
+                    self.applyOrDeferIntegrityAcknowledgement(record.id)
+                }
+            }
+            completion(accepted)
+        })
+        proxy.acknowledgeFIMReview(id: preview.id.uuidString, authorizationExternalForm: authorization) { reply.resolve($0) }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15) { reply.resolve(false) }
+    }
+
     public func acknowledgeFIMViolation(
         id: UUID,
         completion: @escaping @MainActor (Bool) -> Void

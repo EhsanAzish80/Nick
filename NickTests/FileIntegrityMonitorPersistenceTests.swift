@@ -7,6 +7,126 @@ import XCTest
 @testable import Nick
 
 final class FileIntegrityMonitorPersistenceTests: XCTestCase {
+    func testReviewedBatchSurvivesInterruptedPendingCleanup() throws {
+        try Data("original".utf8).write(to: file)
+        let service = monitor()
+        XCTAssertTrue(service.buildBaseline())
+        try Data("changed".utf8).write(to: file)
+        let finding = try XCTUnwrap(service.check(path: file.path))
+        let review = try XCTUnwrap(service.prepareReview(ids: [finding.id]))
+        let stale = try Data(contentsOf: pending)
+        try fm.removeItem(at: pending)
+        try fm.createDirectory(at: pending, withIntermediateDirectories: false)
+        XCTAssertTrue(service.acknowledgeReview(id: review.id))
+        try fm.removeItem(at: pending)
+        try stale.write(to: pending)
+        XCTAssertEqual(monitor().pendingViolationCount, 0)
+        let history = try JSONDecoder().decode([FIMReviewPreview].self,
+            from: Data(contentsOf: URL(fileURLWithPath: pending.path + ".review-history")))
+        XCTAssertEqual(history.first?.violations, [finding])
+    }
+
+    func testReviewedBatchBaselineFailureDoesNotRemovePendingEvidence() throws {
+        try Data("original".utf8).write(to: file)
+        let service = monitor()
+        XCTAssertTrue(service.buildBaseline())
+        try Data("changed".utf8).write(to: file)
+        let finding = try XCTUnwrap(service.check(path: file.path))
+        let review = try XCTUnwrap(service.prepareReview(ids: [finding.id]))
+        let saved = try Data(contentsOf: baseline)
+        try fm.removeItem(at: baseline)
+        try fm.createDirectory(at: baseline, withIntermediateDirectories: false)
+        XCTAssertFalse(service.acknowledgeReview(id: review.id))
+        XCTAssertEqual(service.pendingViolationSnapshot(), [finding])
+        try fm.removeItem(at: baseline)
+        try saved.write(to: baseline)
+        XCTAssertEqual(monitor().pendingViolationSnapshot(), [finding])
+    }
+
+    func testReviewCannotRetireEvidenceWhenHistoryCannotBeSaved() throws {
+        try Data("original".utf8).write(to: file)
+        let service = monitor()
+        XCTAssertTrue(service.buildBaseline())
+        try Data("modified".utf8).write(to: file)
+        let finding = try XCTUnwrap(service.check(path: file.path))
+        let review = try XCTUnwrap(service.prepareReview(ids: [finding.id]))
+        try fm.createDirectory(atPath: pending.path + ".review-history", withIntermediateDirectories: false)
+        XCTAssertFalse(service.acknowledgeReview(id: review.id))
+        XCTAssertEqual(service.pendingViolationSnapshot(), [finding])
+        XCTAssertEqual(monitor().pendingViolationSnapshot(), [finding])
+    }
+
+    func testHistoricalReviewAcceptsRestoredAndRemovedFilesButKeepsUnselectedEvidence() throws {
+        try Data("original".utf8).write(to: file)
+        let service = monitor()
+        XCTAssertTrue(service.buildBaseline())
+        try Data("temporary test change".utf8).write(to: file)
+        let modified = try XCTUnwrap(service.check(path: file.path))
+        try Data("original".utf8).write(to: file)
+        let createdFile = directory.appendingPathComponent("test.plist")
+        try Data("temporary fixture".utf8).write(to: createdFile)
+        let created = try XCTUnwrap(service.check(path: createdFile.path))
+        try fm.removeItem(at: createdFile)
+        let untouched = directory.appendingPathComponent("unreviewed.plist")
+        try Data("keep pending".utf8).write(to: untouched)
+        let other = try XCTUnwrap(service.check(path: untouched.path))
+        XCTAssertFalse(service.acknowledgeViolation(id: modified.id))
+        XCTAssertFalse(service.acknowledgeViolation(id: created.id))
+        XCTAssertFalse(service.buildBaseline(), "Pending changes must still block a whole-baseline rebuild")
+        let before = service.pendingViolationSnapshot()
+        let review = try XCTUnwrap(service.prepareReview(ids: [modified.id, created.id]))
+        XCTAssertEqual(Set(service.pendingViolationSnapshot().map(\.id)), Set(before.map(\.id)))
+        XCTAssertNil(review.states.first { $0.path == createdFile.path }?.sha256)
+        XCTAssertTrue(service.acknowledgeReview(id: review.id))
+        XCTAssertEqual(service.pendingViolationSnapshot().map(\.id), [other.id])
+        XCTAssertFalse(service.acknowledgeReview(id: review.id), "A review is single-use")
+        XCTAssertNil(service.check(path: file.path), "Only reviewed current state becomes the reference")
+        let history = try JSONDecoder().decode([FIMReviewPreview].self,
+            from: Data(contentsOf: URL(fileURLWithPath: pending.path + ".review-history")))
+        XCTAssertEqual(history.first?.violations, review.violations, "Original hashes, timestamps and IDs survive")
+        let restarted = monitor()
+        XCTAssertEqual(restarted.pendingViolationSnapshot().map(\.id), [other.id])
+        try Data("a future change".utf8).write(to: file)
+        XCTAssertNotNil(restarted.check(path: file.path), "Acknowledgment never suppresses future changes")
+    }
+
+    func testReviewRejectsChangedAgainExpiredUnknownAndUnreadableTargets() throws {
+        try Data("original".utf8).write(to: file)
+        let service = monitor()
+        XCTAssertTrue(service.buildBaseline())
+        try Data("review me".utf8).write(to: file)
+        let finding = try XCTUnwrap(service.check(path: file.path))
+        let review = try XCTUnwrap(service.prepareReview(ids: [finding.id]))
+        try Data("changed during review".utf8).write(to: file)
+        XCTAssertFalse(service.acknowledgeReview(id: review.id))
+        XCTAssertEqual(service.pendingViolationCount, 1)
+        XCTAssertNil(service.prepareReview(ids: [UUID()]))
+        XCTAssertNil(service.prepareReview(ids: [finding.id, finding.id]))
+        XCTAssertNil(service.prepareReview(ids: []))
+        let old = Date(timeIntervalSince1970: 100)
+        let expired = try XCTUnwrap(service.prepareReview(ids: [finding.id], now: old))
+        XCTAssertFalse(service.acknowledgeReview(id: expired.id, now: old.addingTimeInterval(301)))
+        try fm.removeItem(at: file)
+        try fm.createDirectory(at: file, withIntermediateDirectories: false)
+        XCTAssertNil(service.prepareReview(ids: [finding.id]), "Unreadable/non-file never means absent")
+        XCTAssertEqual(service.pendingViolationCount, 1)
+    }
+
+    func testReviewDoesNotConsumeNewEvidenceArrivingAfterPreview() throws {
+        try Data("original".utf8).write(to: file)
+        let service = monitor()
+        XCTAssertTrue(service.buildBaseline())
+        try Data("first change".utf8).write(to: file)
+        let first = try XCTUnwrap(service.check(path: file.path))
+        let review = try XCTUnwrap(service.prepareReview(ids: [first.id]))
+        try Data("second change".utf8).write(to: file)
+        let second = try XCTUnwrap(service.check(path: file.path))
+        try Data("first change".utf8).write(to: file)
+        XCTAssertTrue(service.acknowledgeReview(id: review.id))
+        XCTAssertEqual(service.pendingViolationSnapshot().map(\.id), [second.id])
+    }
+
+
     private let fm = FileManager.default
     private var root: URL!
     private var file: URL { root.appendingPathComponent("profile") }

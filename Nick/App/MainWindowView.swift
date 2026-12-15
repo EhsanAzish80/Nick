@@ -30,6 +30,8 @@ private enum SystemPrefsURL {
 /// `.accessory` (menu-bar-only) when it closes.
 struct MainWindowView: View {
 
+    @Environment(ExtensionXPCClient.self) private var xpcClient
+
     @Environment(SecurityEngine.self) private var engine
     @Environment(NotificationNavigationRequest.self) private var notificationNavigation
     @Environment(\.openWindow) private var openWindow
@@ -228,6 +230,7 @@ struct MainWindowView: View {
 
             Section("MONITORS") {
                 SidebarNavItem(section: .systemAudit, isSelected: selectedSection == .systemAudit).tag(SidebarSection.systemAudit)
+                SidebarNavItem(section: .integrity, badge: xpcClient.integrityViolations.count, isSelected: selectedSection == .integrity).tag(SidebarSection.integrity)
                 SidebarNavItem(section: .network, isSelected: selectedSection == .network).tag(SidebarSection.network)
                 SidebarNavItem(section: .processes, isSelected: selectedSection == .processes).tag(SidebarSection.processes)
                 SidebarNavItem(section: .persistence, isSelected: selectedSection == .persistence).tag(SidebarSection.persistence)
@@ -255,6 +258,7 @@ struct MainWindowView: View {
         case .scan:        ScannerDetailView()
         case .quarantine:  QuarantineView()
         case .systemAudit: SystemAuditView()
+        case .integrity:   IntegrityView()
         case .network:     NetworkConnectionsView()
         case .processes:   ProcessListView()
         case .persistence: PersistenceDetailView()
@@ -275,6 +279,7 @@ struct MainWindowView: View {
         case .activity:   SimpleActivityView()
         case .protection: SimpleProtectionView()
         case .storage:    PerformanceView()
+        case .integrity:  IntegrityView()
         case .settings:   SettingsView()
         }
     }
@@ -287,6 +292,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case scan        = "Scan"
     case quarantine  = "Quarantine"
     case systemAudit = "System Audit"
+    case integrity   = "File Integrity"
     case network     = "Network"
     case processes   = "Processes"
     case persistence = "Persistence"
@@ -307,6 +313,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case .scan:        return "doc.text.magnifyingglass"
         case .quarantine:  return "archivebox.fill"
         case .systemAudit: return "checkmark.shield"
+        case .integrity:   return "doc.badge.clock"
         case .network:     return "network"
         case .processes:   return "cpu"
         case .persistence: return "arrow.triangle.2.circlepath"
@@ -326,6 +333,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case .scan:        return Color(NSColor.systemGray)
         case .quarantine:  return .orange
         case .systemAudit: return .green
+        case .integrity:   return .teal
         case .network:     return .nickAccent
         case .processes:   return .purple
         case .persistence: return .orange
