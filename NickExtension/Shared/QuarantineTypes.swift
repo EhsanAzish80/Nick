@@ -301,6 +301,9 @@ public struct RemediationReport: Codable, Sendable {
     public let quarantineRecord: QuarantineRecord?
     public let actions: [RemediationAction]
     public var writer: WriterContainment? = nil
+    /// Already-scanned identity retained even when quarantine fails.
+    public var sourceEventID: UUID? = nil
+    public var sourceSHA256: String? = nil
 
     /// Persist the behavioral finding before acting. The only containment
     /// capability supplied to this path accepts the identity of the writer.

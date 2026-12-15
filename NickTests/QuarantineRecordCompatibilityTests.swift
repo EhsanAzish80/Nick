@@ -6,6 +6,22 @@ import XCTest
 @testable import Nick
 
 final class QuarantineRecordCompatibilityTests: XCTestCase {
+    func testLegacyRemediationDecodeAndNewEvidenceRoundTrip() throws {
+        let old = Data(#"{"timestamp":100,"threatPath":"/synthetic/archive","threatName":"fixture","actions":[]}"#.utf8)
+        var report = try JSONDecoder().decode(RemediationReport.self, from: old)
+        XCTAssertNil(report.sourceEventID)
+        XCTAssertNil(report.sourceSHA256)
+        report.sourceEventID = UUID()
+        report.sourceSHA256 = String(repeating: "a", count: 64)
+        let copy = try JSONDecoder().decode(RemediationReport.self, from: JSONEncoder().encode(report))
+        XCTAssertEqual(copy.sourceEventID, report.sourceEventID)
+        XCTAssertEqual(copy.sourceSHA256, report.sourceSHA256)
+        let finding = ExtensionFinding(report: copy)
+        XCTAssertEqual(finding.signal.fileInfo?.sha256Hash, report.sourceSHA256)
+        XCTAssertEqual(finding.signal.metadata["sourceEventID"], report.sourceEventID?.uuidString)
+    }
+
+
 
     func test_decodesLegacyRecordWithoutFileMetadata() throws {
         let id = UUID()

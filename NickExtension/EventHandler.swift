@@ -2874,7 +2874,8 @@ final class ESEventHandler {
             pid: pid,
             processIdentity: processIdentity,
             actorAuditToken: actorAuditToken,
-            terminateProcess: terminateProcess
+            terminateProcess: terminateProcess,
+            sourceEventID: threat.id
         )
         if let data = try? JSONEncoder().encode(report) {
             xpcServer?.sendRemediationToApp(data)

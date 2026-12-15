@@ -2284,12 +2284,13 @@ struct ExtensionFinding: Sendable {
             context: ThreatSignalContext(
                 fileInfo: FileInfo(
                     path: report.threatPath,
-                    sha256Hash: nil,
+                    sha256Hash: report.sourceSHA256,
                     entropy: nil,
                     signingStatus: nil,
                     sizeBytes: nil
                 ),
                 metadata: [
+                    "sourceEventID": report.sourceEventID?.uuidString ?? "",
                     "reason": "endpoint_remediation",
                     "rule": "endpoint_remediation",
                     "ruleTier": "protected",
