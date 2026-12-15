@@ -364,7 +364,7 @@ public struct RemediationAction: Codable, Sendable {
 
 /// A File Integrity Monitor event: a monitored path was created, modified, or deleted.
 /// Serialised as JSON and passed over XPC.
-public struct IntegrityViolation: Codable, Sendable, Identifiable {
+public struct IntegrityViolation: Codable, Sendable, Identifiable, Equatable {
 
     public enum ViolationType: String, Codable, Sendable {
         case modified   // hash changed from baseline
@@ -539,4 +539,18 @@ public struct LegacyReassessmentReceipt: Codable, Sendable {
                     sha256: hash, remediationFindingID: failureID,
                     detectionFindingID: candidate.0, sourceEventID: candidate.1.id)
     }
+}
+
+/// Read-only preview created by the privileged monitor, bound to an exact set
+/// of pending records and the current state shown in the review sheet.
+public struct FIMReviewPreview: Codable, Sendable, Identifiable {
+    public struct FileState: Codable, Sendable {
+        public let path: String
+        /// nil means confirmed absent, never unreadable.
+        public let sha256: String?
+    }
+    public let id: UUID
+    public let preparedAt: Date
+    public let violations: [IntegrityViolation]
+    public let states: [FileState]
 }

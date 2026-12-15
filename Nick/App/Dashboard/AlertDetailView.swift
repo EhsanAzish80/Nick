@@ -147,7 +147,7 @@ struct AlertDetailView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: NickSpacing.md) {
             VStack(alignment: .leading, spacing: NickSpacing.sm) {
-                Text(alert.title)
+                Text(alert.presentationTitle)
                     .font(.nickTitle)
                     .foregroundStyle(Color.textPrimary)
                     .lineLimit(2)
@@ -156,11 +156,11 @@ struct AlertDetailView: View {
                 HStack(spacing: NickSpacing.md) {
                     Text(displayStatus.rawValue)
                         .font(.nickCaption)
-                        .foregroundStyle(Color.statusRed)
+                        .foregroundStyle(alert.isLegacyXProtectAgeOnly ? Color.textSecondary : Color.statusRed)
                         .padding(.horizontal, NickSpacing.sm)
                         .padding(.vertical, NickSpacing.xs)
-                        .background(Color.statusRed.opacity(0.12), in: Capsule())
-                    Text(String(format: "Confidence: %.0f%%", alert.score * 100))
+                        .background((alert.isLegacyXProtectAgeOnly ? Color.textSecondary : Color.statusRed).opacity(0.12), in: Capsule())
+                    Text(String(format: alert.isLegacyXProtectAgeOnly ? "Original score: %.0f%%" : "Confidence: %.0f%%", alert.score * 100))
                         .font(.nickMono)
                         .foregroundStyle(Color.textSecondary)
                     Spacer()
@@ -188,9 +188,8 @@ struct AlertDetailView: View {
             Text("Description")
                 .font(.nickSubtitle)
                 .foregroundStyle(Color.textSecondary)
-            // Prefer the stored explanation — it's tailored to the specific
-            // threat. Fall back to the generic rule description if not yet generated.
-            Text(alert.explanation ?? alert.description)
+            // Apply evidence-backed presentation corrections without rewriting history.
+            Text(alert.presentationExplanation)
                 .font(.nickBody)
                 .foregroundStyle(Color.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -272,7 +271,7 @@ struct AlertDetailView: View {
                 Text("Recommended Action")
                     .font(.nickSubtitle)
                     .foregroundStyle(Color.textSecondary)
-                Text(alert.recommendedAction)
+                Text(alert.presentationRecommendedAction)
                     .font(.nickBody)
                     .foregroundStyle(Color.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)

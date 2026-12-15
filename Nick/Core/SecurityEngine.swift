@@ -506,7 +506,7 @@ final class SecurityEngine {
 
     // MARK: - Private
 
-    private let auditor    = SystemAuditor()
+    private let auditor: SystemAuditor
     private let persistence = PersistenceWatcher()
     private let procMon    = ProcessMonitor()
     private let netMon     = NetworkAnalyzer()
@@ -559,7 +559,9 @@ final class SecurityEngine {
     let endpointAvailability: @MainActor () -> EndpointHealth.Availability
 
     init(incidentSeenDefaults: UserDefaults = .standard,
-         endpointAvailability: @escaping @MainActor () -> EndpointHealth.Availability = { .unavailable }) {
+         endpointAvailability: @escaping @MainActor () -> EndpointHealth.Availability = { .unavailable },
+         xprotectProvider: @escaping @MainActor () async -> XProtectAuditEvidence? = { nil }) {
+        self.auditor = SystemAuditor(xprotectProvider: xprotectProvider)
         self.endpointAvailability = endpointAvailability
         incidentSeenStore = IncidentSeenStore(defaults: incidentSeenDefaults)
         incidentStore.configure(

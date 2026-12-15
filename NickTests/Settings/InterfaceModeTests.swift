@@ -54,6 +54,15 @@ final class InterfaceModeTests: XCTestCase {
 }
 
 final class InterfaceModeRoutingTests: XCTestCase {
+    func testIntegrityReviewOrderIsStableForEqualTimestamps() {
+        let date = Date(timeIntervalSince1970: 100)
+        let a = IntegrityViolation(path: "/synthetic/a", violationType: .created,
+            expectedHash: nil, actualHash: "a", timestamp: date)
+        let b = IntegrityViolation(path: "/synthetic/b", violationType: .created,
+            expectedHash: nil, actualHash: "b", timestamp: date)
+        XCTAssertEqual(IntegrityReviewGroup.group([b, a]).map(\.id), IntegrityReviewGroup.group([a, b]).map(\.id))
+    }
+
 
     func test_advancedToSimpleKeepsEquivalentPage() {
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .overview), .home)
@@ -63,6 +72,7 @@ final class InterfaceModeRoutingTests: XCTestCase {
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .quarantine), .activity)
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .performance), .storage)
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .settings), .settings)
+        XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .integrity), .home)
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .processes), .home)
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: nil), .home)
     }

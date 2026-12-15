@@ -58,6 +58,9 @@ enum IncidentDisplayStatus: String, Equatable, Sendable {
             } else {
                 self = .resolved
             }
+        } else if alert.isLegacyXProtectAgeOnly {
+            // Correct the unsupported assessment, preserving raw history and lifecycle.
+            self = .observed
         } else if alert.severity == .info {
             self = .observed
         } else if alert.hasProtectedEvidence || alert.isActionableUserFinding {

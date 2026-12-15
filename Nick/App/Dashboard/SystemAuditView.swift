@@ -22,11 +22,6 @@ struct SystemAuditView: View {
 
     @State private var isExporting   = false
     @State private var exportMessage: String?
-    @State private var fimActionMessage: String?
-    @State private var acknowledgingFIM = false
-    @State private var pendingFIMAcknowledgements: [UUID] = []
-    @State private var confirmFIMAcknowledgement = false
-    @State private var isRebuildingFIM = false
 
     // Separate XProtect result from the rest so it gets its own section.
     private var xprotectResult: SystemCheckResult? {
@@ -37,17 +32,6 @@ struct SystemAuditView: View {
     }
     private var passCount: Int { engine.auditResults.filter { $0.status == .pass }.count }
     private var issueCount: Int { engine.auditResults.filter { $0.status.requiresAttention }.count }
-
-    /// Days since last XProtect update — kept for the XProtect definitions display row only.
-    private var signatureAgeDays: Int {
-        guard let xp = xprotectResult else { return 0 }
-        let parts = xp.currentValue.components(separatedBy: " ")
-        if parts.count >= 4, parts[0] == "Version" {
-            let dStr = parts[3].replacingOccurrences(of: "d", with: "")
-            if let days = Int(dStr) { return days }
-        }
-        return 0
-    }
 
     private var blockedLast24h: Int {
         let cutoff = Date().addingTimeInterval(-86400)
@@ -150,7 +134,7 @@ struct SystemAuditView: View {
                                 .padding(.horizontal, 20)
 
                             VStack(spacing: 0) {
-                                ForEach(Array(xprotectRows(from: xp).enumerated()), id: \.offset) { idx, row in
+                                ForEach(Array(xp.xprotectDisplayRows.enumerated()), id: \.offset) { idx, row in
                                     if idx > 0 { Divider().padding(.leading, 20) }
                                     HStack {
                                         Text(row.label)
@@ -160,7 +144,7 @@ struct SystemAuditView: View {
                                         Text(row.value)
                                             .font(.system(size: 13))
                                             .foregroundStyle(
-                                                xp.status == .warning && row.label == "Last updated"
+                                                xp.status == .warning && row.label == "Update check"
                                                     ? Color.statusOrange
                                                     : Color.textSecondary
                                             )
@@ -184,8 +168,6 @@ struct SystemAuditView: View {
                         // MARK: - Privacy Monitor section
                         privacySection
 
-                        // MARK: - File Integrity section
-                        integritySection
                     }
                 }
             }
@@ -460,159 +442,7 @@ struct SystemAuditView: View {
         }
     }
 
-    // MARK: - File Integrity section
-
-    @ViewBuilder
-    private var integritySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("FILE INTEGRITY")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.textTertiary)
-                    .tracking(0.5)
-                Spacer()
-                Button("Acknowledge Reviewed…") {
-                    prepareFIMAcknowledgement(xpcClient.integrityViolations)
-                }
-                .buttonStyle(.link)
-                .disabled(acknowledgingFIM || isRebuildingFIM || xpcClient.integrityViolations.isEmpty)
-                Button("Rebuild Baseline") {
-                    rebuildFIMBaseline()
-                }
-                .buttonStyle(.link)
-                .disabled(isRebuildingFIM || acknowledgingFIM)
-                .help("Rebuilds the baseline only when all pending integrity changes have been reviewed.")
-                .accessibilityLabel("Rebuild file integrity baseline")
-            }
-            .padding(.horizontal, 20)
-
-            if xpcClient.integrityViolations.isEmpty {
-                Text("No integrity violations — all monitored paths are unchanged.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.textTertiary)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 24)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(IntegrityReviewGroup.group(xpcClient.integrityViolations).enumerated()),
-                            id: \.element.id) { idx, group in
-                        if idx > 0 { Divider().padding(.leading, 44) }
-                        let v = group.latest
-                        let createdOrModifiedIcon = v.violationType == .created ? "plus.circle" : "pencil"
-                        let violationIcon = v.violationType == .deleted ? "trash" : createdOrModifiedIcon
-                        HStack(spacing: 10) {
-                            Image(systemName: violationIcon)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Color.statusOrange)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(v.path)
-                                    .font(.system(size: 13, design: .monospaced))
-                                    .foregroundStyle(Color.textPrimary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Text(v.violationType.rawValue.capitalized)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color.textSecondary)
-                                if group.violations.count > 1 {
-                                    Text("\(group.violations.count) occurrences")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(Color.textSecondary)
-                                }
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text(Self.compactDateFormatter.string(from: v.timestamp))
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(Color.textTertiary)
-                                Button("Acknowledge") {
-                                    prepareFIMAcknowledgement(group.violations)
-                                }
-                                .buttonStyle(.link)
-                                .disabled(acknowledgingFIM || isRebuildingFIM)
-                                .accessibilityLabel("Acknowledge integrity change for \(v.path)")
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                    }
-                }
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.backgroundSecondary)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.borderSubtle, lineWidth: 0.5)
-                )
-                .padding(.horizontal, 20)
-            }
-            if let fimActionMessage {
-                Text(fimActionMessage)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.textSecondary)
-                    .padding(.horizontal, 20)
-            }
-            Spacer().frame(height: 24)
-        }
-        .confirmationDialog("Acknowledge reviewed changes?", isPresented: $confirmFIMAcknowledgement) {
-            Button("Acknowledge \(pendingFIMAcknowledgements.count) Changes") {
-                let ids = pendingFIMAcknowledgements
-                acknowledgingFIM = true
-                xpcClient.acknowledgeFIMViolations(ids: ids) { count in
-                    acknowledgingFIM = false
-                    fimActionMessage = "Acknowledged \(count) of \(ids.count) changes."
-                }
-            }
-        } message: {
-            Text("Continue only after reviewing the selected changes. Nick updates the baseline for accepted changes and leaves unaccepted records pending.")
-        }
-    }
-
-    private func prepareFIMAcknowledgement(_ violations: [IntegrityViolation]) {
-        pendingFIMAcknowledgements = violations.map(\.id)
-        confirmFIMAcknowledgement = true
-    }
-
-    private func rebuildFIMBaseline() {
-        isRebuildingFIM = true
-        fimActionMessage = nil
-        xpcClient.requestRebuildFIMBaseline { accepted in
-            Task { @MainActor in
-                isRebuildingFIM = false
-                fimActionMessage = accepted
-                    ? "Baseline rebuilt from the current files."
-                    : "Review and acknowledge pending changes before rebuilding."
-            }
-        }
-    }
-
     // MARK: - Helpers
-
-    private func xprotectRows(from result: SystemCheckResult) -> [(label: String, value: String)] {
-        // currentValue format: "Version 5345 (updated 9d ago)" or "Unreadable"
-        let parts = result.currentValue.components(separatedBy: " ")
-        var version = result.currentValue
-        var lastUpdated = "—"
-        if parts.count >= 4, parts[0] == "Version" {
-            version = parts[1]
-            let dStr = parts[3].replacingOccurrences(of: "d", with: "")
-            if let days = Int(dStr) {
-                if days == 0 {
-                    lastUpdated = "Today"
-                } else if days == 1 {
-                    lastUpdated = "Yesterday"
-                } else {
-                    lastUpdated = "\(days) days ago"
-                }
-            }
-        }
-        return [
-            ("Definition version", version),
-            ("Last updated", lastUpdated),
-            ("Provider", "Apple")
-        ]
-    }
 
     // MARK: - Empty State
 

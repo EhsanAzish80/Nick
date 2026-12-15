@@ -65,6 +65,12 @@ final class SystemAuditor: MonitorProtocol {
         category: "SystemAuditor"
     )
 
+    private let xprotectProvider: @MainActor () async -> XProtectAuditEvidence?
+
+    init(xprotectProvider: @escaping @MainActor () async -> XProtectAuditEvidence? = { nil }) {
+        self.xprotectProvider = xprotectProvider
+    }
+
     // MARK: - MonitorProtocol
 
     /// Runs all security checks once and stores the results.
@@ -293,36 +299,27 @@ final class SystemAuditor: MonitorProtocol {
     }
 
     private func checkXProtect() async -> SystemCheckResult {
-        let plistPath = "/Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Info.plist"
-        guard
-            let data = try? Data(contentsOf: URL(fileURLWithPath: plistPath)),
-            let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
-            let dict = plist as? [String: Any],
-            let versionString = dict["CFBundleShortVersionString"] as? String
-        else {
-            return SystemCheckResult(
-                id: UUID(), check: .xprotect, status: .unknown,
-                currentValue: "Unreadable", expectedValue: "Up to date",
-                description: "Could not read XProtect version. Full Disk Access may be required.",
-                recommendation: nil
-            )
+        let evidence = await xprotectProvider()
+        return Self.xprotectResult(evidence: evidence, now: Date())
+    }
+
+    nonisolated static func xprotectResult(evidence: XProtectAuditEvidence?, now: Date) -> SystemCheckResult {
+        let assessment = evidence?.assessment(at: now) ?? .unverified
+        let version = evidence?.installedVersion ?? "Unavailable"
+        let status: CheckStatus = assessment == .current ? .pass : (assessment == .updateAvailable ? .warning : .unknown)
+        let description: String
+        switch assessment {
+        case .current: description = "Installed XProtect definitions match the version returned by Apple’s update check."
+        case .updateAvailable: description = "Apple’s update check offers version \(evidence?.availableVersion ?? "Unavailable"); version \(version) is installed. This is an update recommendation, not a malware detection."
+        case .unverified: description = "Nick could not verify whether Apple offers newer XProtect definitions. A file’s age does not establish that definitions are outdated."
         }
-
-        // Check modification date of the bundle as a proxy for freshness
-        let attrs = try? FileManager.default.attributesOfItem(atPath: plistPath)
-        let modDate = attrs?[.modificationDate] as? Date ?? Date.distantPast
-        let daysSinceUpdate = Calendar.current.dateComponents([.day], from: modDate, to: Date()).day ?? 999
-        let isStale = daysSinceUpdate > 30
-
-        return SystemCheckResult(
-            id: UUID(),
-            check: .xprotect,
-            status: isStale ? .warning : .pass,
-            currentValue: "Version \(versionString) (updated \(daysSinceUpdate)d ago)",
-            expectedValue: "Updated within 30 days",
-            description: "XProtect provides signature-based malware detection. Definitions should stay current.",
-            recommendation: isStale ? "Ensure automatic updates are enabled so XProtect definitions are refreshed." : nil
-        )
+        return SystemCheckResult(id: UUID(), check: .xprotect, status: status,
+            currentValue: "Version \(version)", expectedValue: "Matches Apple’s offered version",
+            description: description,
+            recommendation: assessment == .updateAvailable
+                ? "Open System Settings → General → Software Update. Check that Install system data files and security updates is enabled."
+                : nil,
+            xprotectEvidence: evidence)
     }
 
     private func checkAutomaticUpdates() async -> SystemCheckResult {
