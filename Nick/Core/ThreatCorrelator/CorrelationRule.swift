@@ -580,6 +580,13 @@ struct CorrelationRule: Sendable {
             hardeningChecks.contains($0.metadata["check"] ?? "")
         }
         guard !matches.isEmpty else { return nil }
+        if matches.allSatisfy({ $0.metadata["check"] == "xprotect" }) {
+            return ThreatAlert(score: 0.50,
+                content: AlertContent(title: "XProtect update available",
+                    description: matches[0].description, severity: .medium,
+                    recommendedAction: "Open System Settings → General → Software Update. Check that Install system data files and security updates is enabled."),
+                contributingSignals: matches)
+        }
         let checks = matches.compactMap { $0.metadata["check"] }.joined(separator: ", ")
         return ThreatAlert(
             score: 0.50,

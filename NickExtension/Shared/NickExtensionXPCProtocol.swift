@@ -573,6 +573,9 @@ enum IncidentStoreWritePolicy {
     /// privileged health file directly.
     func getExtensionHealth(reply: @escaping (Data) -> Void)
 
+    /// Read-only Apple XProtect installed/offered versions; no caller-supplied command.
+    func getXProtectAudit(reply: @escaping (Data) -> Void)
+
     /// Registers one user-clicked, process-instance-bound Storage operation.
     func registerStorageOperation(_ payload: Data, reply: @escaping (Bool) -> Void)
 

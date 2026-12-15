@@ -66,6 +66,7 @@ final class ESXPCServer: NSObject {
         category: "XPCServer"
     )
 
+    private let xprotectAudit = XProtectAuditProbe()
     private var listener: NSXPCListener
     private var appConnections: [ObjectIdentifier: NSXPCConnection] = [:]
     private var authenticatedAppPIDs: Set<Int32> = []
@@ -418,11 +419,20 @@ extension ESXPCServer: NickExtensionXPCProtocol {
         reply(true)
     }
 
+    func getXProtectAudit(reply: @escaping (Data) -> Void) {
+        Task {
+            let evidence = await xprotectAudit.snapshot()
+            reply((try? JSONEncoder().encode(evidence)) ?? Data())
+        }
+    }
+
     func getExtensionHealth(reply: @escaping (Data) -> Void) {
         let path = "/Library/Application Support/com.ehsanazish.nick/extension_health.json"
         guard let stored = RegularFilePrefixReader.read(path: path, maximumBytes: ExtensionHealthPublication.maximumStoredBytes),
               let expanded = try? ExtensionHealthPublication.expandedJSON(stored) else { reply(Data()); return }
-        reply(expanded)
+        guard var object = try? JSONSerialization.jsonObject(with: expanded) as? [String: Any] else { reply(Data()); return }
+        object["xprotectAuditSupported"] = true
+        reply((try? JSONSerialization.data(withJSONObject: object)) ?? Data())
     }
 
     func registerStorageOperation(_ payload: Data, reply: @escaping (Bool) -> Void) {

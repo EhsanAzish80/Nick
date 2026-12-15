@@ -38,17 +38,6 @@ struct SystemAuditView: View {
     private var passCount: Int { engine.auditResults.filter { $0.status == .pass }.count }
     private var issueCount: Int { engine.auditResults.filter { $0.status.requiresAttention }.count }
 
-    /// Days since last XProtect update — kept for the XProtect definitions display row only.
-    private var signatureAgeDays: Int {
-        guard let xp = xprotectResult else { return 0 }
-        let parts = xp.currentValue.components(separatedBy: " ")
-        if parts.count >= 4, parts[0] == "Version" {
-            let dStr = parts[3].replacingOccurrences(of: "d", with: "")
-            if let days = Int(dStr) { return days }
-        }
-        return 0
-    }
-
     private var blockedLast24h: Int {
         let cutoff = Date().addingTimeInterval(-86400)
         let endpointBlocks = xpcClient.events.filter {
@@ -150,7 +139,7 @@ struct SystemAuditView: View {
                                 .padding(.horizontal, 20)
 
                             VStack(spacing: 0) {
-                                ForEach(Array(xprotectRows(from: xp).enumerated()), id: \.offset) { idx, row in
+                                ForEach(Array(xp.xprotectDisplayRows.enumerated()), id: \.offset) { idx, row in
                                     if idx > 0 { Divider().padding(.leading, 20) }
                                     HStack {
                                         Text(row.label)
@@ -160,7 +149,7 @@ struct SystemAuditView: View {
                                         Text(row.value)
                                             .font(.system(size: 13))
                                             .foregroundStyle(
-                                                xp.status == .warning && row.label == "Last updated"
+                                                xp.status == .warning && row.label == "Update check"
                                                     ? Color.statusOrange
                                                     : Color.textSecondary
                                             )
@@ -588,31 +577,6 @@ struct SystemAuditView: View {
     }
 
     // MARK: - Helpers
-
-    private func xprotectRows(from result: SystemCheckResult) -> [(label: String, value: String)] {
-        // currentValue format: "Version 5345 (updated 9d ago)" or "Unreadable"
-        let parts = result.currentValue.components(separatedBy: " ")
-        var version = result.currentValue
-        var lastUpdated = "—"
-        if parts.count >= 4, parts[0] == "Version" {
-            version = parts[1]
-            let dStr = parts[3].replacingOccurrences(of: "d", with: "")
-            if let days = Int(dStr) {
-                if days == 0 {
-                    lastUpdated = "Today"
-                } else if days == 1 {
-                    lastUpdated = "Yesterday"
-                } else {
-                    lastUpdated = "\(days) days ago"
-                }
-            }
-        }
-        return [
-            ("Definition version", version),
-            ("Last updated", lastUpdated),
-            ("Provider", "Apple")
-        ]
-    }
 
     // MARK: - Empty State
 
