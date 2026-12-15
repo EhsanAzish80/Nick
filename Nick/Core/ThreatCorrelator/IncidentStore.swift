@@ -908,6 +908,41 @@ final class IncidentStore {
         verdictLearningEnabled && learningKey(for: alert) != nil
     }
 
+    /// Legacy remediation records lack a digest. Pair only with a unique
+    /// detector digest for the same file, rule title and exact event timestamp.
+    func reassessmentTarget(for alert: ThreatAlert) -> (path: String, sha256: String)? {
+        if let target = alert.reviewedQuarantineTarget { return target }
+        guard let failure = alert.contributingSignals.first(where: {
+            $0.metadata["reason"] == "endpoint_remediation" && $0.metadata["remediationStatus"] == "quarantine-failed"
+        }), let path = failure.fileInfo?.path else { return nil }
+        var hashes = Set<String>()
+        for incident in incidents {
+            for signal in incident.alert.contributingSignals {
+                guard signal.metadata["reason"] == "endpoint_threat",
+                      signal.title == failure.title, signal.timestamp == failure.timestamp,
+                      signal.fileInfo?.path == path,
+                      let hash = signal.fileInfo?.sha256Hash?.lowercased(), hash.count == 64,
+                      hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { continue }
+                hashes.insert(hash)
+            }
+        }
+        guard hashes.count == 1, let hash = hashes.first else { return nil }
+        return (path, hash)
+    }
+
+    /// Called only after a fresh hash-bound extension scan and the existing
+    /// incident-action authorization. Original evidence and failures survive.
+    func recordVerifiedReassessment(alertID: UUID, expectedHash: String) {
+        guard let index = incidents.firstIndex(where: { $0.alert.id == alertID }),
+              reassessmentTarget(for: incidents[index].alert)?.sha256 == expectedHash else { return }
+        incidents[index].actions.append(IncidentActionRecord(
+            action: .resolved, actor: .user, timestamp: now(),
+            detail: "verified-clean-rescan-sha256:" + expectedHash))
+        incidents[index].state = .resolved
+        incidents[index].isVisible = true
+        persist()
+    }
+
     @discardableResult
     func recordQuarantineFailure(alertID: UUID, failure: QuarantineFailure) -> UInt64 {
         guard let index = incidents.firstIndex(where: { $0.alert.id == alertID }) else { return 0 }

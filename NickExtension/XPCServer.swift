@@ -792,6 +792,20 @@ extension ESXPCServer: NickExtensionXPCProtocol {
         ) == errSecSuccess
     }
 
+    func requestReassessFile(path: String, expectedSHA256: String, reply: @escaping (Bool) -> Void) {
+        let digest = expectedSHA256.lowercased()
+        guard path.hasPrefix("/"), digest.count == 64,
+              digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let scanner = ESXPCServer.fileScannerRef else { reply(false); return }
+        DispatchQueue.global(qos: .utility).async {
+            let result = scanner.scan(filePath: path, maximumBytes: Int64(KnownYARASourceEvidence.maximumBytes), bypassCache: true)
+            // The scanner validates its opened object's identity before storing
+            // the fresh verdict. A failure never installs an allow-once entry.
+            reply(result.patternScanCompleted && scanner.allPatternRulesLoaded
+                  && !result.isThreat && result.patternMatchCount == 0 && result.attachmentReviewRule == nil && result.hash == digest)
+        }
+    }
+
     func requestAllowFileOnce(
         path: String,
         authorizationExternalForm: Data?,

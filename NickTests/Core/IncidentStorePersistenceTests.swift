@@ -4,6 +4,38 @@ import UserNotifications
 
 final class IncidentStorePersistenceTests: XCTestCase {
     @MainActor
+    func testVerifiedReassessmentPreservesFailureHistoryAndRequiresMatchingDigest() throws {
+        let store = try privilegedStore(now: { Date(timeIntervalSince1970: 200) })
+        let hash = String(repeating: "a", count: 64)
+        func alert(reason: String, digest: String?, time: TimeInterval = 100) -> ThreatAlert {
+            var metadata = ["reason": reason, "ruleTier": "protected"]
+            if reason == "endpoint_remediation" { metadata["remediationStatus"] = "quarantine-failed" }
+            let signal = ThreatSignal(source: .filesystem, severity: .critical,
+                timestamp: Date(timeIntervalSince1970: time), title: "YARA:fixture", description: "Original evidence",
+                context: ThreatSignalContext(fileInfo: FileInfo(path: "/synthetic/archive", sha256Hash: digest, entropy: nil, signingStatus: nil, sizeBytes: nil), metadata: metadata))
+            return ThreatAlert(score: 0.98, content: .init(title: signal.title, description: signal.description,
+                severity: .critical, recommendedAction: "Review"), contributingSignals: [signal], timestamp: signal.timestamp)
+        }
+        let detection = alert(reason: "endpoint_threat", digest: hash)
+        let remediation = alert(reason: "endpoint_remediation", digest: nil)
+        _ = store.ingest([detection, remediation])
+        let failure = try XCTUnwrap(store.incidents.first { $0.alert.contributingSignals.first?.metadata["reason"] == "endpoint_remediation" })
+        XCTAssertEqual(failure.displayStatus, .remediationNeeded)
+        XCTAssertEqual(store.reassessmentTarget(for: failure.alert)?.sha256, hash)
+        XCTAssertNil(store.reassessmentTarget(for: alert(reason: "endpoint_remediation", digest: nil, time: 101)))
+        store.recordVerifiedReassessment(alertID: failure.alert.id, expectedHash: String(repeating: "b", count: 64))
+        XCTAssertEqual(store.incidents.first { $0.id == failure.id }?.displayStatus, .remediationNeeded)
+        store.recordVerifiedReassessment(alertID: failure.alert.id, expectedHash: hash)
+        let resolved = try XCTUnwrap(store.incidents.first { $0.id == failure.id })
+        XCTAssertEqual(resolved.displayStatus, .resolved)
+        XCTAssertFalse(resolved.requiresAttention)
+        XCTAssertEqual(resolved.alert, failure.alert, "Original JSON evidence is retained")
+        XCTAssertEqual(resolved.evidence, failure.evidence)
+        XCTAssertTrue(resolved.isVisible)
+        XCTAssertEqual(store.incidents.first { $0.alert.id == detection.id }?.displayStatus, .needsReview)
+    }
+
+    @MainActor
     func testUrgentFirstFindingSurvivesOlderSnapshotConfirmationButNotificationRetriesBatch() throws {
         let store = try privilegedStore()
         let first = store.ingest([try tamperAlert(operation: .unlink)])

@@ -2,6 +2,31 @@ import XCTest
 @testable import Nick
 
 final class EndpointFileScannerTests: XCTestCase {
+    func testFreshReassessmentBypassesOldDetectionWithoutInstallingAnAllowance() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("ordinary")
+        try Data("harmless reassessment fixture".utf8).write(to: file)
+        try Data("rule current_clean { condition: false }".utf8).write(to: root.appendingPathComponent("current.yar"))
+        let database = SignatureDatabase(path: root.appendingPathComponent("catalog.db").path, bundledCatalogURL: nil)
+        let engine = try YARAEngine(rulesDirectory: root.path)
+        let scanner = FileScanner(signatureDB: database, yaraEngine: engine)
+        let identity = try XCTUnwrap(FileIdentity(path: file.path))
+        let hash = try XCTUnwrap(scanner.contentHash(path: file.path))
+        scanner.cache.store(path: file.path, catalogRevision: database.catalogRevision,
+            identity: identity, hash: hash, isThreat: true, mayBlock: true, patternScanCompleted: true)
+        XCTAssertTrue(scanner.scan(filePath: file.path).isThreat)
+        let fresh = scanner.scan(filePath: file.path, bypassCache: true)
+        XCTAssertFalse(fresh.isThreat)
+        XCTAssertTrue(fresh.patternScanCompleted)
+        XCTAssertTrue(scanner.allPatternRulesLoaded)
+        XCTAssertEqual(fresh.hash, hash)
+        XCTAssertEqual(fresh.patternMatchCount, 0)
+        XCTAssertFalse(scanner.cache.consumeOneTimeAllowance(path: file.path, identity: identity))
+        XCTAssertFalse(try XCTUnwrap(scanner.cache.lookup(path: file.path, identity: identity)).isThreat)
+    }
+
     func testCommittedCatalogChangeRejectsLatePositiveAndNegativeScanWrites() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

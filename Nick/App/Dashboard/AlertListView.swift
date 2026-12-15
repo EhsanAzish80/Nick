@@ -539,6 +539,16 @@ private struct AlertRow: View {
 
     @ViewBuilder
     private var detectionSummary: some View {
+        if engine.canReassessDetection(alert) {
+            Button("Recheck Detection") {
+                quarantining = true
+                engine.reassessDetection(alert, using: xpcClient, scanFinished: { quarantining = false }) { clean in
+                    quarantining = false
+                    quarantineError = clean ? nil : "Nick could not confirm that the recorded content is clear. The finding remains actionable."
+                }
+            }
+            .disabled(quarantining)
+        }
         if let path = detectedFilePath, fileIsAvailable {
             VStack(alignment: .leading, spacing: NickSpacing.xs) {
                 Label("Detected file", systemImage: "doc.fill")

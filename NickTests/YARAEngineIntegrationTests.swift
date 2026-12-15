@@ -283,6 +283,55 @@ final class YARAEngineIntegrationTests: XCTestCase {
         print("Issue168 regression: exact archive SHA verified; rule source byte range \(sourceRange.lowerBound)..<\(sourceRange.upperBound); raw evidence retained, scoped heuristic corrected. No archive written.")
     }
 
+    func testIssue221Exact5148ArchiveAndMixedContent() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-C", root.path, "archive", "--format=tar", "95b3e66ab0e446dc0bdc8fe11d7b93b6e9b01dda"]
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        let archive = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        XCTAssertEqual(archive.count, 17_029_120)
+        XCTAssertEqual(SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined(),
+                       "9b3d59fffaafb76bd9cd8fb133fe27dcf78bd2f9fb1f0a6a1ffed732a67dbf8a")
+        let source = try issue168Source()
+        let engine = try makeEngine(rule: String(decoding: source, as: UTF8.self))
+        let name = "macos_stealer_credential_harvest"
+        let raw = try makeEngine(rule: String(decoding: source, as: UTF8.self)
+            .replacingOccurrences(of: name, with: "raw_issue221"), filename: "raw221.yar")
+        XCTAssertTrue(try raw.scanDataBlocking(archive, reportingPath: "memory-only-raw").contains { $0.ruleName == "raw_issue221" })
+        XCTAssertFalse(try engine.scanDataBlocking(archive, reportingPath: "memory-only-archive").contains { $0.ruleName == name })
+        let bundled = try YARAEngine(rulesDirectory: root.appendingPathComponent("Rules").path)
+        let bundledMatches = try bundled.scanDataBlocking(archive, reportingPath: "memory-only-all-rules")
+        XCTAssertFalse(bundledMatches.contains(where: KnownYARASourceEvidence.isAffected))
+        print("Issue221 exact archive, bundled rules: " + bundledMatches.map(\.ruleName).joined(separator: ","))
+        XCTAssertTrue(try engine.scanDataBlocking(archive + issue168Payload(), reportingPath: "memory-only-mixed").contains { $0.ruleName == name })
+
+        // Unlink while empty, before writing any signature-bearing bytes. The
+        // installed extension cannot encounter another named source archive.
+        let scratch = ProcessInfo.processInfo.environment["NICK_TEST_SCRATCH"].map { URL(fileURLWithPath: $0) } ?? tmpDir!
+        let path = scratch.appendingPathComponent("empty-descriptor-" + UUID().uuidString)
+        XCTAssertTrue(FileManager.default.createFile(atPath: path.path, contents: nil))
+        let handle = try FileHandle(forUpdating: path)
+        defer { try? handle.close() }
+        try FileManager.default.removeItem(at: path)
+        try handle.write(contentsOf: archive)
+        XCTAssertFalse(try engine.scanOpenedFile(handle, reportingPath: "unlinked-archive").contains { $0.ruleName == name })
+        try handle.seekToEnd()
+        try handle.write(contentsOf: issue168Payload())
+        XCTAssertTrue(try engine.scanOpenedFile(handle, reportingPath: "unlinked-mixed").contains { $0.ruleName == name })
+    }
+
+    func testReassessmentRefusesPartialCompiledRuleSet() throws {
+        let engine = try makeEngine(rule: "rule complete { condition: false }")
+        try Data("rule broken { condition: }".utf8).write(to: rulesDir.appendingPathComponent("broken.yar"))
+        XCTAssertThrowsError(try engine.scanDataBlocking(Data("benign".utf8), reportingPath: "memory-only", requiresCompleteRuleSet: true))
+        XCTAssertFalse(engine.allRuleFilesLoaded)
+    }
+
     private func issue168Source() throws -> Data {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         return try Data(contentsOf: root.appendingPathComponent("Rules/community/macos_stealers.yar"))

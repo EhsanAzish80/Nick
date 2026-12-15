@@ -1240,6 +1240,29 @@ final class SecurityEngine {
         syncAlertsFromStore()
     }
 
+    func canReassessDetection(_ alert: ThreatAlert) -> Bool {
+        incidentStore.reassessmentTarget(for: alert) != nil
+    }
+
+    func reassessDetection(_ alert: ThreatAlert, using client: ExtensionXPCClient,
+                           scanFinished: @escaping () -> Void = {},
+                           completion: @escaping (Bool) -> Void) {
+        guard let target = incidentStore.reassessmentTarget(for: alert) else { completion(false); return }
+        client.requestReassessFile(path: target.path, expectedSHA256: target.sha256) { [weak self] clean in
+            scanFinished()
+            guard let self, clean else { completion(false); return }
+            self.performAuthenticatedIncidentAction(.resolved, alertID: alert.id) { [weak self] current, _ in
+                guard let self, current.lastSeen == alert.lastSeen,
+                      current.occurrenceCount == alert.occurrenceCount,
+                      self.incidentStore.reassessmentTarget(for: current)?.sha256 == target.sha256 else {
+                    completion(false); return
+                }
+                self.incidentStore.recordVerifiedReassessment(alertID: alert.id, expectedHash: target.sha256)
+                completion(true)
+            }
+        }
+    }
+
     /// Records the outcome of a user-initiated quarantine attempt in the
     /// canonical root-owned incident. Manual failures deliberately do not
     /// enqueue a notification because the user is already looking at the

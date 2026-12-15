@@ -46,6 +46,7 @@ final class FileScanner {
         var actionableYARARules: [String] = []
         var attachmentReviewRule: String?
         var hasBlockingHashOrUserApproval = false
+        var patternMatchCount = 0
 
         func attachmentReviewEvent(source: String, actorPath: String, pid: Int32, parentPID: Int32) -> ESEvent? {
             guard !isThreat, let rule = attachmentReviewRule else { return nil }
@@ -102,6 +103,9 @@ final class FileScanner {
         self.strictBlockingPolicy = strictBlockingPolicy
     }
 
+    /// A reassessment must not certify a negative from a partial rule set.
+    var allPatternRulesLoaded: Bool { yaraEngine?.allRuleFilesLoaded == true }
+
     // MARK: - Public API
 
     /// Scans `filePath`, returning a cached result if one is fresh.
@@ -111,11 +115,11 @@ final class FileScanner {
     ///
     /// - Parameter filePath: Absolute path to the file.
     /// - Returns: `ScanResult` — never throws.
-    func scan(filePath: String, maximumBytes: Int64? = nil) -> ScanResult {
+    func scan(filePath: String, maximumBytes: Int64? = nil, bypassCache: Bool = false) -> ScanResult {
         ScanWorkDiagnostics.shared.scanStarted()
         defer { ScanWorkDiagnostics.shared.scanEnded() }
         // 1. Cache hit for the same content — return immediately
-        if let identity = FileIdentity(path: filePath),
+        if !bypassCache, let identity = FileIdentity(path: filePath),
            maximumBytes.map({ identity.size <= $0 }) ?? true,
            let entry = cache.lookup(path: filePath, identity: identity),
            entry.identity == identity, entry.isThreat || entry.patternScanCompleted {
@@ -157,10 +161,10 @@ final class FileScanner {
         if let yaraEngine {
             do {
                 if let contents {
-                    yaraMatches = try yaraEngine.scanDataBlocking(contents, reportingPath: filePath)
+                    yaraMatches = try yaraEngine.scanDataBlocking(contents, reportingPath: filePath, requiresCompleteRuleSet: bypassCache)
                 } else {
                     try file.handle.seek(toOffset: 0)
-                    yaraMatches = try yaraEngine.scanOpenedFile(file.handle, reportingPath: filePath)
+                    yaraMatches = try yaraEngine.scanOpenedFile(file.handle, reportingPath: filePath, requiresCompleteRuleSet: bypassCache)
                 }
                 patternScanCompleted = true
             } catch YARAError.scanTimeout(let p) {
@@ -249,7 +253,8 @@ final class FileScanner {
             patternScanCompleted: patternScanCompleted,
             actionableYARARules: ruleIDs,
             attachmentReviewRule: attachmentReviewRule,
-            hasBlockingHashOrUserApproval: hashMatch != nil
+            hasBlockingHashOrUserApproval: hashMatch != nil,
+            patternMatchCount: yaraMatches.count
         )
     }
 

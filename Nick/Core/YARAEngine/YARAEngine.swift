@@ -58,10 +58,12 @@ final class YARAEngine: @unchecked Sendable {
     private final class CompiledRules: @unchecked Sendable {
         let pointer: UnsafeMutablePointer<YR_RULES>
         let fileCount: Int
+        let allFilesLoaded: Bool
         let mailRulesReady: Bool
 
-        init(pointer: UnsafeMutablePointer<YR_RULES>, fileCount: Int) {
+        init(pointer: UnsafeMutablePointer<YR_RULES>, fileCount: Int, allFilesLoaded: Bool) {
             self.pointer = pointer
+            self.allFilesLoaded = allFilesLoaded
             self.fileCount = fileCount
             var mailRuleIDs = Set<String>()
             for index in 0..<pointer.pointee.num_rules {
@@ -124,8 +126,9 @@ final class YARAEngine: @unchecked Sendable {
     /// hashed), avoiding a second read of the same file.
     ///
     /// - Parameter path: Reported as the match's file path.
-    func scanDataBlocking(_ data: Data, reportingPath path: String) throws -> [YARAMatch] {
+    func scanDataBlocking(_ data: Data, reportingPath path: String, requiresCompleteRuleSet: Bool = false) throws -> [YARAMatch] {
         let rules = try compiledRules()
+        guard !requiresCompleteRuleSet || rules.allFilesLoaded else { throw YARAError.noRulesCompiled }
         guard !data.isEmpty else { return [] }
 
         let holder = ScanResultsHolder(filePath: path)
@@ -212,6 +215,10 @@ final class YARAEngine: @unchecked Sendable {
         current = try compileRulesLocked()
     }
 
+    var allRuleFilesLoaded: Bool {
+        lock.withLock { current?.allFilesLoaded == true }
+    }
+
     var mailRulesReady: Bool {
         lock.withLock { current?.mailRulesReady == true }
     }
@@ -293,7 +300,7 @@ final class YARAEngine: @unchecked Sendable {
             throw YARAError.compilerCreationFailed(code: getCode)
         }
         Self.log.info("YARA: compiled \(compiled) of \(yarFiles.count) rule file(s)")
-        return CompiledRules(pointer: rules, fileCount: compiled)
+        return CompiledRules(pointer: rules, fileCount: compiled, allFilesLoaded: compiled == yarFiles.count)
     }
 
     private static func makeCompiler() throws -> UnsafeMutablePointer<YR_COMPILER> {
@@ -341,15 +348,19 @@ final class YARAEngine: @unchecked Sendable {
         return try scanOpenedFile(handle, reportingPath: path)
     }
 
-    /// Retain the opened file even if its directory entry changes. A bounded
-    /// snapshot supplies both verdicts; larger files receive only the raw scan.
-    func scanOpenedFile(_ handle: FileHandle, reportingPath path: String) throws -> [YARAMatch] {
+    // Shared across engine instances, including memory and descriptor scans.
+    private static let sourceReconsiderationSlot = DispatchSemaphore(value: 1)
+
+    /// Retain the opened object. Only affected raw findings receive a bounded
+    /// source snapshot; changes, contention and exhausted budgets fail closed.
+    func scanOpenedFile(_ handle: FileHandle, reportingPath path: String, requiresCompleteRuleSet: Bool = false) throws -> [YARAMatch] {
         var status = stat()
         let fd = handle.fileDescriptor
         guard fstat(fd, &status) == 0, (status.st_mode & S_IFMT) == S_IFREG else {
             throw YARAError.fileNotReadable(path: path)
         }
         let rules = try compiledRules()
+        guard !requiresCompleteRuleSet || rules.allFilesLoaded else { throw YARAError.noRulesCompiled }
         let holder = ScanResultsHolder(filePath: path)
         let rawPtr = Unmanaged.passRetained(holder).toOpaque()
         defer { Unmanaged<ScanResultsHolder>.fromOpaque(rawPtr).release() }
@@ -357,23 +368,38 @@ final class YARAEngine: @unchecked Sendable {
         defer { scanSlots.signal() }
 
         let started = ProcessInfo.processInfo.systemUptime
-        if status.st_size >= KnownYARASourceEvidence.sourceLength,
-           status.st_size <= KnownYARASourceEvidence.maximumBytes,
-           let bytes = try? handle.read(upToCount: Int(status.st_size) + 1),
-           bytes.count == status.st_size {
-            let matches = try scanMemory(bytes, rules: rules.pointer, path: path,
-                                         timeout: Self.perFileScanTimeoutSeconds, holder: holder, rawPtr: rawPtr)
-            return recheckKnownRuleSource(matches, data: bytes, rules: rules.pointer, path: path, started: started)
-        }
-
-        // A short read or growth invalidates the size estimate. libyara maps
-        // the same descriptor from offset zero and retains its original verdict.
         let code = yr_rules_scan_fd(rules.pointer, fd, Self.scanFlags, yaraMatchCallback,
                                     rawPtr, Self.perFileScanTimeoutSeconds)
         if code == ERROR_COULD_NOT_OPEN_FILE || code == ERROR_COULD_NOT_MAP_FILE || code == ERROR_COULD_NOT_READ_FILE {
             throw YARAError.fileNotReadable(path: path)
         }
-        return try Self.result(for: code, path: path, holder: holder)
+        let rawMatches = try Self.result(for: code, path: path, holder: holder)
+        // Ordinary files never allocate a snapshot. Reconsideration is optional,
+        // non-blocking, and globally limited to one pair of bounded buffers.
+        guard rawMatches.contains(where: KnownYARASourceEvidence.isAffected),
+              status.st_size >= KnownYARASourceEvidence.sourceLength,
+              status.st_size <= KnownYARASourceEvidence.maximumBytes,
+              Self.sourceReconsiderationSlot.wait(timeout: .now()) == .success else { return rawMatches }
+        defer { Self.sourceReconsiderationSlot.signal() }
+        guard ProcessInfo.processInfo.systemUptime - started < Double(Self.perFileScanTimeoutSeconds - 1),
+              (try? handle.seek(toOffset: 0)) != nil,
+              let bytes = try? handle.read(upToCount: Int(status.st_size) + 1),
+              bytes.count == status.st_size,
+              Self.fileUnchanged(fd, since: status) else { return rawMatches }
+        let corrected = recheckKnownRuleSource(rawMatches, data: bytes, rules: rules.pointer,
+                                               path: path, started: started, slotHeld: true)
+        return Self.fileUnchanged(fd, since: status) ? corrected : rawMatches
+    }
+
+    private static func fileUnchanged(_ fd: Int32, since original: stat) -> Bool {
+        var current = stat()
+        guard fstat(fd, &current) == 0 else { return false }
+        return current.st_dev == original.st_dev && current.st_ino == original.st_ino
+            && current.st_size == original.st_size
+            && current.st_mtimespec.tv_sec == original.st_mtimespec.tv_sec
+            && current.st_mtimespec.tv_nsec == original.st_mtimespec.tv_nsec
+            && current.st_ctimespec.tv_sec == original.st_ctimespec.tv_sec
+            && current.st_ctimespec.tv_nsec == original.st_ctimespec.tv_nsec
     }
 
     private func scanMemory(_ data: Data, rules: UnsafeMutablePointer<YR_RULES>, path: String,
@@ -391,7 +417,11 @@ final class YARAEngine: @unchecked Sendable {
     /// is extracted and no path, extension, signer or outer-file hash is trusted.
     private func recheckKnownRuleSource(_ matches: [YARAMatch], data: Data,
                                        rules: UnsafeMutablePointer<YR_RULES>, path: String,
-                                       started: TimeInterval) -> [YARAMatch] {
+                                       started: TimeInterval, slotHeld: Bool = false) -> [YARAMatch] {
+        if !slotHeld {
+            guard Self.sourceReconsiderationSlot.wait(timeout: .now()) == .success else { return matches }
+        }
+        defer { if !slotHeld { Self.sourceReconsiderationSlot.signal() } }
         guard matches.contains(where: KnownYARASourceEvidence.isAffected),
               ProcessInfo.processInfo.systemUptime - started < Double(Self.perFileScanTimeoutSeconds - 1),
               let masked = KnownYARASourceEvidence.maskedCopy(data) else { return matches }
@@ -521,7 +551,9 @@ private let yaraMatchCallback: YR_CALLBACK_FUNC = { _, message, messageData, use
 /// Removing only this verified span lets a separate payload in the same buffer
 /// keep matching. Modified/unknown source and exhausted bounds retain findings.
 enum KnownYARASourceEvidence {
-    static let maximumBytes = 16 * 1_024 * 1_024
+    // At most 128 MiB of source-reconsideration buffers per process, shared
+    // across all engines; contention retains the raw finding instead of waiting.
+    static let maximumBytes = 64 * 1_024 * 1_024
     static let maximumCandidates = 64
     static let maximumCopies = 8
 

@@ -22,7 +22,12 @@ enum IncidentDisplayStatus: String, Equatable, Sendable {
     }
 
     init(alert: ThreatAlert, incident: SecurityIncident? = nil) {
-        if incident?.actions.contains(where: { $0.action == .quarantineFailed }) == true
+        if let incident, incident.state == .resolved,
+           let last = incident.actions.last, last.action == .resolved, last.actor == .user,
+           last.timestamp >= alert.lastSeen,
+           last.detail?.hasPrefix("verified-clean-rescan-sha256:") == true {
+            self = .resolved
+        } else if incident?.actions.contains(where: { $0.action == .quarantineFailed }) == true
             || alert.contributingSignals.contains(where: {
                 $0.metadata["remediationStatus"] == "quarantine-failed"
             }) {

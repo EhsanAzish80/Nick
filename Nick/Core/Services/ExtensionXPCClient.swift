@@ -1638,6 +1638,14 @@ public final class ExtensionXPCClient: NSObject {
         )
     }
 
+    public func requestReassessFile(path: String, expectedSHA256: String,
+                                   completion: @escaping @MainActor (Bool) -> Void) {
+        guard let proxy = extensionProxy() else { completion(false); return }
+        let reply = MainActorOneShot<Bool>(completion: completion)
+        proxy.requestReassessFile(path: path, expectedSHA256: expectedSHA256) { reply.resolve($0) }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15) { reply.resolve(false) }
+    }
+
     public func requestAllowFileOnce(
         path: String,
         completion: @escaping @MainActor (Bool) -> Void
