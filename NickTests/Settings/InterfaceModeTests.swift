@@ -72,7 +72,7 @@ final class InterfaceModeRoutingTests: XCTestCase {
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .quarantine), .activity)
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .performance), .storage)
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .settings), .settings)
-        XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .integrity), .integrity)
+        XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .integrity), .home)
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: .processes), .home)
         XCTAssertEqual(InterfaceModeRouting.simpleSection(for: nil), .home)
     }
@@ -84,12 +84,11 @@ final class InterfaceModeRoutingTests: XCTestCase {
         XCTAssertEqual(InterfaceModeRouting.advancedSection(for: .protection), .settings)
         XCTAssertEqual(InterfaceModeRouting.advancedSection(for: .storage), .performance)
         XCTAssertEqual(InterfaceModeRouting.advancedSection(for: .settings), .settings)
-        XCTAssertEqual(InterfaceModeRouting.advancedSection(for: .integrity), .integrity)
     }
 
     func test_simpleSidebarIncludesStoragePlusSettings() {
-        XCTAssertEqual(SimpleSection.primary, [.home, .scan, .activity, .protection, .integrity, .storage])
-        XCTAssertEqual(SimpleSection.allCases.count, 7)
+        XCTAssertEqual(SimpleSection.primary, [.home, .scan, .activity, .protection, .storage])
+        XCTAssertEqual(SimpleSection.allCases.count, 6)
     }
 
     func testStorageProductReferenceUsesJunkYardCleanerAppStoreListing() {

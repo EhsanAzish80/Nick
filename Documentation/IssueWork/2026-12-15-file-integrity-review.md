@@ -4,9 +4,9 @@
 
 System Audit mixed Mac settings with a long list of historical file changes. Grouped acknowledgments were sent through the original single-event API, which accepts a created/modified event only if its historical actual hash still matches the current file. A restored shell profile or a removed test plist therefore stayed pending, even after repeated review attempts.
 
-File Integrity is now a separate sidebar destination in both Simple and Advanced modes. System Audit keeps settings, privacy and the aggregate security-score summary; integrity review, acknowledgment and baseline controls leave that page. The score continues to account for pending integrity findings; navigation does not hide their effect.
+File Integrity is now a separate sidebar destination in Advanced mode only. System Audit keeps settings, privacy and the aggregate security-score summary; integrity review, acknowledgment and baseline controls leave that page. The score continues to account for pending integrity findings; navigation does not hide their effect.
 
-The new page explains what a recorded change means, how to investigate it, and what acknowledgment accepts. Users select exact groups or open one group for review. There is no default selection or global baseline reset. The review sheet shows the root-observed current state (present or confirmed absent), original event dates, and optional technical evidence including reference/detection/current hashes. Technical evidence is selectable and initially collapsed. Mode switching retains the destination. Equal-timestamp groups have a deterministic order.
+The new page explains what a recorded change means, how to investigate it, and what acknowledgment accepts. Users select exact groups or open one group for review. There is no default selection or global baseline reset. The review sheet shows the root-observed current state (present or confirmed absent), original event dates, and optional technical evidence including reference/detection/current hashes. Technical evidence is selectable and initially collapsed. Switching from File Integrity to Simple returns Home; Simple has no integrity destination. Equal-timestamp groups have a deterministic order.
 
 ## Privileged review contract
 
@@ -28,7 +28,7 @@ No live acknowledgment, baseline rebuild, installer, public merge or release is 
 
 ## Before any future private candidate
 
-One installed round, only after a separate user decision. Pass requires the new destination in both modes, no integrity-review controls in System Audit, accurate current-state preview, cancellation without changes, authorization before acknowledgment, selected-only retirement with original evidence retained, unselected findings remaining pending, changed-again refusal, and restart without resurrection. Failure blocks this change. Inconclusive means defer, not an automatic rebuild. No public merge or release is authorized.
+One installed round, only after a separate user decision. Pass requires the new destination in Advanced only, no integrity destination in Simple, no integrity-review controls in System Audit, accurate current-state preview, cancellation without changes, authorization before acknowledgment, selected-only retirement with original evidence retained, unselected findings remaining pending, changed-again refusal, and restart without resurrection. Failure blocks this change. Inconclusive means defer, not an automatic rebuild. No public merge or release is authorized.
 
 ## Code-side result
 
@@ -36,3 +36,7 @@ One installed round, only after a separate user decision. Pass requires the new 
 - Focused suite after the UI move: **32 passed, zero failures**; the complete run above also includes the subsequently added save-failure and interrupted-cleanup regressions.
 - Raw bundled-rule product gate: **34 executables scanned, zero matches**, with no product or rule exemptions.
 - The final sample preview was opened and inspected natively. Group ordering stayed stable, the review sheet displayed current state with collapsed technical evidence, and cancellation retained all six sample records. No live XPC or installed acknowledgment was exercised.
+
+Advanced-only adjustment: removed the Simple destination and its routing. Switching to Simple from File Integrity goes Home. The historical-review safety contract is unchanged.
+
+Advanced-only follow-up validation: five routing/grouping tests passed, zero failures. Result: `/Volumes/Lacie/AI-Scratch/codex/Nick-FIM-Review.fF5M6Lov/AdvancedOnly.xcresult`. The earlier full-suite result above precedes this navigation-only adjustment.

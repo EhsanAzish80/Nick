@@ -279,7 +279,6 @@ struct MainWindowView: View {
         case .activity:   SimpleActivityView()
         case .protection: SimpleProtectionView()
         case .storage:    PerformanceView()
-        case .integrity:  IntegrityView()
         case .settings:   SettingsView()
         }
     }
