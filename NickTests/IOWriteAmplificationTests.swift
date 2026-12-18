@@ -23,7 +23,7 @@ final class IOWriteAmplificationTests: XCTestCase {
             store.appendCredentialDenialsSynchronously(group.map { .init(kind: .threat, payload: $0) })
         }
         for (index, data) in payloads.enumerated() {
-            XCTAssertEqual(batch.receive(data, key: key, persist: persist), index == 0)
+            XCTAssertEqual(batch.receive(data, key: key, now: UInt64(index), persist: persist), index == 0)
             if index == 0 { XCTAssertEqual(writes, 1) }
         }
         batch.endWindow(persist: persist)
@@ -41,13 +41,83 @@ final class IOWriteAmplificationTests: XCTestCase {
         var batch = CredentialDenialBatch()
         var groups: [[Data]] = []
         func receive(_ value: UInt8, _ process: Nick.ProcessInstanceIdentity, _ path: String) -> Bool {
-            batch.receive(Data([value]), key: .init(actor: process, path: path)) { groups.append($0) }
+            batch.receive(Data([value]), key: .init(actor: process, path: path), now: UInt64(value)) { groups.append($0) }
         }
         XCTAssertTrue(receive(1, actor, "/a"))
         XCTAssertFalse(receive(2, actor, "/a"))
         XCTAssertFalse(receive(3, actor, "/b"))
         XCTAssertFalse(receive(4, reusedPID, "/b"))
-        XCTAssertEqual(groups, [1, 2, 3, 4].map { [Data([UInt8($0)])] })
+        XCTAssertEqual(groups, [[Data([1])], [Data([2]), Data([3])], [Data([4])]])
+    }
+
+    func testAlternatingCredentialDenialsPreserveAllIDsAndReplayOrder() throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("events.json").path
+        let legacy = root.appendingPathComponent("legacy.json").path
+        var writes = 0
+        let store = EndpointEventStore(path: path, legacyPath: legacy,
+            writeObserver: { writer, _ in if writer == "endpoint-event-journal" { writes += 1 } })
+        var batch = CredentialDenialBatch()
+        let actor = Nick.ProcessInstanceIdentity(pid: 42, startSeconds: 1, startMicroseconds: 0)
+        var ids: [UUID] = []
+        var expected: [Data] = []
+        func save(_ payloads: [Data]) {
+            let findings = payloads.map { Nick.PersistedExtensionFinding(kind: .threat, payload: $0) }
+            store.appendCredentialDenialsSynchronously(findings)
+            ids.append(contentsOf: findings.map(\.id))
+        }
+        for index in 0..<210 {
+            let file = index.isMultiple(of: 2) ? "/fixture/Cookies" : "/fixture/.ssh/id_synthetic"
+            let payload = Data("\(index) \(file)".utf8)
+            expected.append(payload)
+            let now = UInt64(index / 7 * 10 + index % 7) * 1_000_000
+            let schedule = batch.receive(payload, key: .init(actor: actor, path: file), now: now, persist: save)
+            XCTAssertEqual(schedule, index % 7 == 0)
+            if index < 2 { XCTAssertEqual(ids.count, index + 1) }
+            if index % 7 == 6 { batch.endWindow(persist: save) }
+        }
+        XCTAssertEqual(writes, 61)
+        XCTAssertEqual(Set(ids).count, expected.count)
+        let restored = EndpointEventStore(path: path, legacyPath: legacy)
+        let rows = try JSONDecoder().decode([PersistedExtensionFinding].self, from: restored.snapshot())
+        XCTAssertEqual(rows.map(\.id), ids)
+        XCTAssertEqual(rows.map(\.payload), expected)
+    }
+
+    func testLateTimerAndStalePathForceImmediatePersistence() {
+        var batch = CredentialDenialBatch()
+        let actor = Nick.ProcessInstanceIdentity(pid: 1, startSeconds: 1, startMicroseconds: 0)
+        var saved = [Data]()
+        func send(_ name: String, _ ms: UInt64) {
+            _ = batch.receive(Data([UInt8(ms)]), key: .init(actor: actor, path: name),
+                              now: ms * 1_000_000) { saved += $0 }
+        }
+        send("/a", 0)
+        send("/a", 1)
+        XCTAssertEqual(saved.count, 1)
+        send("/a", 11)
+        XCTAssertEqual(saved.count, 3)
+        send("/a", 12)
+        send("/a", 13)
+        XCTAssertEqual(saved.count, 3, "A delayed timer must not force every subsequent event to sync")
+        batch.endWindow { saved += $0 }
+        send("/b", 113)
+        send("/a", 114)
+        XCTAssertEqual(saved.count, 7)
+    }
+
+    func testPathCapacityAndDistinctUTF8SpellingsFailTowardImmediateWrites() {
+        var batch = CredentialDenialBatch()
+        let actor = Nick.ProcessInstanceIdentity(pid: 7, startSeconds: 2, startMicroseconds: 0)
+        var saved: [Data] = []
+        let paths = ["/é", "/e\u{301}"] + (0..<15).map { "/fixture/\($0)" } + ["/é"]
+        for (index, path) in paths.enumerated() {
+            _ = batch.receive(Data(path.utf8), key: .init(actor: actor, path: path),
+                              now: UInt64(index)) { saved += $0 }
+            XCTAssertEqual(saved.count, index + 1)
+        }
+        XCTAssertEqual(saved, paths.map { Data($0.utf8) })
     }
 
     func testUnknownAndRepeatedEndpointAcknowledgementsDoNotRewriteSnapshots() throws {

@@ -433,30 +433,51 @@ struct CredentialDenialBatch {
         let actor: ProcessInstanceIdentity
         let path: String
     }
-    private var current: Key?
+    // A single FIFO preserves cross-path order. The bounded index only
+    // determines when to sync. It never replaces or drops an event.
+    private var actor: ProcessInstanceIdentity?
+    private var lastSeen: [Data: UInt64] = [:]
+    private var scheduled = false
+    private var pendingSince: UInt64?
     private var pending: [Data] = []
 
-    mutating func receive(_ payload: Data, key: Key, persist: ([Data]) -> Void) -> Bool {
-        if current != key {
-            let scheduleWindow = current == nil
-            flush(persist: persist)
-            current = key
-            persist([payload])
-            return scheduleWindow
+    /// Returns true only when the caller must schedule a new flush.
+    mutating func receive(_ payload: Data, key: Key,
+                          now: UInt64 = DispatchTime.now().uptimeNanoseconds,
+                          persist: ([Data]) -> Void) -> Bool {
+        let schedule = !scheduled
+        scheduled = true
+        if actor != key.actor {
+            lastSeen.removeAll(keepingCapacity: true)
+            actor = key.actor
         }
+        // Exact filesystem spelling, including canonically distinct UTF-8.
+        let path = Data(key.path.utf8)
+        let recent = lastSeen[path].map { (now &- $0) < 100_000_000 } ?? false
+        if lastSeen.count >= 16 && lastSeen[path] == nil {
+            lastSeen.removeAll(keepingCapacity: true)
+        }
+        lastSeen[path] = now
+        if pending.isEmpty { pendingSince = now }
         pending.append(payload)
-        if pending.count == 16 { flush(persist: persist) }
-        return false
+        // Every window starts with a synchronous write. If a new identity
+        // arrives, commit older followers in the same write before it.
+        let overdue = (now &- (pendingSince ?? now)) >= 10_000_000
+        if schedule || !recent || overdue || pending.count >= 16 {
+            flush(persist: persist)
+        }
+        return schedule
     }
 
     mutating func endWindow(persist: ([Data]) -> Void) {
-        current = nil
+        scheduled = false
         flush(persist: persist)
     }
 
     private mutating func flush(persist: ([Data]) -> Void) {
         guard !pending.isEmpty else { return }
         persist(pending)
+        pendingSince = nil
         pending.removeAll(keepingCapacity: true)
     }
 }
