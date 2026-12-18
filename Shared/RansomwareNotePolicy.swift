@@ -349,6 +349,27 @@ enum AppleSyncRenamePolicy {
         }
     }
 
+    // Match raw ES paths. Never normalize traversal or accept another sandbox.
+    static func isSDKStubFinalization(
+        platform: Bool, signer: String?, creation: Bool, regular: Bool, source: String, destination: String
+    ) -> Bool {
+        guard platform, signer == "com.apple.system_installd", creation, regular,
+              destination.hasSuffix(".tbd"),
+              let slash = destination.lastIndex(of: "/") else { return false }
+        let directory = destination[...slash]
+        guard source.hasPrefix(directory),
+              source.dropFirst(directory.count).wholeMatch(of: #/\.BC\.T_[A-Za-z0-9]{6}/#) != nil,
+              destination[destination.index(after: slash)...].wholeMatch(of: #/lib[A-Za-z0-9_+.-]+\.tbd/#) != nil
+        else { return false }
+        let root = "/Library/Apple/System/Library/InstallerSandboxes/.PKInstallSandboxManager-SystemSoftware/"
+        guard directory.hasPrefix(root) else { return false }
+        let relative = directory.dropFirst(root.count)
+        guard UUID(uuidString: String(relative.prefix(36))) != nil else { return false }
+        return relative.dropFirst(36).wholeMatch(
+            of: #/\.activeSandbox/Root/Library/Developer/CommandLineTools/SDKs/MacOSX[0-9]{1,2}\.[0-9]{1,2}\.sdk/usr/lib//#
+        ) != nil
+    }
+
     static func isRoutineMaintenanceRename(
         isPlatformBinary: Bool, signingID: String?, source: String, destination: String
     ) -> Bool {

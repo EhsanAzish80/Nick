@@ -553,7 +553,11 @@ final class ProcessTree: @unchecked Sendable {
         }
 
         let selected = responsibleApp ?? chain.lazy.compactMap { node -> ResponsibleAppIdentity? in
-            guard let identity = resolver.identity(pid: node.pid, pathHint: node.path),
+            // An absolute path without an app component cannot match the
+            // main bundle executable below. Keep it in the displayed chain.
+            // The ES-nominated responsible PID above always gets resolved.
+            guard !node.path.hasPrefix("/") || node.path.contains(".app/") || node.path.hasSuffix(".app"),
+                  let identity = resolver.identity(pid: node.pid, pathHint: node.path),
                   Self.isMainBundleExecutable(node.path, app: identity) else { return nil }
             return identity
         }.first

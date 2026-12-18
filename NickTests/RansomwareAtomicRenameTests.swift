@@ -445,6 +445,48 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         )
     }
 
+    func test_systemInstallerSDKStubRequiresValidatedNewFileInSameSandbox() {
+        let dir = "/Library/Apple/System/Library/InstallerSandboxes/.PKInstallSandboxManager-SystemSoftware/E86AD992-AE76-4FE2-82BF-7564FF3AA672.activeSandbox/Root/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk/usr/lib/"
+        func matches(_ root: String, src: String? = nil, name: String = "libaprutil-1.0.tbd",
+                     signer: String = "com.apple.system_installd", platform: Bool = true,
+                     creation: Bool = true, regular: Bool = true) -> Bool {
+            AppleSyncRenamePolicy.isSDKStubFinalization(
+                platform: platform, signer: signer, creation: creation, regular: regular,
+                source: src ?? root + ".BC.T_fna91Z", destination: root + name)
+        }
+        let tracker = BehaviorTracker()
+        for index in 0..<8 {
+            let source = dir + ".BC.T_fna91\(index)"
+            let name = "libsample-\(index).0.tbd"
+            let routine = matches(dir, src: source, name: name)
+            XCTAssertTrue(routine)
+            tracker.recordRename(pid: 10, processGroupID: 10, processPath: "/fixture", source: source,
+                                 destination: dir + name, routineFinalization: routine)
+            tracker.recordRename(pid: 11, processGroupID: 11, processPath: "/fixture", source: source,
+                                 destination: dir + name, routineFinalization: matches(dir, src: source, name: name, platform: false))
+            tracker.recordRename(pid: 12, processGroupID: 12, processPath: "/fixture", source: source,
+                                 destination: dir + name,
+                                 replacementEvidence: .init(sourceIsHighEntropyWithoutKnownMagic: true, destinationExisted: true,
+                                                            destinationWasHighEntropyWithoutKnownMagic: false),
+                                 routineFinalization: routine)
+        }
+        XCTAssertNil(tracker.extensionChangeBurst(pid: 10))
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 11)?.newExtension, "tbd")
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 12)?.newExtension, "encrypted replacement")
+        XCTAssertTrue(matches(dir))
+        XCTAssertFalse(matches(dir, platform: false))
+        XCTAssertFalse(matches(dir, signer: "com.apple.installd"))
+        XCTAssertFalse(matches(dir, creation: false))
+        XCTAssertFalse(matches(dir, regular: false))
+        XCTAssertFalse(matches(dir, src: dir + "document.txt"))
+        XCTAssertFalse(matches(dir, src: "/tmp/.BC.T_fna91Z"))
+        XCTAssertFalse(matches(dir, name: "libfoo.tbd.locked"))
+        XCTAssertFalse(matches("/Users/test/Documents/"))
+        XCTAssertFalse(matches(dir + "../lib/"))
+        XCTAssertFalse(matches(dir.replacingOccurrences(of: "E86AD992", with: "INVALID!")))
+        XCTAssertFalse(matches(dir, src: dir.replacingOccurrences(of: "E86AD992", with: "A86AD992") + ".BC.T_fna91Z"))
+    }
+
     func test_appleMaintenanceRenamesRequirePlatformIdentityAndBothPathsInScope() {
         for (identity, root, suffix) in [
             ("com.apple.logd", "/var/db/diagnostics/Persist/", "tracev3"),

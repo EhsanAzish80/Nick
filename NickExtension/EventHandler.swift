@@ -453,12 +453,20 @@ final class ESEventHandler {
             let nickBrowserScan = CredentialAccessPolicy.isNickBrowserScan(
                 identity: credentialActor, store: credentialStore, readOnly: isReadOpen && !isWriteOpen)
             let strictCredentialRule = "credential_store_access"
-            let blockCredential = credentialStore != nil
+            let blockLoginRead = credentialStore == .keychain
+                && CredentialAccessPolicy.denyLoginKeychainRead(
+                    path: filePath, actorUID: actorUID, ownerUID: fileUID,
+                    writeCapable: isWriteOpen,
+                    trustedReader: actorHasTrustedSigner(process) || validationAtOpen == true || ownsCredentialStore,
+                    explicitlyAllowed: explicitlyAllowed,
+                    ruleEnabled: fileScanner?.allowsLoginKeychainProtection(codeFlags: process.codesigning_flags) == true
+                )
+            let blockCredential = blockLoginRead || (credentialStore != nil
                 && !explicitlyAllowed && actorUID != 0 && actorUID == fileUID
                 && !actorHasTrustedSigner(process) && !ownsCredentialStore && !nickBrowserScan
                 && (credentialStore == .browserCookies || credentialStore == .browserLogins
                     || credentialStore == .sshPrivateKey)
-                && fileScanner?.allowsStrictRule(strictCredentialRule) == true
+                && fileScanner?.allowsCredentialReadProtection == true)
             let shouldBlock = blockCredential
                 || (!explicitlyAllowed && (fileScanner?.allowsEnforcement(of: cached) ?? false))
             let approvedStorageMetadataRead = isReadOpen && !isWriteOpen && !shouldBlock
@@ -569,7 +577,8 @@ final class ESEventHandler {
                     decision:    .deny,
                     threat:      ESEvent.ThreatContext(
                         sha256:       cached?.hash,
-                        threatName:   blockCredential ? "Blocked access to a credential store" : cached?.threatName,
+                        threatName:   blockLoginRead ? "Blocked direct access to the login Keychain"
+                            : (blockCredential ? "Blocked access to a credential store" : cached?.threatName),
                         threatFamily: blockCredential ? "credential-access" : cached?.threatFamily,
                         metadata: blockCredential ? [
                             "reason": strictCredentialRule,
@@ -1188,6 +1197,11 @@ final class ESEventHandler {
                 var routineFinalization = renameIsCreation && isRegularFileRename &&
                     AppleSyncRenamePolicy.isCacheFinalization(platform: renameActorIsPlatform,
                         signer: renameSigningID, source: notifySrcPath, destination: notifyDestPath)
+                if AppleSyncRenamePolicy.isSDKStubFinalization(
+                    platform: renameActorIsPlatform, signer: renameSigningID,
+                    creation: renameIsCreation, regular: isRegularFileRename,
+                    source: notifySrcPath, destination: notifyDestPath
+                ) { routineFinalization = true }
                 if renameIsCreation, isRegularFileRename, let pythonHash,
                    tamperActorIdentity.isValidIdentitySignature,
                    ScopedUpdaterRenamePolicy.pythonBytecode(source: notifySrcPath, destination: notifyDestPath),
