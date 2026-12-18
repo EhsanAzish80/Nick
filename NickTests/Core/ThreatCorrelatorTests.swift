@@ -185,7 +185,7 @@ final class ThreatCorrelatorTests: XCTestCase {
                 timestamp: downloader.timestamp.addingTimeInterval(delay),
                 metadata: ["reason": "credential_store_access", "ruleTier": "protected"],
                 processInfo: NickProcessInfo(pid: 201, path: "/tmp/reader", name: "reader",
-                    parentPID: parent, parentName: "curl", signingStatus: .unsigned))
+                    parentPID: parent, parentName: nil, signingStatus: .unsigned))
         }
         let child = reader(parent: 100, delay: 1)
         let sibling = reader(parent: 50, delay: 1)
