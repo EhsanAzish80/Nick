@@ -4,6 +4,28 @@ import Security
 @testable import Nick
 
 final class PrivilegedIncidentFileStoreTests: XCTestCase {
+    func testAcknowledgementsDecodeEachRetainedThreatOnceAndKeepMalformedEvidence() throws {
+        let event = ESEvent(eventType: .authExec, processPath: "/fixture", pid: 42, parentPid: 1,
+                            decision: .deny, threat: .init(threatName: "Fixture", threatFamily: "test"))
+        let payload = try JSONEncoder().encode(event)
+        let rows = (0..<250).map { _ in PersistedExtensionFinding(kind: .threat, payload: payload) }
+        let broken = PersistedExtensionFinding(kind: .threat, payload: Data("{".utf8))
+        let other = PersistedExtensionFinding(kind: .endpointEvent, payload: payload)
+        var index = ThreatAcknowledgementIndex()
+        for _ in 0..<100 {
+            XCTAssertTrue(index.matching(rows, eventIDs: [UUID()]).isEmpty)
+        }
+        XCTAssertEqual(index.decodeCount, 250)
+        XCTAssertEqual(index.matching(rows, eventIDs: [event.id]), Set(rows.map(\.id)))
+        for row in rows { index.forget(row.id) }
+        XCTAssertTrue(index.matching([broken, other], eventIDs: [event.id]).isEmpty)
+        XCTAssertTrue(index.matching([broken], eventIDs: [event.id]).isEmpty)
+        XCTAssertEqual(index.decodeCount, 251)
+        let changed = PersistedExtensionFinding(id: broken.id, kind: .threat, payload: payload)
+        XCTAssertEqual(index.matching([changed, rows[0]], eventIDs: [event.id]), [changed.id, rows[0].id])
+        XCTAssertEqual(index.decodeCount, 253)
+    }
+
     func test_writeObserverCountsOnlyActualStoreWrites() throws {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("NickWriteMetrics-\(UUID().uuidString)/state/incidents.json")

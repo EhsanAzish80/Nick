@@ -176,6 +176,37 @@ final class PrivilegedIncidentFileStore: @unchecked Sendable {
     }
 }
 
+/// Used only on the event store queue. Cache the result of the full decoder,
+/// including failures, for exactly the lifetime of each retained finding.
+struct ThreatAcknowledgementIndex {
+    private struct Entry {
+        let payload: Data
+        let eventID: UUID?
+    }
+    private var entries: [UUID: Entry] = [:]
+    private(set) var decodeCount: UInt64 = 0
+
+    mutating func matching(_ events: [PersistedExtensionFinding], eventIDs: Set<UUID>) -> Set<UUID> {
+        var removed = Set<UUID>()
+        for finding in events where finding.kind == .threat {
+            // A malformed checkpoint may repeat an ID with different bytes.
+            if entries[finding.id]?.payload != finding.payload {
+                let event = try? JSONDecoder().decode(ESEvent.self, from: finding.payload)
+                entries[finding.id] = Entry(payload: finding.payload, eventID: event?.id)
+                decodeCount &+= 1
+            }
+            if let id = entries[finding.id]?.eventID, eventIDs.contains(id) {
+                removed.insert(finding.id)
+            }
+        }
+        return removed
+    }
+
+    mutating func forget(_ id: UUID) {
+        entries.removeValue(forKey: id)
+    }
+}
+
 /// Small durable ring buffer for denied and threat-enriched ES events. Routine
 /// writes stay live-only so database journals cannot create continuous disk I/O.
 final class EndpointEventStore: @unchecked Sendable {
@@ -189,6 +220,7 @@ final class EndpointEventStore: @unchecked Sendable {
     )
     private let maximumCount = 250
     private let maximumJournalBytes: Int
+    private var acknowledgementIndex = ThreatAcknowledgementIndex()
     private var cachedEvents: [PersistedExtensionFinding]?
     private var journalTailChecked = false
     private struct Acknowledgement: Codable { let acknowledgedFindingIDs: Set<UUID> }
@@ -267,9 +299,8 @@ final class EndpointEventStore: @unchecked Sendable {
                 events.append(finding)
             }
             guard !encoded.isEmpty else { return }
-            if events.count > maximumCount {
-                events.removeFirst(events.count - maximumCount)
-            }
+            let evicted = events.prefix(max(0, events.count - maximumCount)).map(\.id)
+            events.removeFirst(evicted.count)
             try prepareDirectory()
             if !FileManager.default.fileExists(atPath: journalURL.path) {
                 FileManager.default.createFile(atPath: journalURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
@@ -280,6 +311,7 @@ final class EndpointEventStore: @unchecked Sendable {
             try handle.seekToEnd()
             try handle.write(contentsOf: encoded)
             if synchronize { try handle.synchronize() }
+            for id in evicted { acknowledgementIndex.forget(id) }
             cachedEvents = events
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: journalURL.path)
             writeObserver?("endpoint-event-journal", encoded.count)
@@ -307,12 +339,7 @@ final class EndpointEventStore: @unchecked Sendable {
         guard !eventIDs.isEmpty else { return }
         queue.async {
             let events = self.eventsOnQueue()
-            let removed = Set(events.compactMap { finding -> UUID? in
-                guard finding.kind == .threat,
-                      let event = try? JSONDecoder().decode(ESEvent.self, from: finding.payload),
-                      eventIDs.contains(event.id) else { return nil }
-                return finding.id
-            })
+            let removed = self.acknowledgementIndex.matching(events, eventIDs: eventIDs)
             // Replay and duplicate acknowledgements are common; no disk I/O.
             guard !removed.isEmpty else { return }
             do {
@@ -331,6 +358,7 @@ final class EndpointEventStore: @unchecked Sendable {
                 try handle.synchronize()
                 self.writeObserver?("endpoint-event-journal", encoded.count)
                 let retained = events.filter { !removed.contains($0.id) }
+                for id in removed { self.acknowledgementIndex.forget(id) }
                 self.cachedEvents = retained
                 let bytes = try handle.offset()
                 if bytes >= self.maximumJournalBytes { try self.compactOnQueue(retained) }
