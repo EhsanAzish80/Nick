@@ -112,8 +112,9 @@ final class BundledHashCatalogTests: XCTestCase {
 
         XCTAssertGreaterThan(catalog.version, 0)
         let entries = try catalog.validatedEntries()
-        XCTAssertEqual(entries.count, 25)
-        XCTAssertEqual(catalog.retrievedAt, "2026-10-09T00:00:00Z")
+        XCTAssertEqual(entries.count, 30)
+        XCTAssertEqual(catalog.version, 3)
+        XCTAssertEqual(entries.filter { $0.family == "AMOS" }.count, 5)
         XCTAssertTrue(entries.contains {
             $0.hash == "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
                 && $0.family == "Test"
