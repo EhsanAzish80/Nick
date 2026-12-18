@@ -481,6 +481,7 @@ final class IncidentStore {
         persistence: @escaping (Data, UInt64) -> Void
     ) throws {
         let snapshot = try Self.decodeSnapshot(payload)
+        encodedRows.removeAll()
         incidents = snapshot.incidents
         dismissalTombstones = snapshot.dismissalTombstones
         expectedCooldowns = snapshot.expectedCooldowns
@@ -719,6 +720,8 @@ final class IncidentStore {
                 } else {
                     mergedAlert = prior.alert.mergingOccurrence(candidate)
                 }
+                // Ingest only appends new IDs or mutates this existing row.
+                encodedRows.removeValue(forKey: prior.id)
                 incidents[index].alert = mergedAlert
                 incidents[index].evidence = mergedAlert.contributingSignals.map(Evidence.init(signal:))
                 recordAutomaticRemediationAction(from: candidate, at: index)
@@ -833,7 +836,7 @@ final class IncidentStore {
             }
         }
 
-        let generation = persist(force: forcePersistence)
+        let generation = persist(force: forcePersistence, reuseUnchangedRows: true)
         if generation > lastDurablyConfirmedGeneration, !urgentIncidentIDs.isEmpty {
             urgentIncidentIDsByGeneration[generation, default: []].formUnion(urgentIncidentIDs)
             pendingUrgentIncidentIDs.formUnion(urgentIncidentIDs)
@@ -977,7 +980,9 @@ final class IncidentStore {
     }
 
     @discardableResult
-    private func persist(force: Bool = false) -> UInt64 {
+    private func persist(force: Bool = false, reuseUnchangedRows: Bool = false) -> UInt64 {
+        // Other mutations (reviews, notification receipts, maintenance) rebuild all rows.
+        if !reuseUnchangedRows { encodedRows.removeAll() }
         boundInMemory()
         if let defaults = legacyTestDefaults {
             if let data = try? JSONEncoder().encode(incidents) {
@@ -1005,8 +1010,11 @@ final class IncidentStore {
         return lastQueuedGeneration
     }
 
+    private var encodedRows: [UUID: Data] = [:]
+    private(set) var lastSnapshotReusedRowCount = 0
+
     private func encodedSnapshot() throws -> Data {
-        let snapshot = IncidentStoreSnapshot(
+        var snapshot = IncidentStoreSnapshot(
             incidents: incidents,
             dismissalTombstones: dismissalTombstones,
             expectedCooldowns: expectedCooldowns,
@@ -1016,7 +1024,41 @@ final class IncidentStore {
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(snapshot)
+        lastSnapshotReusedRowCount = 0
+        // Keep Codable responsible for every field and all escaping. Insert only
+        // complete JSON values into the unique empty array in the metadata.
+        snapshot.incidents = []
+        let metadata = try encoder.encode(snapshot)
+        let marker = Data(#""incidents":[]"#.utf8)
+        guard let range = metadata.range(of: marker),
+              metadata.range(of: marker, in: range.upperBound..<metadata.endIndex) == nil else {
+            encodedRows.removeAll()
+            snapshot.incidents = incidents
+            return try encoder.encode(snapshot)
+        }
+
+        let split = range.upperBound - 1
+        var payload = Data(metadata.prefix(split))
+        var retained: [UUID: Data] = [:]
+        var remaining = 4 * 1024 * 1024
+        for (index, incident) in incidents.enumerated() {
+            let row: Data
+            if let cached = encodedRows[incident.id] {
+                row = cached
+                lastSnapshotReusedRowCount += 1
+            } else {
+                row = try encoder.encode(incident)
+            }
+            if index > 0 { payload.append(0x2C) }
+            payload.append(row)
+            if row.count <= remaining {
+                retained[incident.id] = row
+                remaining -= row.count
+            }
+        }
+        payload.append(metadata[split...])
+        encodedRows = retained
+        return payload
     }
 
     private static func decodeSnapshot(_ payload: Data) throws -> IncidentStoreSnapshot {
