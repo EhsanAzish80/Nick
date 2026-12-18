@@ -92,6 +92,7 @@ final class QuarantineManager {
     /// records stay incomplete when their bytes or lockdown state cannot be verified.
     private func reconcileVaultReceipts() {
         guard !checkedRecoveryMetadata else { return }
+        recoverInterruptedTransfers()
         let finalized = Set(database.listAll().filter { !$0.isIncomplete }.map {
             URL(fileURLWithPath: metadataPath(for: $0)).lastPathComponent
         })
@@ -248,7 +249,16 @@ final class QuarantineManager {
             let pending = record.markingIncomplete()
             try database.insert(record: pending)
             try JSONEncoder().encode(pending).write(to: URL(fileURLWithPath: metaPath), options: .atomic)
-            try moveItem(canonicalOriginalPath, quarantinedPath)
+            do {
+                try moveItem(canonicalOriginalPath, quarantinedPath)
+            } catch {
+                if (error as NSError).domain == NSPOSIXErrorDomain,
+                   (error as NSError).code == Int(EXDEV) {
+                    return quarantineAcrossVolumes(record: record, sourceFD: sourceFD,
+                                                   reviewed: originalStat)
+                }
+                throw error
+            }
 
             // The path can be replaced between scan and move. Bind the move to
             // the file opened above, then verify its identity at the vault
@@ -389,6 +399,147 @@ final class QuarantineManager {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         committed = true
+    }
+
+    private struct TransferReceipt: Codable {
+        let record: QuarantineRecord
+        let sourceDevice: Int64
+        let sourceInode: UInt64
+        let stagingDirectory: String
+    }
+
+    /// Copy and reserve recovery evidence before isolating the source. The private
+    /// source-volume directory prevents pathname substitution during removal.
+    private func quarantineAcrossVolumes(
+        record: QuarantineRecord, sourceFD: Int32, reviewed: stat
+    ) -> Result<QuarantineRecord, QuarantineFailure> {
+        let receiptPath = (vaultPath as NSString).appendingPathComponent(record.id.uuidString + ".transfer.json")
+        let parent = (record.originalPath as NSString).deletingLastPathComponent
+        let stage = (parent as NSString).appendingPathComponent(".nick-transfer-" + record.id.uuidString)
+        let parentFD = open(parent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard parentFD >= 0 else { return .failure(failureForCurrentErrno(path: record.originalPath)) }
+        defer { close(parentFD) }
+        var stageFD: Int32 = -1
+        var isolated = false
+        var removed = false
+        defer { if stageFD >= 0 { close(stageFD) } }
+        do {
+            try prepareVerifiedVaultCopy(sourceFD: sourceFD, expectedHash: record.hash,
+                                         destination: record.quarantinedPath)
+            let receipt = TransferReceipt(record: record.markingIncomplete(), sourceDevice: Int64(reviewed.st_dev),
+                                          sourceInode: UInt64(reviewed.st_ino), stagingDirectory: stage)
+            try writeSyncedReceipt(try JSONEncoder().encode(receipt), path: receiptPath)
+            guard mkdir(stage, 0o700) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            stageFD = open(stage, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            guard stageFD >= 0 else { throw POSIXError(.EACCES) }
+            var directory = stat()
+            guard fstat(stageFD, &directory) == 0, directory.st_uid == geteuid(),
+                  directory.st_mode & 0o7777 == 0o700 else { throw POSIXError(.EACCES) }
+            guard renameatx_np(AT_FDCWD, record.originalPath, stageFD, "source", UInt32(RENAME_EXCL)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            isolated = true
+            try afterMove(record.quarantinedPath)
+            var current = stat()
+            guard fstatat(stageFD, "source", &current, AT_SYMLINK_NOFOLLOW) == 0,
+                  FileIdentity(stat: current) == FileIdentity(stat: reviewed),
+                  sha256(fileDescriptor: sourceFD) == record.hash.lowercased() else {
+                throw POSIXError(.ESTALE)
+            }
+            guard fchmod(sourceFD, 0) == 0, fsync(sourceFD) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            guard fsync(stageFD) == 0, fsync(parentFD) == 0 else { throw POSIXError(.EIO) }
+            // A complete verified copy and pending receipt already exist.
+            // Never report containment before the isolated original is removed.
+            guard unlinkat(stageFD, "source", 0) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            removed = true
+            guard fsync(stageFD) == 0, fsync(parentFD) == 0 else { throw POSIXError(.EIO) }
+            try writeSyncedReceipt(try JSONEncoder().encode(record), path: metadataPath(for: record))
+            try database.insert(record: record)
+            _ = unlink(receiptPath)
+            _ = rmdir(stage)
+            return .success(record)
+        } catch {
+            if isolated && !removed {
+                // Roll back only into an unoccupied name. A replacement is never touched.
+                if renameatx_np(stageFD, "source", AT_FDCWD, record.originalPath, UInt32(RENAME_EXCL)) == 0 {
+                    let mode = QuarantineRestorePolicy.restoredPermissions(record.originalPermissions)
+                    _ = fchmod(sourceFD, mode_t(mode))
+                    _ = rmdir(stage)
+                }
+            } else if !isolated {
+                _ = rmdir(stage)
+            }
+            // Preserve copy, receipt and pending DB row. Startup must treat this
+            // as incomplete until the source-volume transaction is reconciled.
+            checkedRecoveryMetadata = false
+            return .failure(failure(from: error, path: record.originalPath))
+        }
+    }
+
+    /// Recovery only rolls back isolation. It never deletes an external source
+    /// after a restart or overwrites an occupied original path.
+    private func recoverInterruptedTransfers() {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: vaultPath) else { return }
+        for name in names where name.hasSuffix(".transfer.json") {
+            let path = (vaultPath as NSString).appendingPathComponent(name)
+            let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { continue }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? handle.close() }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  info.st_size > 0, info.st_size < 65536,
+                  let bytes = try? handle.read(upToCount: 65536),
+                  let receipt = try? JSONDecoder().decode(TransferReceipt.self, from: bytes) else { continue }
+            let record = receipt.record
+            let expectedStage = ((record.originalPath as NSString).deletingLastPathComponent as NSString)
+                .appendingPathComponent(".nick-transfer-" + record.id.uuidString)
+            guard name == record.id.uuidString + ".transfer.json",
+                  receipt.stagingDirectory == expectedStage,
+                  record.quarantinedPath == (vaultPath as NSString).appendingPathComponent(
+                    record.hash.lowercased() + "-" + record.id.uuidString + ".quarantine")
+            else { continue }
+            let directoryFD = open(receipt.stagingDirectory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            if directoryFD >= 0 {
+                defer { close(directoryFD) }
+                var directory = stat()
+                var staged = stat()
+                if fstat(directoryFD, &directory) == 0, directory.st_uid == geteuid(),
+                   directory.st_mode & 0o7777 == 0o700,
+                   fstatat(directoryFD, "source", &staged, AT_SYMLINK_NOFOLLOW) == 0,
+                   staged.st_mode & S_IFMT == S_IFREG,
+                   Int64(staged.st_dev) == receipt.sourceDevice,
+                   UInt64(staged.st_ino) == receipt.sourceInode {
+                    let sourceFD = openat(directoryFD, "source", O_RDONLY | O_NOFOLLOW)
+                    if sourceFD >= 0 {
+                        defer { close(sourceFD) }
+                        if renameatx_np(directoryFD, "source", AT_FDCWD, record.originalPath, UInt32(RENAME_EXCL)) == 0 {
+                            _ = fchmod(sourceFD, mode_t(QuarantineRestorePolicy.restoredPermissions(record.originalPermissions)))
+                            _ = rmdir(receipt.stagingDirectory)
+                        }
+                    }
+                }
+            }
+            try? database.insert(record: record.markingIncomplete())
+        }
+    }
+
+    private func writeSyncedReceipt(_ data: Data, path: String) throws {
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        let fd = open(path, O_RDONLY | O_NOFOLLOW)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        defer { close(fd) }
+        guard fsync(fd) == 0 else { throw POSIXError(.EIO) }
+        let parentFD = open((path as NSString).deletingLastPathComponent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard parentFD >= 0 else { throw POSIXError(.EIO) }
+        defer { close(parentFD) }
+        guard fsync(parentFD) == 0 else { throw POSIXError(.EIO) }
     }
 
     private func failureForCurrentErrno(path: String) -> QuarantineFailure {

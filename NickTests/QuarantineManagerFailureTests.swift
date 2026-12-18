@@ -23,15 +23,17 @@ final class QuarantineManagerFailureTests: XCTestCase {
         XCTAssertTrue(try fixture.vaultContents().isEmpty)
     }
 
-    func testCrossDeviceRenameRefusalPreservesOriginal() throws {
+    func testCrossDeviceQuarantineCommitsVerifiedCopyBeforeRemovingSource() throws {
         let fixture = try Fixture(contents: Data("external note".utf8), filename: "note.txt")
         defer { fixture.cleanup() }
         let manager = fixture.manager(throwing: POSIXError(.EXDEV))
-        let failure = try XCTUnwrap(manager.quarantineFailure(for: fixture.file, hash: fixture.hash))
-        XCTAssertEqual(failure.errorCode, Int(EXDEV))
-        XCTAssertTrue(failure.statusLine.contains("original volume"))
-        XCTAssertEqual(try String(contentsOf: fixture.file, encoding: .utf8), "external note")
-        XCTAssertTrue(manager.listQuarantined().isEmpty)
+        let record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash,
+            threatName: "fixture", severity: "low", processPath: "", pid: 0).get()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.file.path))
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        XCTAssertEqual(try String(contentsOfFile: record.quarantinedPath, encoding: .utf8), "external note")
+        XCTAssertFalse(record.isIncomplete)
+        XCTAssertEqual(manager.listQuarantined().map(\.id), [record.id])
     }
 
     func testRestoreRefusesVaultBytesThatNoLongerMatchReceipt() throws {
@@ -368,5 +370,70 @@ extension QuarantineManagerFailureTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: failed))
         XCTAssertEqual(try Data(contentsOf: fixture.file), bytes)
         XCTAssertTrue(manager.listQuarantined().isEmpty, "Preparing a copy cannot claim containment")
+    }
+}
+
+extension QuarantineManagerFailureTests {
+    func testCrossVolumeFailureRollsBackAndRetainsIncompleteCopy() throws {
+        let fixture = try Fixture(contents: Data("original".utf8), filename: "source.txt")
+        defer { fixture.cleanup() }
+        let manager = QuarantineManager(
+            supportDir: fixture.support.path,
+            moveItem: { _, _ in throw POSIXError(.EXDEV) },
+            afterMove: { _ in throw POSIXError(.EIO) }
+        )
+        XCTAssertNotNil(manager.quarantineFailure(for: fixture.file, hash: fixture.hash))
+        XCTAssertEqual(try Data(contentsOf: fixture.file), Data("original".utf8))
+        let record = try XCTUnwrap(manager.listQuarantined().first)
+        XCTAssertTrue(record.isIncomplete)
+        XCTAssertFalse(manager.restore(id: record.id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: record.quarantinedPath))
+    }
+
+    func testInterruptedCrossVolumeTransferNeverReplacesNewOriginal() throws {
+        let fixture = try Fixture(contents: Data("reviewed".utf8), filename: "source.txt")
+        defer { fixture.cleanup() }
+        let manager = QuarantineManager(
+            supportDir: fixture.support.path,
+            moveItem: { _, _ in throw POSIXError(.EXDEV) },
+            afterMove: { _ in
+                try Data("replacement".utf8).write(to: fixture.file)
+                throw POSIXError(.EIO)
+            }
+        )
+        XCTAssertNotNil(manager.quarantineFailure(for: fixture.file, hash: fixture.hash))
+        let reopened = QuarantineManager(supportDir: fixture.support.path)
+        let record = try XCTUnwrap(reopened.listQuarantined().first)
+        XCTAssertTrue(record.isIncomplete)
+        XCTAssertEqual(try Data(contentsOf: fixture.file), Data("replacement".utf8))
+        let stage = fixture.file.deletingLastPathComponent()
+            .appendingPathComponent(".nick-transfer-" + record.id.uuidString).appendingPathComponent("source")
+        XCTAssertEqual(try Data(contentsOf: stage), Data("reviewed".utf8))
+        try FileManager.default.removeItem(at: fixture.file)
+        let recovered = QuarantineManager(supportDir: fixture.support.path)
+        XCTAssertTrue(try XCTUnwrap(recovered.listQuarantined().first).isIncomplete)
+        XCTAssertEqual(try Data(contentsOf: fixture.file), Data("reviewed".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stage.path))
+    }
+}
+
+extension QuarantineManagerFailureTests {
+    func testChangedSourceDuringCrossVolumeTransferIsReturnedWithoutDeletion() throws {
+        let fixture = try Fixture(contents: Data("reviewed".utf8), filename: "source.txt")
+        defer { fixture.cleanup() }
+        let manager = QuarantineManager(
+            supportDir: fixture.support.path,
+            moveItem: { _, _ in throw POSIXError(.EXDEV) },
+            afterMove: { _ in
+                let names = try FileManager.default.contentsOfDirectory(at: fixture.file.deletingLastPathComponent(),
+                    includingPropertiesForKeys: nil)
+                let stage = try XCTUnwrap(names.first { $0.lastPathComponent.hasPrefix(".nick-transfer-") })
+                try Data("changed".utf8).write(to: stage.appendingPathComponent("source"),
+                                              options: [])
+            }
+        )
+        XCTAssertNotNil(manager.quarantineFailure(for: fixture.file, hash: fixture.hash))
+        XCTAssertEqual(try Data(contentsOf: fixture.file), Data("changed".utf8))
+        XCTAssertTrue(try XCTUnwrap(manager.listQuarantined().first).isIncomplete)
     }
 }
