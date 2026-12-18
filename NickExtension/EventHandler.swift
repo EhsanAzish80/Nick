@@ -459,7 +459,7 @@ final class ESEventHandler {
                     writeCapable: isWriteOpen,
                     trustedReader: actorHasTrustedSigner(process) || validationAtOpen == true || ownsCredentialStore,
                     explicitlyAllowed: explicitlyAllowed,
-                    strictRule: fileScanner?.allowsStrictRule(strictCredentialRule) == true
+                    ruleEnabled: fileScanner?.allowsLoginKeychainProtection(codeFlags: process.codesigning_flags) == true
                 )
             let blockCredential = blockLoginRead || (credentialStore != nil
                 && !explicitlyAllowed && actorUID != 0 && actorUID == fileUID

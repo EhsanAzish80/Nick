@@ -17,24 +17,37 @@ final class StrictBlockingPolicyTests: XCTestCase {
         blockable: false
     )
 
-    func testLoginDatabaseReadNeedsStrictSignedAccessRuleAndUntrustedSameUserReader() {
+    func testLoginDatabaseReadRequiresEligibleRuleAndUntrustedSameUserReader() {
         let rule = ThreatIntelligenceBundlePayload.Rule(
             identifier: "credential_store_access", confidence: .high, blockable: true)
         let folder = "/private/tmp/fixture/Library/Keychains/"
         func blocked(_ file: String = "login.keychain-db", actor: uid_t = 501,
                      trusted: Bool = false, writing: Bool = false, allowed: Bool = false,
-                     strict: Bool = true, stopped: Bool = false, eligible: Bool = true) -> Bool {
+                     strict: Bool = true, flags: UInt32 = ExecutionTrustPolicy.csValid, stopped: Bool = false, eligible: Bool = true) -> Bool {
             let policy = StrictBlockingPolicy(
                 configuration: .init(strictModeEnabled: strict, blockingKillSwitch: stopped),
                 signedRules: eligible ? [rule] : [])
             return CredentialAccessPolicy.denyLoginKeychainRead(
                 path: folder + file, actorUID: actor, ownerUID: 501, writeCapable: writing,
                 trustedReader: trusted, explicitlyAllowed: allowed,
-                strictRule: policy.allowsRule("credential_store_access"))
+                ruleEnabled: policy.allowsLoginKeychainProtection(codeFlags: flags))
         }
         XCTAssertTrue(blocked())
         XCTAssertTrue(blocked("login.keychain"))
         XCTAssertFalse(blocked(strict: false))
+        XCTAssertFalse(blocked(strict: false, flags: ExecutionTrustPolicy.csPlatformBinary))
+        XCTAssertFalse(blocked(strict: false, flags: ExecutionTrustPolicy.csValid | ExecutionTrustPolicy.csPlatformBinary))
+        let adHoc = ExecutionTrustPolicy.csValid | ExecutionTrustPolicy.csAdhoc
+        for flags: UInt32 in [0, adHoc, 0x20002] {
+            XCTAssertTrue(blocked(strict: false, flags: flags))
+            XCTAssertFalse(blocked(strict: false, flags: flags, stopped: true))
+            XCTAssertFalse(blocked(strict: false, flags: flags, eligible: false))
+            XCTAssertFalse(blocked(trusted: true, strict: false, flags: flags))
+            XCTAssertFalse(blocked(writing: true, strict: false, flags: flags))
+            XCTAssertFalse(blocked(allowed: true, strict: false, flags: flags))
+            XCTAssertFalse(blocked(actor: 502, strict: false, flags: flags))
+            XCTAssertFalse(blocked("login.keychain-db-wal", strict: false, flags: flags))
+        }
         XCTAssertFalse(blocked(stopped: true))
         XCTAssertFalse(blocked(eligible: false))
         XCTAssertFalse(blocked(trusted: true))
