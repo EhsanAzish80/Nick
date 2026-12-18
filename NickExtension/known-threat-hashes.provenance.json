@@ -1,7 +1,7 @@
 {
-  "catalogVersion": 2,
-  "retrievedAt": "2026-10-09T00:00:00Z",
-  "entryCount": 25,
+  "catalogVersion": 3,
+  "retrievedAt": "2026-12-18T15:55:01Z",
+  "entryCount": 30,
   "maximumEntries": 5000,
   "sources": [
     {
@@ -30,6 +30,17 @@
         "SHA-256 of the standard 68-byte EICAR test file"
       ],
       "criteria": "Kept only as a low-severity Test-family verification entry."
+    },
+    {
+      "name": "Unit 42 AMOS",
+      "url": "https://unit42.paloaltonetworks.com/atomic-macos-amos-stealer-activity/",
+      "sha256": [
+        "71781ad8adefb499aee9bcbe1a166e69ccc37a47066682f617d65c76d8cde88c",
+        "7ea6ff8b12c59aaae1ab6f4f5a57045dad5a8127954f3ffd3d1c154d40d7ca3a",
+        "a598fcdcd49247312861ff90c16cb4a5d49fede6072e30e7416dd276668fa2a9",
+        "6bfcdb4920383375b7e519918df7eb4db751b974b5571a15ce66b82478012620",
+        "4504006d1911057be42435d4625f03d83c4d0b7b6898d14beb9cdeba6cf667b9"
+      ]
     }
   ],
   "severityPolicy": {
@@ -37,8 +48,9 @@
     "DazzleSpy": "high",
     "GMERA": "high",
     "Keydnap": "high",
-    "CloudMensis": "high"
+    "CloudMensis": "high",
+    "AMOS": "high"
   },
-  "notes": "Small offline snapshot, not a comprehensive malware database. Signed remote catalog updates are implemented separately. Retrieval date and catalog version remain unchanged because this review found no content change.",
-  "lastReviewedAt": "2026-12-07"
+  "notes": "Offline exact hash catalog. Five AMOS indicators from one lab infection.",
+  "lastReviewedAt": "2026-12-18"
 }
