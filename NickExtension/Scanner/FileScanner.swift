@@ -386,6 +386,10 @@ final class FileScanner {
 
     var allowsAnyBlocking: Bool { strictBlockingPolicy.allowsAnyBlocking }
 
+    var allowsRansomwareRenameProtection: Bool {
+        strictBlockingPolicy.allowsRansomwareRenameProtection()
+    }
+
     func allowsLoginKeychainProtection(codeFlags: UInt32) -> Bool {
         strictBlockingPolicy.allowsLoginKeychainProtection(codeFlags: codeFlags)
     }

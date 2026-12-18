@@ -1054,7 +1054,7 @@ final class ESEventHandler {
                (srcPath as NSString).deletingLastPathComponent
                    == (destinationPath as NSString).deletingLastPathComponent,
                let extensionAdded, ["locked", "lockbit", "locky", "wncry"].contains(extensionAdded),
-               fileScanner?.allowsStrictRule("mass_file_rename") == true,
+               fileScanner?.allowsRansomwareRenameProtection == true,
                let burst = behaviorTracker?.extensionChangeBurst(
                    pid: pid, burstScope: renameBurstScope(for: destinationPath)
                ),
