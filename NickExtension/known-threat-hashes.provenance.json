@@ -1,7 +1,7 @@
 {
-  "catalogVersion": 3,
-  "retrievedAt": "2026-12-18T15:55:01Z",
-  "entryCount": 30,
+  "catalogVersion": 4,
+  "retrievedAt": "2026-12-18T17:02:47Z",
+  "entryCount": 40,
   "maximumEntries": 5000,
   "sources": [
     {
@@ -41,6 +41,35 @@
         "6bfcdb4920383375b7e519918df7eb4db751b974b5571a15ce66b82478012620",
         "4504006d1911057be42435d4625f03d83c4d0b7b6898d14beb9cdeba6cf667b9"
       ]
+    },
+    {
+      "name": "Objective-See GoSearch22",
+      "url": "https://objective-see.org/blog/blog_0x62.html",
+      "sha256": [
+        "b94e5666d0afc1fa49923c7a7faaa664f51f0581ec0192a08218d68fb079f3cf"
+      ]
+    },
+    {
+      "name": "Unit 42 BeaverTail macOS Mach-O",
+      "url": "https://unit42.paloaltonetworks.com/north-korean-threat-actors-lure-tech-job-seekers-as-fake-recruiters/",
+      "sha256": [
+        "0f5f0a3ac843df675168f82021c24180ea22f764f87f82f9f77fe8f0ba0b7132",
+        "d801ad1beeab3500c65434da51326d7648a3c54923d794b2411b7b6a2960f31e"
+      ]
+    },
+    {
+      "name": "Google Threat Intelligence Group UNC1069",
+      "url": "https://cloud.google.com/blog/topics/threat-intelligence/unc1069-targets-cryptocurrency-ai-social-engineering?e=48754805",
+      "selection": "All seven host-based SHA-256 indicators including the HYPERCALL configuration.",
+      "sha256": [
+        "b452c2da7c012eda25a1403b3313444b5eb7c2c3e25eee489f1bd256f8434735",
+        "1a30d6cdb0b98feed62563be8050db55ae0156ed437701d36a7b46aabf086ede",
+        "b525837273dde06b86b5f93f9aec2c29665324105b0b66f6df81884754f8080d",
+        "c8f7608d4e19f6cb03680941bbd09fe969668bcb09c7ca985048a22e014dffcd",
+        "603848f37ab932dccef98ee27e3c5af9221d3b6ccfe457ccf93cb572495ac325",
+        "c3e5d878a30a6c46e22d1dd2089b32086c91f13f8b9c413aa84e1dbaa03b9375",
+        "03f00a143b8929585c122d490b6a3895d639c17d92c2223917e3a9ca1b8d30f9"
+      ]
     }
   ],
   "severityPolicy": {
@@ -49,8 +78,16 @@
     "GMERA": "high",
     "Keydnap": "high",
     "CloudMensis": "high",
-    "AMOS": "high"
+    "AMOS": "high",
+    "GoSearch22": "high",
+    "BeaverTail": "high",
+    "DEEPBREATH": "high",
+    "SUGARLOADER": "high",
+    "WAVESHAPER": "high",
+    "HYPERCALL": "high",
+    "CHROMEPUSH": "high",
+    "SILENCELIFT": "high"
   },
-  "notes": "Offline exact hash catalog. Five AMOS indicators from one lab infection.",
+  "notes": "The v3 catalog missed all three GoSearch22 and BeaverTail indicators and all seven UNC1069 host indicators. They are now regression cases. No samples bundled.",
   "lastReviewedAt": "2026-12-18"
 }
