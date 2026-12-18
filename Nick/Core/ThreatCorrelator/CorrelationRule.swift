@@ -518,6 +518,16 @@ struct CorrelationRule: Sendable {
 
     private static func isDownloaderFollowOn(_ signal: ThreatSignal, downloader: ThreatSignal) -> Bool {
         guard signal.id != downloader.id else { return false }
+        // A downloader directly launching a credential reader is stronger
+        // evidence than two tools sharing an editor or Terminal parent.
+        if let reason = signal.metadata["reason"],
+           ["credential_store_access", "keychain_store_transfer"].contains(reason) {
+            guard signal.source == .endpointSecurity, signal.metadata["ruleTier"] == "protected",
+                  let parent = downloader.processInfo, let child = signal.processInfo,
+                  parent.pid > 1, child.pid != parent.pid, child.parentPID == parent.pid,
+                  child.parentName == parent.name else { return false }
+            return (0...30).contains(signal.timestamp.timeIntervalSince(downloader.timestamp))
+        }
         let sameLineage: Bool = {
             guard let downloaderProcess = downloader.processInfo, let process = signal.processInfo else { return false }
             return process.pid == downloaderProcess.pid
