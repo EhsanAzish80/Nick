@@ -341,3 +341,28 @@ private final class Fixture {
         try? FileManager.default.removeItem(at: root)
     }
 }
+
+extension QuarantineManagerFailureTests {
+    func testCrossVolumeRestoreVerifiesBytesAndPreservesExistingDestination() throws {
+        let fixture = try Fixture(contents: Data("restore across volumes".utf8), filename: "restore.txt")
+        defer { fixture.cleanup() }
+        let manager = QuarantineManager(
+            supportDir: fixture.support.path,
+            restoreRename: { _, _, _, _ in errno = EXDEV; return -1 }
+        )
+        let record = try manager.quarantine(filePath: fixture.file.path, hash: fixture.hash,
+            threatName: "fixture", severity: "low", processPath: "", pid: 0).get()
+        try Data("existing destination".utf8).write(to: fixture.file)
+        XCTAssertFalse(manager.restore(id: record.id))
+        XCTAssertEqual(try Data(contentsOf: fixture.file), Data("existing destination".utf8))
+        try FileManager.default.removeItem(at: fixture.file)
+        // Unit tests lack the production extension's root access to mode-000 vault files.
+        XCTAssertEqual(chmod(record.quarantinedPath, 0o600), 0)
+        XCTAssertTrue(manager.restore(id: record.id))
+        XCTAssertEqual(try Data(contentsOf: fixture.file), Data("restore across volumes".utf8))
+        XCTAssertTrue(manager.listQuarantined().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: record.quarantinedPath))
+        let names = try FileManager.default.contentsOfDirectory(atPath: fixture.file.deletingLastPathComponent().path)
+        XCTAssertFalse(names.contains { $0.hasPrefix(".nick-restore-") })
+    }
+}

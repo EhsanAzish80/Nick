@@ -45,6 +45,7 @@ final class QuarantineManager {
     private let volumeInfo: (String) -> QuarantineVolumeInfo?
     private let moveItem: (String, String) throws -> Void
     private let afterMove: (String) throws -> Void
+    private let restoreRename: (Int32, String, Int32, String) -> Int32
     private let beforeRestoreCommit: () throws -> Void
     private let openVaultForRecovery: (String) -> Int32
     private let vaultLock = NSLock()
@@ -68,6 +69,9 @@ final class QuarantineManager {
             // to exercise failures after the filesystem move succeeds.
         },
         beforeRestoreCommit: @escaping () throws -> Void = {},
+        restoreRename: @escaping (Int32, String, Int32, String) -> Int32 = {
+            renameatx_np($0, $1, $2, $3, UInt32(RENAME_EXCL))
+        },
         openVaultForRecovery: @escaping (String) -> Int32 = { open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) }
     ) {
         vaultPath = (supportDir as NSString).appendingPathComponent("Quarantine")
@@ -77,6 +81,7 @@ final class QuarantineManager {
         self.volumeInfo = volumeInfo
         self.moveItem = moveItem
         self.afterMove = afterMove
+        self.restoreRename = restoreRename
         self.beforeRestoreCommit = beforeRestoreCommit
         self.openVaultForRecovery = openVaultForRecovery
 
@@ -515,8 +520,20 @@ final class QuarantineManager {
                   FileIdentity(stat: current) == FileIdentity(stat: sourceStat) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            guard renameatx_np(vaultFD, sourceName, destinationParentFD, destinationName, UInt32(RENAME_EXCL)) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            if restoreRename(vaultFD, sourceName, destinationParentFD, destinationName) != 0 {
+                guard errno == EXDEV else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                try restoreAcrossVolumes(
+                    sourceFD: sourceFD, parentFD: destinationParentFD,
+                    destinationName: destinationName, hash: record.hash.lowercased(),
+                    owner: ownerID, group: groupID, mode: mode, quarantine: quarantineValue
+                )
+                // The verified destination has been published. Keep the receipt
+                // if vault cleanup fails so recovery never loses its reference.
+                guard unlinkat(vaultFD, sourceName, 0) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
             }
         } catch {
             if fchmod(sourceFD, 0) != 0 {
@@ -534,6 +551,57 @@ final class QuarantineManager {
         removeRecordMetadata(record)
         Self.logger.info("Restored '\(record.originalPath)'")
         return true
+    }
+
+    /// Stage on the destination volume, verify the copy, then publish without
+    /// replacing any existing destination. The vault source survives all failures
+    /// before publication. No path lookup is used for the opened parent.
+    private func restoreAcrossVolumes(
+        sourceFD: Int32, parentFD: Int32, destinationName: String,
+        hash: String, owner: uid_t, group: gid_t, mode: mode_t, quarantine: String
+    ) throws {
+        let temporary = ".nick-restore-" + UUID().uuidString
+        let destinationFD = openat(parentFD, temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard destinationFD >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer {
+            close(destinationFD)
+            _ = unlinkat(parentFD, temporary, 0)
+        }
+        guard lseek(sourceFD, 0, SEEK_SET) >= 0 else { throw CocoaError(.fileReadUnknown) }
+        var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+        while true {
+            let count = read(sourceFD, &buffer, buffer.count)
+            if count == 0 { break }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { throw CocoaError(.fileReadUnknown) }
+            try buffer.withUnsafeBytes { bytes in
+                var offset = 0
+                while offset < count {
+                    let written = write(destinationFD, bytes.baseAddress!.advanced(by: offset), count - offset)
+                    if written < 0 && errno == EINTR { continue }
+                    guard written > 0 else { throw CocoaError(.fileWriteUnknown) }
+                    offset += written
+                }
+            }
+        }
+        guard sha256(fileDescriptor: destinationFD) == hash else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard fchown(destinationFD, owner, group) == 0,
+              quarantine.withCString({ fsetxattr(destinationFD, "com.apple.quarantine", $0, strlen($0), 0, 0) }) == 0,
+              fchmod(destinationFD, mode) == 0, fsync(destinationFD) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        var opened = stat()
+        var named = stat()
+        guard fstat(destinationFD, &opened) == 0,
+              fstatat(parentFD, temporary, &named, AT_SYMLINK_NOFOLLOW) == 0,
+              FileIdentity(stat: opened) == FileIdentity(stat: named) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard renameatx_np(parentFD, temporary, parentFD, destinationName, UInt32(RENAME_EXCL)) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     /// Permanently deletes a quarantined file from the vault.
