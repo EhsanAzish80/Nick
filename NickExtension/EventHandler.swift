@@ -80,6 +80,7 @@ final class ESEventHandler {
         autoreleaseFrequency: .workItem
     )
 
+    private var credentialDenials = CredentialDenialBatch()
     private let encoder = JSONEncoder()
     private let interactivePipelinePolicy = InteractiveShellPipelinePolicy()
     var processPipeEvidenceProvider: @Sendable (Int32) -> ProcessPipeResolver.Evidence = {
@@ -582,7 +583,9 @@ final class ESEventHandler {
                     )
                 )
                 if blockCredential {
-                    dispatchQueue.async { [weak self] in self?.reportThreat(event, actorInstance: processIdentity) }
+                    dispatchQueue.async { [weak self] in
+                        self?.reportCredentialDenial(event, actorInstance: processIdentity)
+                    }
                 } else {
                     pushEvent(event, actorInstance: processIdentity)
                 }
@@ -3074,6 +3077,24 @@ final class ESEventHandler {
             event.actorInstance = actorInstance
             guard let self, let data = try? self.encoder.encode(event) else { return }
             self.xpcServer?.sendEventToApp(data)
+        }
+    }
+
+    // AUTH has already been answered. Never wait on the ES reader.
+    private func reportCredentialDenial(_ observedEvent: ESEvent, actorInstance: ProcessInstanceIdentity) {
+        dispatchPrecondition(condition: .onQueue(dispatchQueue))
+        var event = observedEvent
+        event.actorInstance = actorInstance
+        guard let data = try? encoder.encode(event), let server = xpcServer else { return }
+        guard let path = event.filePath else {
+            server.sendThreatToApp(data)
+            return
+        }
+        let key = CredentialDenialBatch.Key(actor: actorInstance, path: path)
+        if credentialDenials.receive(data, key: key, persist: server.sendCredentialDenialsToApp) {
+            dispatchQueue.asyncAfter(deadline: .now() + .milliseconds(10)) {
+                self.credentialDenials.endWindow(persist: server.sendCredentialDenialsToApp)
+            }
         }
     }
 

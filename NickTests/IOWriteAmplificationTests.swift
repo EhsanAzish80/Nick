@@ -8,6 +8,48 @@ final class IOWriteAmplificationTests: XCTestCase {
         return url
     }
 
+    func testCredentialBurstSharesWritesAndReplaysEveryPayloadInOrder() throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("events.json").path
+        let legacy = root.appendingPathComponent("legacy").path
+        var writes = 0
+        let store = EndpointEventStore(path: path, legacyPath: legacy,
+            writeObserver: { writer, _ in if writer == "endpoint-event-journal" { writes += 1 } })
+        var batch = CredentialDenialBatch()
+        let key = CredentialDenialBatch.Key(actor: .init(pid: 1, startSeconds: 1, startMicroseconds: 0), path: "/fixture")
+        let payloads = (0..<100).map { Data([UInt8($0)]) }
+        func persist(_ group: [Data]) {
+            store.appendCredentialDenialsSynchronously(group.map { .init(kind: .threat, payload: $0) })
+        }
+        for (index, data) in payloads.enumerated() {
+            XCTAssertEqual(batch.receive(data, key: key, persist: persist), index == 0)
+            if index == 0 { XCTAssertEqual(writes, 1) }
+        }
+        batch.endWindow(persist: persist)
+        XCTAssertEqual(writes, 8)
+        let restored = EndpointEventStore(path: path, legacyPath: legacy)
+        let rows = try JSONDecoder().decode([PersistedExtensionFinding].self, from: restored.snapshot())
+        XCTAssertEqual(rows.map(\.payload), payloads)
+        XCTAssertTrue(batch.receive(Data([101]), key: key, persist: persist))
+        XCTAssertEqual(writes, 9)
+    }
+
+    func testDifferentCredentialOrProcessFlushesFollowersAndPersistsFirstDenialImmediately() {
+        let actor = ProcessInstanceIdentity(pid: 1, startSeconds: 1, startMicroseconds: 0)
+        let reusedPID = ProcessInstanceIdentity(pid: 1, startSeconds: 2, startMicroseconds: 0)
+        var batch = CredentialDenialBatch()
+        var groups: [[Data]] = []
+        func receive(_ value: UInt8, _ process: ProcessInstanceIdentity, _ path: String) -> Bool {
+            batch.receive(Data([value]), key: .init(actor: process, path: path)) { groups.append($0) }
+        }
+        XCTAssertTrue(receive(1, actor, "/a"))
+        XCTAssertFalse(receive(2, actor, "/a"))
+        XCTAssertFalse(receive(3, actor, "/b"))
+        XCTAssertFalse(receive(4, reusedPID, "/b"))
+        XCTAssertEqual(groups, [1, 2, 3, 4].map { [Data([UInt8($0)])] })
+    }
+
     func testUnknownAndRepeatedEndpointAcknowledgementsDoNotRewriteSnapshots() throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }

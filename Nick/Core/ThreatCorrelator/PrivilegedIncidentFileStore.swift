@@ -244,25 +244,33 @@ final class EndpointEventStore: @unchecked Sendable {
 
     func append(_ finding: PersistedExtensionFinding) {
         queue.async {
-            self.appendOnQueue(finding, synchronize: false)
+            self.appendOnQueue([finding], synchronize: false)
         }
     }
 
     func appendSynchronously(_ finding: PersistedExtensionFinding) {
-        queue.sync { appendOnQueue(finding, synchronize: true) }
+        queue.sync { appendOnQueue([finding], synchronize: true) }
     }
 
-    private func appendOnQueue(_ finding: PersistedExtensionFinding, synchronize: Bool) {
+    func appendCredentialDenialsSynchronously(_ findings: [PersistedExtensionFinding]) {
+        queue.sync { appendOnQueue(findings, synchronize: true) }
+    }
+
+    private func appendOnQueue(_ findings: [PersistedExtensionFinding], synchronize: Bool) {
         var events = eventsOnQueue()
-        guard !events.contains(where: { $0.id == finding.id }) else { return }
-        events.append(finding)
-        if events.count > maximumCount {
-            events.removeFirst(events.count - maximumCount)
-        }
         do {
+            var encoded = Data()
+            let encoder = JSONEncoder()
+            for finding in findings where !events.contains(where: { $0.id == finding.id }) {
+                encoded.append(try encoder.encode(finding))
+                encoded.append(0x0A)
+                events.append(finding)
+            }
+            guard !encoded.isEmpty else { return }
+            if events.count > maximumCount {
+                events.removeFirst(events.count - maximumCount)
+            }
             try prepareDirectory()
-            var encoded = try JSONEncoder().encode(finding)
-            encoded.append(0x0A)
             if !FileManager.default.fileExists(atPath: journalURL.path) {
                 FileManager.default.createFile(atPath: journalURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
             }
@@ -415,5 +423,40 @@ final class EndpointEventStore: @unchecked Sendable {
         try Data().write(to: journalURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: journalURL.path)
         writeObserver?("endpoint-event-compaction", encoded.count)
+    }
+}
+
+/// Confined to the event handler's serial reporting queue. Persist the
+/// leading denial immediately. Only followers share the next journal sync.
+struct CredentialDenialBatch {
+    struct Key: Equatable {
+        let actor: ProcessInstanceIdentity
+        let path: String
+    }
+    private var current: Key?
+    private var pending: [Data] = []
+
+    mutating func receive(_ payload: Data, key: Key, persist: ([Data]) -> Void) -> Bool {
+        if current != key {
+            let scheduleWindow = current == nil
+            flush(persist: persist)
+            current = key
+            persist([payload])
+            return scheduleWindow
+        }
+        pending.append(payload)
+        if pending.count == 16 { flush(persist: persist) }
+        return false
+    }
+
+    mutating func endWindow(persist: ([Data]) -> Void) {
+        current = nil
+        flush(persist: persist)
+    }
+
+    private mutating func flush(persist: ([Data]) -> Void) {
+        guard !pending.isEmpty else { return }
+        persist(pending)
+        pending.removeAll(keepingCapacity: true)
     }
 }
