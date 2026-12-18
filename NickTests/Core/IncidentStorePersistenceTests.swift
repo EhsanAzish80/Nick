@@ -832,3 +832,47 @@ private extension IncidentStorePersistenceTests {
     }
 }
 
+
+extension IncidentStorePersistenceTests {
+    @MainActor
+    func testBurstReusesOnlyUnchangedRowsAndMatchesFullSnapshotBytes() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let store = IncidentStore(persistOnInit: false)
+        let seed = try (0..<12).map { index in
+            let alert = try tamperAlert(operation: .unlink)
+            return SecurityIncident(
+                key: "fixture-λ-\(index)", alert: alert,
+                evidence: alert.contributingSignals.map(Evidence.init(signal:))
+            )
+        }
+        var reference = IncidentStoreSnapshot(
+            incidents: seed, dismissalTombstones: [], expectedCooldowns: [:]
+        )
+        var writes: [Data] = []
+        try store.installPrivilegedSnapshot(encoder.encode(reference)) { data, _ in writes.append(data) }
+        for index in 0..<30 {
+            let result = store.ingest([try tamperAlert(operation: .unlink)])
+            XCTAssertEqual(result.outcomes.first?.generation, UInt64(index + 1))
+            XCTAssertEqual(store.lastSnapshotReusedRowCount, seed.count)
+            reference.incidents = store.incidents
+            XCTAssertEqual(writes.count, index + 1)
+            XCTAssertEqual(writes.last, try encoder.encode(reference))
+        }
+
+        let id = try XCTUnwrap(store.incidents.first?.alert.id)
+        _ = store.markNotificationDelivered(alertID: id, at: Date(timeIntervalSince1970: 123))
+        reference.incidents = store.incidents
+        XCTAssertEqual(writes.last, try encoder.encode(reference))
+
+        // Reloading can replace content under the same incident ID.
+        reference.incidents[0].isVisible.toggle()
+        try store.installPrivilegedSnapshot(encoder.encode(reference)) { data, _ in writes.append(data) }
+        _ = store.ingest([try tamperAlert(operation: .unlink)])
+        reference.incidents = store.incidents
+        XCTAssertEqual(writes.last, try encoder.encode(reference))
+        store.clearIncidentHistory()
+        reference.incidents = []
+        XCTAssertEqual(writes.last, try encoder.encode(reference))
+    }
+}
