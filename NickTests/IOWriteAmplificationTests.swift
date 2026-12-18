@@ -36,11 +36,11 @@ final class IOWriteAmplificationTests: XCTestCase {
     }
 
     func testDifferentCredentialOrProcessFlushesFollowersAndPersistsFirstDenialImmediately() {
-        let actor = ProcessInstanceIdentity(pid: 1, startSeconds: 1, startMicroseconds: 0)
-        let reusedPID = ProcessInstanceIdentity(pid: 1, startSeconds: 2, startMicroseconds: 0)
+        let actor = Nick.ProcessInstanceIdentity(pid: 1, startSeconds: 1, startMicroseconds: 0)
+        let reusedPID = Nick.ProcessInstanceIdentity(pid: 1, startSeconds: 2, startMicroseconds: 0)
         var batch = CredentialDenialBatch()
         var groups: [[Data]] = []
-        func receive(_ value: UInt8, _ process: ProcessInstanceIdentity, _ path: String) -> Bool {
+        func receive(_ value: UInt8, _ process: Nick.ProcessInstanceIdentity, _ path: String) -> Bool {
             batch.receive(Data([value]), key: .init(actor: process, path: path)) { groups.append($0) }
         }
         XCTAssertTrue(receive(1, actor, "/a"))
