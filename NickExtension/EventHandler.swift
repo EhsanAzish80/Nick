@@ -1188,6 +1188,11 @@ final class ESEventHandler {
                 var routineFinalization = renameIsCreation && isRegularFileRename &&
                     AppleSyncRenamePolicy.isCacheFinalization(platform: renameActorIsPlatform,
                         signer: renameSigningID, source: notifySrcPath, destination: notifyDestPath)
+                if AppleSyncRenamePolicy.isSDKStubFinalization(
+                    platform: renameActorIsPlatform, signer: renameSigningID,
+                    creation: renameIsCreation, regular: isRegularFileRename,
+                    source: notifySrcPath, destination: notifyDestPath
+                ) { routineFinalization = true }
                 if renameIsCreation, isRegularFileRename, let pythonHash,
                    tamperActorIdentity.isValidIdentitySignature,
                    ScopedUpdaterRenamePolicy.pythonBytecode(source: notifySrcPath, destination: notifyDestPath),
