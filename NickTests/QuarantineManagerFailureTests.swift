@@ -341,3 +341,32 @@ private final class Fixture {
         try? FileManager.default.removeItem(at: root)
     }
 }
+
+extension QuarantineManagerFailureTests {
+    func testVerifiedVaultCopyPreservesSourceAndRejectsChangedHashOrOccupiedPath() throws {
+        let bytes = Data(repeating: 0x41, count: 1024 * 1024 + 31)
+        let fixture = try Fixture(contents: bytes, filename: "source.txt")
+        defer { fixture.cleanup() }
+        let manager = QuarantineManager(supportDir: fixture.support.path)
+        let sourceFD = open(fixture.file.path, O_RDONLY | O_NOFOLLOW)
+        XCTAssertGreaterThanOrEqual(sourceFD, 0)
+        defer { close(sourceFD) }
+        let target = fixture.support.appendingPathComponent("Quarantine/copy.quarantine").path
+        try manager.prepareVerifiedVaultCopy(sourceFD: sourceFD, expectedHash: fixture.hash, destination: target)
+        XCTAssertEqual(try Data(contentsOf: fixture.file), bytes)
+        var info = stat()
+        XCTAssertEqual(lstat(target, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o7777, 0)
+        XCTAssertEqual(chmod(target, 0o600), 0)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: target)), bytes)
+        XCTAssertThrowsError(try manager.prepareVerifiedVaultCopy(
+            sourceFD: sourceFD, expectedHash: fixture.hash, destination: target))
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: target)), bytes)
+        let failed = fixture.support.appendingPathComponent("Quarantine/failed.quarantine").path
+        XCTAssertThrowsError(try manager.prepareVerifiedVaultCopy(
+            sourceFD: sourceFD, expectedHash: String(repeating: "0", count: 64), destination: failed))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: failed))
+        XCTAssertEqual(try Data(contentsOf: fixture.file), bytes)
+        XCTAssertTrue(manager.listQuarantined().isEmpty, "Preparing a copy cannot claim containment")
+    }
+}

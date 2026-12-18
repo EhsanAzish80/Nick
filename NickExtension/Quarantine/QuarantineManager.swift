@@ -341,6 +341,56 @@ final class QuarantineManager {
         }
     }
 
+    /// Creates a verified locked copy in the private vault. This prepares bytes
+    /// only. The source transaction must commit separately before containment
+    /// can be reported. It deliberately never removes or modifies the source.
+    func prepareVerifiedVaultCopy(sourceFD: Int32, expectedHash: String, destination: String) throws {
+        let root = URL(fileURLWithPath: vaultPath).standardizedFileURL.path
+        let target = URL(fileURLWithPath: destination).standardizedFileURL
+        guard target.deletingLastPathComponent().path == root,
+              expectedHash.count == 64,
+              expectedHash.allSatisfy({ $0.isHexDigit }) else {
+            throw POSIXError(.EINVAL)
+        }
+        var sourceStat = stat()
+        guard fstat(sourceFD, &sourceStat) == 0,
+              sourceStat.st_mode & S_IFMT == S_IFREG,
+              lseek(sourceFD, 0, SEEK_SET) >= 0 else {
+            throw POSIXError(.EINVAL)
+        }
+        let fd = open(destination, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        var committed = false
+        defer {
+            close(fd)
+            if !committed { _ = unlink(destination) }
+            _ = lseek(sourceFD, 0, SEEK_SET)
+        }
+        var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+        while true {
+            let count = read(sourceFD, &buffer, buffer.count)
+            if count == 0 { break }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            try buffer.withUnsafeBytes { bytes in
+                var offset = 0
+                while offset < count {
+                    let written = write(fd, bytes.baseAddress!.advanced(by: offset), count - offset)
+                    if written < 0 && errno == EINTR { continue }
+                    guard written > 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                    offset += written
+                }
+            }
+        }
+        guard sha256(fileDescriptor: fd) == expectedHash.lowercased() else {
+            throw POSIXError(.ESTALE)
+        }
+        guard fchmod(fd, 0) == 0, fsync(fd) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        committed = true
+    }
+
     private func failureForCurrentErrno(path: String) -> QuarantineFailure {
         failure(reason(forPOSIXCode: errno), code: Int(errno), path: path)
     }
