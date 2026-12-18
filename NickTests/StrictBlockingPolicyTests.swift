@@ -58,3 +58,26 @@ final class StrictBlockingPolicyTests: XCTestCase {
         XCTAssertTrue(policy.allowsRule("signed.high"))
     }
 }
+
+extension StrictBlockingPolicyTests {
+    func testDefaultRansomwareRequiresSignedHighConfidenceEligibilityAndHonorsKillSwitch() {
+        let rule = ThreatIntelligenceBundlePayload.Rule(
+            identifier: "mass_file_rename", confidence: .high, blockable: true
+        )
+        let policy = StrictBlockingPolicy(signedRules: [rule])
+        XCTAssertTrue(policy.allowsRansomwareRenameProtection())
+        XCTAssertFalse(policy.allowsRule("mass_file_rename"))
+        XCTAssertFalse(policy.allowsRule("credential_store_access"))
+        policy.update(signedRules: [])
+        XCTAssertFalse(policy.allowsRansomwareRenameProtection())
+        policy.update(signedRules: [.init(identifier: "mass_file_rename", confidence: .review, blockable: true)])
+        XCTAssertFalse(policy.allowsRansomwareRenameProtection())
+        policy.update(signedRules: [.init(identifier: "mass_file_rename", confidence: .high, blockable: false)])
+        XCTAssertFalse(policy.allowsRansomwareRenameProtection())
+        let stopped = StrictBlockingPolicy(
+            configuration: .init(strictModeEnabled: false, blockingKillSwitch: true),
+            signedRules: [rule]
+        )
+        XCTAssertFalse(stopped.allowsRansomwareRenameProtection())
+    }
+}

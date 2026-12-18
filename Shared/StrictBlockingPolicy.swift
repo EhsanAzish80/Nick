@@ -43,6 +43,15 @@ final class StrictBlockingPolicy: @unchecked Sendable {
         }
     }
 
+    /// Only the bounded AUTH_RENAME ransomware burst policy may use this gate.
+    /// Intelligence eligibility and the emergency kill switch still apply.
+    func allowsRansomwareRenameProtection() -> Bool {
+        lock.withLock {
+            !configuration.blockingKillSwitch
+                && signedHighConfidenceRules.contains("mass_file_rename")
+        }
+    }
+
     func update(settingsRecord: Data) {
         let decoded = Self.configuration(fromSettingsRecord: settingsRecord)
         lock.withLock { configuration = decoded }
