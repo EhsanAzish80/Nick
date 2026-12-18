@@ -15,6 +15,26 @@ final class ResponsibleAppAttributionTests: XCTestCase {
         }
     }
 
+    func testFallbackSkipsSigningForStandaloneToolsButKeepsTheirLabels() {
+        struct CountingResolver: ResponsibleProcessIdentityResolving {
+            let app: ResponsibleAppIdentity
+            func identity(pid: Int32, pathHint: String?) -> ResponsibleAppIdentity? {
+                XCTAssertEqual(pid, 20)
+                return app
+            }
+        }
+        let tree = ProcessTree()
+        tree.recordExec(pid: 10, ppid: 1, path: "/usr/bin/env", args: [])
+        tree.recordExec(pid: 20, ppid: 10, path: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT", args: [])
+        tree.recordExec(pid: 30, ppid: 20, path: "/bin/zsh", args: [])
+        let result = tree.responsibleApp(actorPID: 30, responsiblePID: nil,
+                                         resolver: CountingResolver(app: chatGPTIdentity))
+        XCTAssertEqual(result.chain, ["ChatGPT", "zsh"])
+        let nominated = tree.responsibleApp(actorPID: 30, responsiblePID: 10,
+                                             resolver: Resolver(identities: [10: chatGPTIdentity]))
+        XCTAssertEqual(nominated.app?.bundleID, chatGPTIdentity.bundleID)
+    }
+
     func test_codexCLILikeChainAttributesChatGPTWithShortViaChain() {
         let tree = ProcessTree()
         tree.recordExec(
