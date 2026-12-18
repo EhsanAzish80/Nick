@@ -38,7 +38,14 @@ public struct QuarantineFailure: Codable, Sendable, Equatable, Error {
         self.message = message
     }
 
+    private var isCrossVolumeFailure: Bool {
+        errorDomain == NSPOSIXErrorDomain && errorCode == Int(EXDEV)
+    }
+
     public var statusLine: String {
+        if isCrossVolumeFailure {
+            return "Quarantine could not move this file between volumes. The file remains at its original location."
+        }
         if let message, !message.isEmpty { return message }
         return switch reason {
         case .readOnlyVolume: "Quarantine failed — the file is on a read-only disk image"
@@ -52,7 +59,10 @@ public struct QuarantineFailure: Codable, Sendable, Equatable, Error {
     }
 
     public var guidance: String {
-        switch reason {
+        if isCrossVolumeFailure {
+            return "Leave the file unopened. Retrying cannot move it between volumes. If it is on an external disk, eject that disk to stop access from this Mac. Review the file before deciding whether to delete it."
+        }
+        return switch reason {
         case .readOnlyVolume:
             "Eject the disk image and delete the .dmg file it came from; Nick cannot move files off a read-only volume."
         case .permissionDenied:
