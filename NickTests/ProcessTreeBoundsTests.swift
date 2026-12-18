@@ -2,6 +2,22 @@ import XCTest
 @testable import Nick
 
 final class ProcessTreeBoundsTests: XCTestCase {
+    func testSSHOpenEvidenceRequiresSameAuditTokenAndImageAndSurvivesQueuedExit() {
+        let resolver = SecCodeResponsibleProcessIdentityResolver()
+        let token = Data([1]), hash = Data([2])
+        let args = ["ssh-add", "/Users/test/.ssh/id_test"]
+        resolver.remember(.init(process: .init(pid: 51, startSeconds: 1, startMicroseconds: 0),
+            audit: token, hash: hash, path: "/usr/bin/ssh-add", teamID: nil,
+            signingID: "com.apple.ssh-add", flags: 1, platform: true))
+        resolver.rememberSSH(pid: 51, audit: token, hash: hash, arguments: args)
+        XCTAssertNil(resolver.sshArguments(pid: 51, audit: Data([3]), hash: hash))
+        XCTAssertNil(resolver.sshArguments(pid: 51, audit: token, hash: Data([4])))
+        let snapshot = resolver.sshArguments(pid: 51, audit: token, hash: hash)
+        resolver.forgetSSH(pid: 51, audit: token)
+        XCTAssertNil(resolver.sshArguments(pid: 51, audit: token, hash: hash))
+        XCTAssertEqual(snapshot, args)
+    }
+
     func testQueuedCredentialReadKeepsExecArgumentsUntilOrderedExitCleanup() {
         let tree = ProcessTree()
         let queue = DispatchQueue(label: "NickTests.credential-order")

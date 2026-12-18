@@ -415,6 +415,9 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
     private var entryLagHistogram = CumulativeLatencyHistogram()
     private var lastSequenceByEvent: [UInt32: UInt64] = [:]
     private var droppedEvents: UInt64 = 0
+    private var gapsByEvent: [UInt32: UInt64] = [:]
+    private var lastGapEntry: UInt64?
+    private var lastGapEvent: UInt32?
     private var sequenceResets: UInt64 = 0
     private var sequenceUnavailable: UInt64 = 0
     private struct CallbackThread { var first: UInt64; var last: UInt64; var callbacks: UInt64 }
@@ -434,7 +437,12 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
                     if sequence <= previousSequence {
                         sequenceResets &+= 1
                     } else if sequence - previousSequence > 1 {
-                        droppedEvents &+= sequence - previousSequence - 1
+                        let missing = sequence - previousSequence - 1
+                        droppedEvents &+= missing
+                        // Keys are limited to the same 256 tracked event types.
+                        gapsByEvent[event, default: 0] &+= missing
+                        lastGapEntry = entry
+                        lastGapEvent = event
                     }
                 }
                 if lastSequenceByEvent[event] != nil || lastSequenceByEvent.count < 256 {
@@ -494,6 +502,11 @@ final class FullCallbackTimingDiagnostics: @unchecked Sendable {
         lock.withLock {
             var result = entryLagHistogram.snapshot()
             result["droppedEvents"] = droppedEvents
+            if let lastGapEntry, let lastGapEvent {
+                result["droppedByEventType"] = Dictionary(uniqueKeysWithValues: gapsByEvent.map { (String($0.key), $0.value) })
+                result["lastGapCallbackMachTime"] = lastGapEntry
+                result["lastGapEventType"] = lastGapEvent
+            }
             result["sequenceResets"] = sequenceResets
             result["sequenceUnavailable"] = sequenceUnavailable
             return result

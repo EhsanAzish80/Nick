@@ -556,6 +556,80 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         }
     }
 
+    func testRecordedMaintenanceShapesKeepExactActorAndDirectoryBoundaries() {
+        let sim = "/Users/test/Library/Developer/CoreSimulator/Devices/11111111-1111-1111-1111-111111111111/data/private/var/MobileAsset/AssetsV2/"
+        let digest = String(repeating: "a", count: 40)
+        let asset = "com_apple_MobileAsset_ActivityChallengeAssets"
+        let src = sim + "staging/" + asset + "." + digest
+        let dst = sim + asset + "/" + digest + ".asset"
+        XCTAssertTrue(AppleSyncRenamePolicy.isRoutineMaintenanceRename(isPlatformBinary: true,
+            signingID: "com.apple.mobileassetd", source: src, destination: dst))
+        XCTAssertFalse(AppleSyncRenamePolicy.isRoutineMaintenanceRename(isPlatformBinary: true,
+            signingID: "com.apple.mobileassetd", source: src + "x", destination: dst))
+        let gallery = "/Users/test/Library/Developer/CoreSimulator/Devices/11111111-1111-1111-1111-111111111111/data/Library/Caches/NanoTimeKit/GallerySnapshots/"
+        let module = "/Volumes/Test/project/node_modules/zod/"
+        let install = "/Library/InstallerSandboxes/.PKInstallSandboxManager/11111111-1111-1111-1111-111111111111.activeSandbox/Root/Applications/Xcode.app/Contents/lib.dylib"
+        for (signer, source, destination) in [
+            ("com.apple.fileproviderd", "/Users/test/Library/Application Support/FileProvider/11111111-1111-1111-1111-111111111111/wharf/wharf/propagate/123",
+             "/Users/test/Library/Mobile Documents/57T9237FN3~net~whatsapp~WhatsApp/Accounts/123/backup/UserDefaults.plist.enc"),
+            ("com.apple.nanotimekitd", gallery + ".face.cpbitmap.mz5e5L", gallery + "face.cpbitmap"),
+            ("com.apple.rsync", module + ".parse.d.cts.NJI7WQVin9", module + "parse.d.cts"),
+            ("com.apple.installd", install, install + ".patch"),
+            ("com.apple.cloudphotod", "/Users/test/Library/Caches/CloudKit/com.apple.cloudphotod/" + digest + "/Assets/object",
+             "/Users/test/Pictures/Photos Library.photoslibrary/resources/cpl/cloudsync.noindex/storage/tmp/MediaMetaData_test.cplunknown")
+        ] {
+            XCTAssertTrue(AppleSyncRenamePolicy.isCacheFinalization(platform: true, signer: signer, source: source, destination: destination))
+            XCTAssertFalse(AppleSyncRenamePolicy.isCacheFinalization(platform: false, signer: signer, source: source, destination: destination))
+            XCTAssertFalse(AppleSyncRenamePolicy.isCacheFinalization(platform: true, signer: signer, source: source, destination: destination + ".locked"))
+        }
+    }
+
+    func testTemporaryOutputBoundaries() {
+        let pyc = "/build/pycache/decimal.cpython-39.pyc"
+        XCTAssertTrue(ScopedUpdaterRenamePolicy.pythonBytecode(source: pyc + ".123456789", destination: pyc))
+        XCTAssertFalse(ScopedUpdaterRenamePolicy.pythonBytecode(source: pyc + ".txt", destination: pyc))
+        let folder = "/Volumes/Test/codex/sessions/2026/12/08/"
+        let src = folder + "rollout-compress-locked-abc123.tmp"
+        let dst = folder + "rollout-2026-12-08T14-57-49-01a25584-6552-7721-a64d-5689683b876e.jsonl.zst"
+        func matches(_ path: String, _ validated: Bool) -> Bool {
+            ScopedUpdaterRenamePolicy.matchesCodexSessionCompression(developerIDValidated: validated,
+                teamID: "2DC432GLL2", signingID: "codex", source: src, destination: path)
+        }
+        XCTAssertTrue(matches(dst, true))
+        XCTAssertFalse(matches(dst, false))
+        XCTAssertFalse(matches(folder + "rollout-file.jsonl.zst", true))
+    }
+
+    func testNestedUpdaterNeedsSignedWhatsAppAndExactPath() {
+        let path = "/Applications/WhatsApp.app/Contents/Frameworks/WAAppKitBridge.framework/Versions/A/PlugIns/MacPlugin.bundle/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
+        XCTAssertTrue(ScopedUpdaterRenamePolicy.isStagedUpdaterParent(path: path, team: "57T9237FN3", validated: true))
+        XCTAssertFalse(ScopedUpdaterRenamePolicy.isStagedUpdaterParent(path: path, team: "OTHER", validated: true))
+        XCTAssertFalse(ScopedUpdaterRenamePolicy.isStagedUpdaterParent(path: path, team: "57T9237FN3", validated: false))
+        XCTAssertFalse(ScopedUpdaterRenamePolicy.isStagedUpdaterParent(path: path + ".copy", team: "57T9237FN3", validated: true))
+    }
+
+    func testCacheFinalizationDoesNotHideEncryptedReplacement() {
+        let tracker = BehaviorTracker()
+        let root = "/Users/test/Library/Developer/CoreSimulator/Devices/11111111-1111-1111-1111-111111111111/data/"
+        for i in 0..<8 {
+            let src = root + "tmp/face\(i).cpbitmap.ab1234"
+            let dst = root + "Library/Caches/MappedImageCache/com.apple.ClockKitUI.configurableHands/face\(i).cpbitmap"
+            func match(_ platform: Bool, _ target: String) -> Bool {
+                AppleSyncRenamePolicy.isCacheFinalization(platform: platform, signer: "com.apple.clockface", source: src, destination: target)
+            }
+            XCTAssertTrue(match(true, dst))
+            XCTAssertFalse(match(false, dst))
+            XCTAssertFalse(match(true, dst + ".locked"))
+            tracker.recordRename(pid: 10, processGroupID: 10, processPath: "/fixture", source: src,
+                destination: dst, routineFinalization: true)
+            tracker.recordRename(pid: 11, processGroupID: 11, processPath: "/fixture", source: src, destination: dst,
+                replacementEvidence: .init(sourceIsHighEntropyWithoutKnownMagic: true, destinationExisted: true,
+                    destinationWasHighEntropyWithoutKnownMagic: false), routineFinalization: true)
+        }
+        XCTAssertNil(tracker.extensionChangeBurst(pid: 10))
+        XCTAssertNotNil(tracker.extensionChangeBurst(pid: 11))
+    }
+
     func testWhatsAppStagedResourceRequiresValidatedBundleAndDitto() {
         let root = "/Users/test/Library/Caches/net.whatsapp.WhatsApp/org.sparkle-project.Sparkle/Installation/slot/WhatsApp.app/Contents/Resources/Model.momd/"
         func routine(_ src: String, _ dst: String, apple: Bool = true, team: String? = "57T9237FN3") -> Bool {

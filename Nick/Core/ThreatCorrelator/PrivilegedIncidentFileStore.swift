@@ -140,7 +140,9 @@ final class PrivilegedIncidentFileStore: @unchecked Sendable {
         try prepareDirectory()
         // Phase one: accept compressed records on read, but every save stays
         // plain for rollback/comparison compatibility with older extensions.
-        let encoded = try JSONEncoder().encode(record)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let encoded = try encoder.encode(record)
         try encoded.write(to: fileURL, options: [.atomic])
         // These bytes were written even if permission finalization fails below.
         // Attribution is not a success acknowledgement; keep propagating errors.

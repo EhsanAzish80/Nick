@@ -1,8 +1,19 @@
+import Security
 import XCTest
 import Darwin
 @testable import Nick
 
 final class CredentialStormTests: XCTestCase {
+    func testDistributionFailureRetriesWithoutGrantingTrust() {
+        let transient = DistributionVerdict(status: -1, checkedAt: 10)
+        XCTAssertEqual(transient.cached(at: 14), false)
+        XCTAssertNil(transient.cached(at: 15))
+        let denied = DistributionVerdict(status: errSecCSReqFailed, checkedAt: 10)
+        XCTAssertEqual(denied.cached(at: 69), false)
+        XCTAssertNil(denied.cached(at: 70))
+        XCTAssertEqual(DistributionVerdict(status: 0, checkedAt: 10).cached(at: 90), true)
+    }
+
     private func key(path: String = "/fixture/Cookies", actor: UInt8 = 1, inode: UInt64 = 1, uid: UInt32 = 501) -> CredentialObservationGate.Key {
         var s = stat(); s.st_ino = inode
         return .init(actorAudit: Data([actor]), actorHash: Data([2]), actorPath: "/fixture/reader", signingID: "fixture.reader", teamID: "TEAM",
@@ -178,6 +189,16 @@ final class CredentialStormTests: XCTestCase {
         cache.complete(101, value: 101, cache: false, now: 0)
         guard case .load = cache.lookupOrReserve(101, now: 0) else { return XCTFail("Changed image result cached") }
     }
+    func testRefreshDoesNotEvictItsOwnNewerGeneration() {
+        let cache = BoundedAttributionCache<Int, Int>(capacity: 3, ttl: 5)
+        for (key, now) in [(1, 0.0), (2, 2.0), (1, 5.0), (3, 6.0)] {
+            guard case .load = cache.lookupOrReserve(key, now: now) else { return XCTFail() }
+            cache.complete(key, value: key, now: now)
+        }
+        guard case .hit(let value) = cache.lookupOrReserve(1, now: 7) else { return XCTFail() }
+        XCTAssertEqual(value, 1)
+    }
+
     func testPositiveAttributionExpiresAtExactBoundaryAndRefreshes() {
         let cache = BoundedAttributionCache<String, String>(ttl: 5)
         guard case .load = cache.lookupOrReserve("image", now: 10) else { return XCTFail() }

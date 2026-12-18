@@ -369,6 +369,9 @@ final class BoundedAttributionCache<Key: Hashable, Value>: @unchecked Sendable {
     private struct Entry { let value: Value?; let expires: TimeInterval }
     private let lock = NSLock()
     private var entries: [Key: Entry] = [:]
+    private var slots: [Key?]
+    private var slotForKey: [Key: Int] = [:]
+    private var nextSlot = 0
     private var pending: Set<Key> = []
     private var hits: UInt64 = 0, misses: UInt64 = 0, busy: UInt64 = 0, evictions: UInt64 = 0
     let capacity: Int
@@ -377,6 +380,7 @@ final class BoundedAttributionCache<Key: Hashable, Value>: @unchecked Sendable {
     init(capacity: Int = 1024, maximumInFlight: Int = 32, ttl: TimeInterval = 5) {
         precondition(capacity > 0 && maximumInFlight > 0)
         self.capacity = capacity; self.maximumInFlight = maximumInFlight; self.ttl = ttl
+        slots = Array(repeating: nil, count: capacity)
     }
     func lookupOrReserve(_ key: Key, now: TimeInterval) -> Lookup {
         lock.withLock {
@@ -389,9 +393,15 @@ final class BoundedAttributionCache<Key: Hashable, Value>: @unchecked Sendable {
     func complete(_ key: Key, value: Value?, cache: Bool = true, now: TimeInterval) {
         lock.withLock {
             guard pending.remove(key) != nil, cache else { return }
-            if entries.count >= capacity, let oldest = entries.min(by: { $0.value.expires < $1.value.expires })?.key {
-                entries.removeValue(forKey: oldest); evictions &+= 1
+            // Bounded FIFO avoids scanning the whole table under the lock.
+            if let previous = slotForKey.removeValue(forKey: key) { slots[previous] = nil }
+            if let victim = slots[nextSlot] {
+                slotForKey.removeValue(forKey: victim)
+                if entries.removeValue(forKey: victim) != nil { evictions &+= 1 }
             }
+            slots[nextSlot] = key
+            slotForKey[key] = nextSlot
+            nextSlot = (nextSlot + 1) % capacity
             entries[key] = Entry(value: value, expires: now + ttl)
         }
     }
