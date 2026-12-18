@@ -43,6 +43,15 @@ final class StrictBlockingPolicy: @unchecked Sendable {
         }
     }
 
+    /// The AUTH_OPEN caller limits this to untrusted, non-owner processes
+    /// reading their user's browser credentials or SSH private keys.
+    func allowsCredentialReadProtection() -> Bool {
+        lock.withLock {
+            !configuration.blockingKillSwitch
+                && signedHighConfidenceRules.contains("credential_store_access")
+        }
+    }
+
     func update(settingsRecord: Data) {
         let decoded = Self.configuration(fromSettingsRecord: settingsRecord)
         lock.withLock { configuration = decoded }
