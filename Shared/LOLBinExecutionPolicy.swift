@@ -804,6 +804,21 @@ enum CredentialAccessPolicy {
         )
     }
 
+    /// A user-space copy can start as a regular read with no copy authorization.
+    /// Restrict this early decision to the login database, never the whole directory.
+    /// The caller supplies a kernel-resolved regular-file read and a signed Strict gate.
+    static func denyLoginKeychainRead(
+        path: String, actorUID: uid_t, ownerUID: uid_t, writeCapable: Bool,
+        trustedReader: Bool, explicitlyAllowed: Bool, strictRule: @autoclosure () -> Bool
+    ) -> Bool {
+        guard actorUID != 0, actorUID == ownerUID, !writeCapable,
+              !trustedReader, !explicitlyAllowed else { return false }
+        let lower = path.lowercased()
+        guard lower.hasSuffix("/library/keychains/login.keychain-db")
+           || lower.hasSuffix("/library/keychains/login.keychain") else { return false }
+        return strictRule()
+    }
+
     static func shouldReportKeychainTransfer(
         sourcePath: String,
         destinationPath: String,
