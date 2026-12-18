@@ -42,7 +42,7 @@ struct DiagnosticsView: View {
                     row("Ack without persistence", String(xpcClient.ackWithoutPersistenceCount))
                     row("AUTH response p50", healthMilliseconds("authResponseP50Milliseconds"))
                     row("AUTH response p99 (recent samples)", healthMilliseconds("authResponseP99Milliseconds"))
-                    row("Slowest completed AUTH response (process)", healthMilliseconds("authResponseMaximumMilliseconds"))
+                    row("Longest AUTH time including delivery delay", healthMilliseconds("authResponseMaximumMilliseconds"))
                     row("Locally observed late AUTH attempts", healthNumber("lateAuthResponseAttemptCount"))
                     row("AUTH response errors", healthNumber("authResponseErrorCount"))
                     row("Historical deadline reports observed", healthNumber("kernelDeadlineTerminationHistoricalReportsObserved"))

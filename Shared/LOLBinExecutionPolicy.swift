@@ -2,6 +2,7 @@
 // Copyright © 2026 Ehsan Azish — github.com/EhsanAzish80
 // Licensed under AGPL-3.0. See LICENSE for details.
 
+import Security
 import Foundation
 import CryptoKit
 
@@ -388,6 +389,19 @@ enum LOLBinExecutionPolicy {
 }
 
 // MARK: - Credential access
+
+// A failed trust query must never authorize access. Retry transient failures
+// sooner than definitive rejections, using a monotonic clock.
+struct DistributionVerdict {
+    let status: Int32
+    let checkedAt: TimeInterval
+    func cached(at now: TimeInterval) -> Bool? {
+        if status == 0 { return true }
+        let lifetime: TimeInterval = status == errSecCSReqFailed || status == errSecCSSignatureFailed
+            || status == errSecCertificateRevoked ? 60 : 5
+        return now >= checkedAt && now - checkedAt < lifetime ? false : nil
+    }
+}
 
 /// Pure metadata-only classifier for credential-store access. The Endpoint
 /// Security extension supplies identities that have already been validated by
