@@ -51,7 +51,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Candidate gate evaluator regressions
+      - name: Python tooling and candidate gate regressions
         run: python3 -B -m unittest discover -s Scripts/tests -v
 
       - name: Validate repository
