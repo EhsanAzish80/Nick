@@ -35,6 +35,15 @@ final class StrictBlockingPolicy: @unchecked Sendable {
         lock.withLock { !configuration.blockingKillSwitch }
     }
 
+    func allowsKeychainCopyDenial(destination: String, trustedSigner: Bool) -> Bool {
+        let temporary = destination.hasPrefix("/private/tmp/") || destination.hasPrefix("/tmp/")
+        return lock.withLock {
+            !configuration.blockingKillSwitch
+                && signedHighConfidenceRules.contains("keychain_store_transfer")
+                && (configuration.strictModeEnabled || (temporary && !trustedSigner))
+        }
+    }
+
     func allowsRule(_ identifier: String) -> Bool {
         lock.withLock {
             configuration.strictModeEnabled

@@ -772,7 +772,9 @@ final class ESEventHandler {
                 && CredentialAccessPolicy.shouldReportKeychainTransfer(
                     sourcePath: srcPath, destinationPath: copyDestination
                 )
-                && fileScanner?.allowsStrictRule("keychain_store_transfer") == true
+                && fileScanner?.allowsKeychainCopyDenial(
+                    destination: copyDestination, trustedSigner: actorHasTrustedSigner(process)
+                ) == true
             let shouldBlock = blocksKeychainCopy || (fileScanner?.allowsEnforcement(of: cached) ?? false)
 
             let responseAccepted = respond(to: message, allow: !shouldBlock) == true

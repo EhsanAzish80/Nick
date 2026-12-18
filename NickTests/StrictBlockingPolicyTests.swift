@@ -58,3 +58,23 @@ final class StrictBlockingPolicyTests: XCTestCase {
         XCTAssertTrue(policy.allowsRule("signed.high"))
     }
 }
+
+extension StrictBlockingPolicyTests {
+    func testTemporaryKeychainCopyRequiresEligibleRuleAndUntrustedActorByDefault() {
+        let rule = ThreatIntelligenceBundlePayload.Rule(identifier: "keychain_store_transfer",
+                                                        confidence: .high, blockable: true)
+        let policy = StrictBlockingPolicy(signedRules: [rule])
+        XCTAssertTrue(policy.allowsKeychainCopyDenial(destination: "/private/tmp/a", trustedSigner: false))
+        XCTAssertFalse(policy.allowsKeychainCopyDenial(destination: "/private/tmp/a", trustedSigner: true))
+        XCTAssertFalse(policy.allowsKeychainCopyDenial(destination: "/private/tmp-other/a", trustedSigner: false))
+        XCTAssertFalse(policy.allowsKeychainCopyDenial(destination: "/Volumes/Backup/a", trustedSigner: false))
+        policy.update(signedRules: [])
+        XCTAssertFalse(policy.allowsKeychainCopyDenial(destination: "/tmp/a", trustedSigner: false))
+        for disabled in [true, false] {
+            let strict = StrictBlockingPolicy(configuration: .init(strictModeEnabled: true,
+                blockingKillSwitch: disabled), signedRules: [rule])
+            XCTAssertEqual(strict.allowsKeychainCopyDenial(destination: "/Volumes/Backup/a",
+                trustedSigner: true), !disabled)
+        }
+    }
+}
