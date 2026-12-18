@@ -458,7 +458,7 @@ final class ESEventHandler {
                 && !actorHasTrustedSigner(process) && !ownsCredentialStore && !nickBrowserScan
                 && (credentialStore == .browserCookies || credentialStore == .browserLogins
                     || credentialStore == .sshPrivateKey)
-                && fileScanner?.allowsStrictRule(strictCredentialRule) == true
+                && fileScanner?.allowsCredentialReadProtection == true
             let shouldBlock = blockCredential
                 || (!explicitlyAllowed && (fileScanner?.allowsEnforcement(of: cached) ?? false))
             let approvedStorageMetadataRead = isReadOpen && !isWriteOpen && !shouldBlock

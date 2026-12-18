@@ -386,6 +386,10 @@ final class FileScanner {
 
     var allowsAnyBlocking: Bool { strictBlockingPolicy.allowsAnyBlocking }
 
+    var allowsCredentialReadProtection: Bool {
+        strictBlockingPolicy.allowsCredentialReadProtection()
+    }
+
     func allowsStrictRule(_ identifier: String) -> Bool {
         strictBlockingPolicy.allowsRule(identifier)
     }

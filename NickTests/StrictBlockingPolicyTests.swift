@@ -58,3 +58,25 @@ final class StrictBlockingPolicyTests: XCTestCase {
         XCTAssertTrue(policy.allowsRule("signed.high"))
     }
 }
+
+extension StrictBlockingPolicyTests {
+    func testDefaultCredentialProtectionRequiresSignedPolicyAndHonorsKillSwitch() {
+        let rule = ThreatIntelligenceBundlePayload.Rule(
+            identifier: "credential_store_access", confidence: .high, blockable: true
+        )
+        let policy = StrictBlockingPolicy(signedRules: [rule])
+        XCTAssertTrue(policy.allowsCredentialReadProtection())
+        XCTAssertFalse(policy.allowsRule("keychain_store_transfer"))
+        XCTAssertFalse(policy.currentConfiguration.strictModeEnabled)
+        policy.update(signedRules: [])
+        XCTAssertFalse(policy.allowsCredentialReadProtection())
+        policy.update(signedRules: [.init(identifier: rule.identifier, confidence: .review, blockable: true)])
+        XCTAssertFalse(policy.allowsCredentialReadProtection())
+        policy.update(signedRules: [.init(identifier: rule.identifier, confidence: .high, blockable: false)])
+        XCTAssertFalse(policy.allowsCredentialReadProtection())
+        let stopped = StrictBlockingPolicy(
+            configuration: .init(strictModeEnabled: false, blockingKillSwitch: true), signedRules: [rule]
+        )
+        XCTAssertFalse(stopped.allowsCredentialReadProtection())
+    }
+}
