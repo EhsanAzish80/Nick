@@ -942,6 +942,26 @@ final class UnifiedSourceFindingTests: XCTestCase {
         XCTAssertTrue(finding.signal.description.contains("expected rule"))
     }
 
+    func test_ransomwareDeniedRenameRetainsDestinationWithoutTargetingVictim() throws {
+        let path = "/Users/test/Documents/NickDefault-example/document-9.txt.locked"
+        for target in [path, "relative", nil] {
+            let event = ESEvent(
+                eventType: .authRename, processPath: "/usr/bin/python3", pid: 5618, parentPid: 1,
+                filePath: target, decision: .deny,
+                threat: .init(threatName: "Blocked a ransomware-style rename", threatFamily: "ransomware",
+                              metadata: ["rule": "mass_file_rename", "ruleTier": "protected",
+                                         "detectionKind": "ransomware-behavior"])
+            )
+            let signal = try XCTUnwrap(ExtensionFinding(event: event, signingResolver: { _ in .adHoc })).signal
+            XCTAssertEqual(signal.metadata["renameDestination"], target == path ? path : nil)
+            XCTAssertEqual(signal.metadata["endpointDecision"], "deny")
+            XCTAssertEqual(signal.metadata["ruleTier"], "protected")
+            XCTAssertEqual(signal.metadata["rule"], "mass_file_rename")
+            XCTAssertEqual(signal.processInfo?.pid, 5618)
+            XCTAssertNil(signal.fileInfo)
+        }
+    }
+
     func test_ransomwareRenameEventMapsToProtectedBehaviorWithValidatedActor() throws {
         let event = ESEvent(
             eventType: .notifyWrite,

@@ -2055,6 +2055,13 @@ struct ExtensionFinding: Sendable {
         }
         if event.decision == .deny {
             metadata["endpointDecision"] = "deny"
+            // Behavior findings omit fileInfo so the victim is never a remediation target.
+            // AUTH_RENAME records its denied destination in the event's filePath.
+            if isRansomwareBehavior, event.eventType == .authRename,
+               metadata["rule"] == "mass_file_rename", let destination = event.filePath,
+               destination.hasPrefix("/") {
+                metadata["renameDestination"] = destination
+            }
         }
         signal = ThreatSignal(
             id: event.id,
