@@ -134,6 +134,7 @@ final class UserFacingAlertBuilder: Sendable {
         let displayProcess = userReadableProcessName(processName)
         let parentName     = firstProcess?.parentName.flatMap(userReadableProcessName)
         let protectedCommandReasons: Set<String> = [
+            "download_chmod_execute",
             "curl_pipe_shell", "wget_pipe_shell", "download_pipe_interpreter",
             "decoded_payload_interpreter", "osascript_shell", "quarantine_removal",
             "base64_payload", "encoded_payload", "launchctl_tmp",
@@ -753,6 +754,8 @@ final class UserFacingAlertBuilder: Sendable {
 
     private static func protectedCommandPresentation(reason: String) -> (title: String, explanation: String) {
         switch reason {
+        case "download_chmod_execute":
+            return ("Command to download and run a file", "Nick saw a command to download a file, make it executable and run it. Nick recorded the command launch and cannot confirm whether the file ran.")
         case "quarantine_removal":
             return ("Removed macOS quarantine metadata", "A command attempted to remove macOS download quarantine metadata. Nick recorded the command and its initiating app.")
         case "launchctl_tmp":
