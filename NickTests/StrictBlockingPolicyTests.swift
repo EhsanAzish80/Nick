@@ -17,6 +17,37 @@ final class StrictBlockingPolicyTests: XCTestCase {
         blockable: false
     )
 
+    func testLoginDatabaseReadNeedsStrictSignedAccessRuleAndUntrustedSameUserReader() {
+        let rule = ThreatIntelligenceBundlePayload.Rule(
+            identifier: "credential_store_access", confidence: .high, blockable: true)
+        let folder = "/private/tmp/fixture/Library/Keychains/"
+        func blocked(_ file: String = "login.keychain-db", actor: uid_t = 501,
+                     trusted: Bool = false, writing: Bool = false, allowed: Bool = false,
+                     strict: Bool = true, stopped: Bool = false, eligible: Bool = true) -> Bool {
+            let policy = StrictBlockingPolicy(
+                configuration: .init(strictModeEnabled: strict, blockingKillSwitch: stopped),
+                signedRules: eligible ? [rule] : [])
+            return CredentialAccessPolicy.denyLoginKeychainRead(
+                path: folder + file, actorUID: actor, ownerUID: 501, writeCapable: writing,
+                trustedReader: trusted, explicitlyAllowed: allowed,
+                strictRule: policy.allowsRule("credential_store_access"))
+        }
+        XCTAssertTrue(blocked())
+        XCTAssertTrue(blocked("login.keychain"))
+        XCTAssertFalse(blocked(strict: false))
+        XCTAssertFalse(blocked(stopped: true))
+        XCTAssertFalse(blocked(eligible: false))
+        XCTAssertFalse(blocked(trusted: true))
+        XCTAssertFalse(blocked(writing: true))
+        XCTAssertFalse(blocked(allowed: true))
+        XCTAssertFalse(blocked(actor: 0))
+        XCTAssertFalse(blocked(actor: 502))
+        for name in ["login.keychain-db-wal", "login.keychain-db-shm", "other.keychain-db",
+                     "System.keychain", "nested/login.keychain-db", "login.keychain-db.bak"] {
+            XCTAssertFalse(blocked(name), name)
+        }
+    }
+
     func test_strictModeIsOffByDefault() {
         let policy = StrictBlockingPolicy(signedRules: [signedHigh])
         XCTAssertFalse(policy.allowsRule("signed.high"))
