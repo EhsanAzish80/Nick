@@ -80,6 +80,7 @@ final class ESEventHandler {
         autoreleaseFrequency: .workItem
     )
 
+    private var credentialDenials = CredentialDenialBatch()
     private let encoder = JSONEncoder()
     private let interactivePipelinePolicy = InteractiveShellPipelinePolicy()
     var processPipeEvidenceProvider: @Sendable (Int32) -> ProcessPipeResolver.Evidence = {
@@ -324,6 +325,12 @@ final class ESEventHandler {
                 codesigningFlags: target.codesigning_flags, isPlatformBinary: target.is_platform_binary)
             var targetHash = target.cdhash
             let targetCodeHash = withUnsafeBytes(of: &targetHash) { Data($0) }
+            if targetIsPlatformBinary, targetCodeIdentity.isValidIdentitySignature,
+               targetSigningID == "com.apple.ssh-add" || targetSigningID == "com.apple.ssh-keygen" {
+                var audit = target.audit_token
+                SecCodeResponsibleProcessIdentityResolver.shared.rememberSSH(pid: executableInstance.pid,
+                    audit: withUnsafeBytes(of: &audit) { Data($0) }, hash: targetCodeHash, arguments: execArguments)
+            }
             let observe: (Bool, ScanCache.Entry?) -> Void = { [weak self] blocked, verdict in
                 self?.dispatchQueue.async { [weak self] in
                     self?.observeExec(
@@ -405,10 +412,6 @@ final class ESEventHandler {
                 path: filePath,
                 identity: fileIdentity
             )
-            let explicitlyAllowed = fileScanner?.cache.consumeOneTimeAllowance(
-                path: filePath,
-                identity: fileIdentity
-            ) ?? false
             let actorUID = audit_token_to_euid(process.audit_token)
             let fileUID = msg.event.open.file.pointee.stat.st_uid
             let credentialStore = isRegularFile && isReadOpen
@@ -417,11 +420,12 @@ final class ESEventHandler {
             // identity-bearing third-party readers on the bounded worker path,
             // keyed by the exact kernel cdhash, before deciding own-store access.
             var credentialActorHash = Data()
+            var validationAtOpen: Bool?
             let credentialActor = CredentialAccessPolicy.prepareIdentityForOpen(store: credentialStore) {
                 var actorCDHash = process.cdhash
                 credentialActorHash = withUnsafeBytes(of: &actorCDHash) { Data($0) }
-                let credentialActorValidated = actorHasTrustedSigner(process)
-                    || DeveloperIDTrustValidator.shared.cachedValidation(cdhash: credentialActorHash) == true
+                validationAtOpen = DeveloperIDTrustValidator.shared.cachedValidation(cdhash: credentialActorHash)
+                let credentialActorValidated = actorHasTrustedSigner(process) || validationAtOpen == true
                 return CredentialAccessPolicy.ValidatedIdentity(
                     bundleID: esOptionalString(process.signing_id),
                     teamID: esOptionalString(process.team_id),
@@ -431,15 +435,21 @@ final class ESEventHandler {
             }
             if credentialStore != nil, tamperActorIdentity.isValidIdentitySignature,
                !actorHasTrustedSigner(process),
-               (DeveloperIDTrustValidator.shared.cachedValidation(cdhash: credentialActorHash) == nil
-                || DeveloperIDTrustValidator.shared.needsOwningAppPreparation(cdhash: credentialActorHash)) {
+               deferredResponse == nil, (validationAtOpen == nil
+                || DeveloperIDTrustValidator.shared.needsOwningAppPreparation(cdhash: credentialActorHash)),
+               !DeveloperIDTrustValidator.shared.refreshRejectedImage(hash: credentialActorHash,
+                   path: processPath, team: tamperActorIdentity.teamID, queue: preLaunchQueue) {
                 deferCredentialAuthorization(message: message, actorPath: processPath)
                 break
             }
+            // Deferred opens return through this point exactly once.
+            let explicitlyAllowed = fileScanner?.cache.consumeOneTimeAllowance(
+                path: filePath, identity: fileIdentity
+            ) ?? false
             let ownsCredentialStore = credentialStore != nil && (
                 CredentialAccessPolicy.ownsStore(path: filePath, identity: credentialActor)
-                || CredentialAccessPolicy.ownsStore(path: filePath,
-                    identity: DeveloperIDTrustValidator.shared.cachedOwningApp(cdhash: credentialActorHash)))
+                || (validationAtOpen == true && CredentialAccessPolicy.ownsStore(path: filePath,
+                    identity: DeveloperIDTrustValidator.shared.cachedOwningApp(cdhash: credentialActorHash))))
             let nickBrowserScan = CredentialAccessPolicy.isNickBrowserScan(
                 identity: credentialActor, store: credentialStore, readOnly: isReadOpen && !isWriteOpen)
             let strictCredentialRule = "credential_store_access"
@@ -523,6 +533,9 @@ final class ESEventHandler {
                     }
                 case .admitted(let admittedTicket):
                     ticket = admittedTicket
+                    let sshArguments = credentialStore == .sshPrivateKey
+                        ? SecCodeResponsibleProcessIdentityResolver.shared.sshArguments(pid: pid,
+                            audit: observationKey.actorAudit, hash: observationKey.actorHash) : nil
                     dispatchQueue.async { [weak self] in
                         guard let self else { return }
                         self.credentialObservationGate.began(ticket)
@@ -539,7 +552,7 @@ final class ESEventHandler {
                         actorUID: actorUID,
                         actorDistributionValidated: credentialActor?.signingValidated == true,
                         sshReadOwner: isWriteOpen ? nil : (actorUID, fileUID),
-                        observationTicket: ticket
+                        sshArguments: sshArguments, observationTicket: ticket
                     )
                     }
                 }
@@ -560,6 +573,8 @@ final class ESEventHandler {
                         threatFamily: blockCredential ? "credential-access" : cached?.threatFamily,
                         metadata: blockCredential ? [
                             "reason": strictCredentialRule,
+                            "distributionStatus": DeveloperIDTrustValidator.shared.distributionStatus(cdhash: credentialActorHash).map { String($0) } ?? "unavailable",
+                            "actorSignatureValid": String(tamperActorIdentity.isValidIdentitySignature),
                             "rule": strictCredentialRule,
                             "ruleTier": "protected",
                             "detectionKind": "credential-access",
@@ -568,7 +583,9 @@ final class ESEventHandler {
                     )
                 )
                 if blockCredential {
-                    dispatchQueue.async { [weak self] in self?.reportThreat(event, actorInstance: processIdentity) }
+                    dispatchQueue.async { [weak self] in
+                        self?.reportCredentialDenial(event, actorInstance: processIdentity)
+                    }
                 } else {
                     pushEvent(event, actorInstance: processIdentity)
                 }
@@ -755,7 +772,9 @@ final class ESEventHandler {
                 && CredentialAccessPolicy.shouldReportKeychainTransfer(
                     sourcePath: srcPath, destinationPath: copyDestination
                 )
-                && fileScanner?.allowsStrictRule("keychain_store_transfer") == true
+                && fileScanner?.allowsKeychainCopyDenial(
+                    destination: copyDestination, trustedSigner: actorHasTrustedSigner(process)
+                ) == true
             let shouldBlock = blocksKeychainCopy || (fileScanner?.allowsEnforcement(of: cached) ?? false)
 
             let responseAccepted = respond(to: message, allow: !shouldBlock) == true
@@ -1128,7 +1147,13 @@ final class ESEventHandler {
                 break
             }
             fileScanner?.cache.invalidate(path: notifyDestPath)
-            let renameActorIsPlatform = process.is_platform_binary
+            var parentAudit = process.parent_audit_token
+            let updaterAudit = process.is_platform_binary && tamperActorIdentity.signingID == "com.apple.ditto"
+                ? withUnsafeBytes(of: &parentAudit) { Data($0) } : nil
+            var renameHash = process.cdhash
+            let pythonHash = tamperActorIdentity.signingID == "com.apple.python3" ? withUnsafeBytes(of: &renameHash) { Data($0) } : nil
+            let renameIsCreation = msg.event.rename.destination_type == ES_DESTINATION_TYPE_NEW_PATH
+            let renameActorIsPlatform = process.is_platform_binary && tamperActorIdentity.isValidIdentitySignature
             let renameActorTrusted = actorHasTrustedSigner(process)
             let renameTeamID = esOptionalString(process.team_id)
             let renameSigningID = esOptionalString(process.signing_id)
@@ -1162,6 +1187,15 @@ final class ESEventHandler {
                     source: notifySrcPath,
                     destination: notifyDestPath
                 ) else { return }
+                var routineFinalization = renameIsCreation && isRegularFileRename &&
+                    AppleSyncRenamePolicy.isCacheFinalization(platform: renameActorIsPlatform,
+                        signer: renameSigningID, source: notifySrcPath, destination: notifyDestPath)
+                if renameIsCreation, isRegularFileRename, let pythonHash,
+                   tamperActorIdentity.isValidIdentitySignature,
+                   ScopedUpdaterRenamePolicy.pythonBytecode(source: notifySrcPath, destination: notifyDestPath),
+                   DeveloperIDTrustValidator.shared.isAppleImage(path: processPath, expectedHash: pythonHash) {
+                    routineFinalization = true
+                }
                 if renameActorIsPlatform, renameSigningID == "com.apple.ditto",
                    let appRange = notifyDestPath.range(of: "/WhatsApp.app/Contents/") {
                     let stagedApp = String(notifyDestPath[..<appRange.lowerBound]) + "/WhatsApp.app"
@@ -1171,9 +1205,18 @@ final class ESEventHandler {
                         source: notifySrcPath, destination: notifyDestPath
                     )
                     self.updaterRenameDiagnostics.record(decision)
-                    if decision == .matched { return }
+                    if decision == .matched { routineFinalization = true }
+                    if decision == .validationUnavailable, renameIsCreation, isRegularFileRename,
+                       let updaterAudit,
+                       let parent = SecCodeResponsibleProcessIdentityResolver.shared.capturedImage(pid: parentPid, audit: updaterAudit),
+                       parent.signingID == "Autoupdate", let team = parent.teamID, !parent.hash.isEmpty,
+                       ScopedUpdaterRenamePolicy.isStagedUpdaterParent(path: parent.path, team: team, validated: true),
+                       DeveloperIDTrustValidator.shared.validatesUpdater(path: parent.path, hash: parent.hash, team: team) {
+                        routineFinalization = true
+                    }
                 }
                 if renameActorIsPlatform, renameSigningID == "com.apple.ditto",
+                   notifyDestPath.hasPrefix("/Applications/WhatsApp.app/Contents/"),
                    let updater = SecCodeResponsibleProcessIdentityResolver.shared.identity(pid: parentPid, pathHint: nil),
                    ScopedUpdaterRenamePolicy.matchesWhatsAppResourceRename(
                     actorIsAppleDitto: true,
@@ -1184,7 +1227,7 @@ final class ESEventHandler {
                 if ScopedUpdaterRenamePolicy.matchesCodexSessionCompression(
                     developerIDValidated: true, teamID: renameTeamID, signingID: renameSigningID,
                     source: notifySrcPath, destination: notifyDestPath
-                ), DeveloperIDTrustValidator.shared.isValidated(path: processPath) { return }
+                ), DeveloperIDTrustValidator.shared.isValidated(path: processPath) { routineFinalization = true }
                 if ScopedUpdaterRenamePolicy.matchesOpenAISparkleRename(
                     processPath: processPath, signingID: renameSigningID, teamID: renameTeamID,
                     source: notifySrcPath, destination: notifyDestPath
@@ -1198,7 +1241,8 @@ final class ESEventHandler {
                     replacementEvidence: self.behaviorTracker?.consumeRenameIntent(
                         pid: pid, source: notifySrcPath, destination: notifyDestPath
                     ),
-                    hasClangDependencyCreationEvidence: hasClangDependencyCreationEvidence
+                    hasClangDependencyCreationEvidence: hasClangDependencyCreationEvidence,
+                    routineFinalization: routineFinalization
                 )
                 self.processTree?.recordFileAccess(pid: pid, path: notifySrcPath, operation: "rename")
                 let browserIdentityCandidate = BrowserDownloadRenamePolicy.shouldIgnoreDestination(
@@ -1373,6 +1417,10 @@ final class ESEventHandler {
 
         case ES_EVENT_TYPE_NOTIFY_EXIT:
             // Clean up timeline to prevent unbounded memory growth
+            if tamperActorIdentity.signingID == "com.apple.ssh-add" || tamperActorIdentity.signingID == "com.apple.ssh-keygen" {
+                var audit = actorAuditToken
+                SecCodeResponsibleProcessIdentityResolver.shared.forgetSSH(pid: pid, audit: withUnsafeBytes(of: &audit) { Data($0) })
+            }
             behaviorTracker?.cleanupExited(pid: pid)
             // Phase 6: mark process exit in tree
             let exitCode: Int32 = 0  // exit code not provided by notify_exit in this binding
@@ -1876,7 +1924,7 @@ final class ESEventHandler {
             DeveloperIDTrustValidator.shared.prepareOwningApp(path: actorPath, actorHash: cdhash,
                 actorTeam: esOptionalString(retained.pointer.pointee.process.pointee.team_id))
             guard !retained.isFinished else { return }
-            guard DeveloperIDTrustValidator.shared.cachedValidation(cdhash: cdhash) != nil else {
+            guard DeveloperIDTrustValidator.shared.distributionStatus(cdhash: cdhash) != nil else {
                 _ = retained.submit(allow: true)
                 return
             }
@@ -2062,7 +2110,7 @@ final class ESEventHandler {
             eventType: .processExec, detail: targetPath
         )
         processTree?.recordExec(pid: pid, ppid: parentPid, path: targetPath, args: arguments,
-                                identity: targetCodeIdentity, codeHash: targetCodeHash)
+                                identity: targetCodeIdentity, codeHash: targetCodeHash, pidVersion: executableInstance.pidVersion)
         tamperProtection?.handleExecEvent(execPath: targetPath, pid: pid, args: arguments)
 
         let lolbinFinding = LOLBinExecutionPolicy.finding(
@@ -2345,7 +2393,7 @@ final class ESEventHandler {
         actorUID: UInt32,
         actorDistributionValidated: Bool,
         sshReadOwner: (actor: UInt32, file: UInt32)?,
-        observationTicket: CredentialObservationGate.Ticket
+        sshArguments: [String]?, observationTicket: CredentialObservationGate.Ticket
     ) {
         #if DEBUG
         // Pin both queue ownership and serial execution. Changing this worker
@@ -2371,7 +2419,7 @@ final class ESEventHandler {
             responsiblePID: responsiblePID,
             resolver: SecCodeResponsibleProcessIdentityResolver.shared
         )
-        let parentIdentity = parentPID > 1
+        let parentIdentity = store != .sshPrivateKey && parentPID > 1
             ? SecCodeResponsibleProcessIdentityResolver.shared.identity(pid: parentPID, pathHint: nil)
             : nil
         let parentIsValidatedAppleLaunchService = CredentialAccessPolicy.isValidatedAppleLaunchService(
@@ -2395,33 +2443,31 @@ final class ESEventHandler {
             ) ?? false
         }
         let signingFinding: CredentialAccessPolicy.Finding?
-        if store == .sshPrivateKey, let sshReadOwner,
-           let actor = processTree?.attackChain(pid: actorPID).last,
-           actor.pid == actorPID, actor.ppid == parentPID, actor.exitTime == nil,
-           actor.path == actorPath {
+        if store == .sshPrivateKey, let sshReadOwner {
+            let actor = processTree?.attackChain(pid: actorPID).last
+            let matchingActor = actor?.pid == actorPID && actor?.ppid == parentPID &&
+                actor?.pidVersion == processIdentity.pidVersion && processIdentity.pidVersion != 0 &&
+                actor?.exitTime == nil && actor?.path == actorPath && actor?.codeHash == observationTicket.key.actorHash
+            let args = sshArguments ?? (matchingActor ? actor?.args ?? [] : [])
             let appleActor = actorIdentity.isPlatformBinary && actorIdentity.isValidIdentitySignature
-            let parentNode = processTree?.attackChain(pid: parentPID).last
-            let capturedAppleGit: Bool
-            if let parentNode, parentNode.startTime <= actor.startTime,
-               let identity = parentNode.codeIdentity,
-               identity.isValidIdentitySignature, identity.signingID == "com.apple.git" {
-                capturedAppleGit = identity.isPlatformBinary || parentNode.codeHash.map {
-                    DeveloperIDTrustValidator.shared.isAppleImage(path: parentNode.path, expectedHash: $0)
-                } == true
-            } else { capturedAppleGit = false }
-            let appleGit = capturedAppleGit || ((parentIdentity?.executableSigningID ?? parentIdentity?.bundleID) == "com.apple.git"
-                && (parentIdentity?.signing == .applePlatform || parentIdentity?.signing == .appleSigned))
+            let gitImage = SecCodeResponsibleProcessIdentityResolver.shared.capturedImage(
+                pid: parentPID, audit: observationTicket.key.parentAudit)
+            let appleGit = gitImage.map { image in
+                image.signingID == "com.apple.git" && image.flags & ExecutionTrustPolicy.csValid != 0
+                    && image.flags & ExecutionTrustPolicy.csAdhoc == 0
+                    && (image.platform || DeveloperIDTrustValidator.shared.isAppleImage(path: image.path, expectedHash: image.hash))
+            } ?? false
             signingFinding = CredentialAccessPolicy.sshAddFinding(
-                arguments: actor.args, keyPath: path, actorUID: sshReadOwner.actor,
+                arguments: args, keyPath: path, actorUID: sshReadOwner.actor,
                 fileUID: sshReadOwner.file,
                 actorIsAppleSSHAdd: appleActor && actorIdentity.signingID == "com.apple.ssh-add"
             ) ?? CredentialAccessPolicy.gitSSHSigningFinding(
-                arguments: actor.args, keyPath: path,
+                arguments: args, keyPath: path,
                 actorUID: sshReadOwner.actor, fileUID: sshReadOwner.file,
                 actorIsAppleKeygen: appleActor && actorIdentity.signingID == "com.apple.ssh-keygen",
                 parentIsAppleGit: appleGit
             ) ?? CredentialAccessPolicy.gitSSHTransportFinding(
-                arguments: actor.args, keyPath: path,
+                arguments: args, keyPath: path,
                 actorUID: sshReadOwner.actor, fileUID: sshReadOwner.file,
                 actorIsAppleSSH: appleActor && actorIdentity.signingID == "com.apple.ssh",
                 parentIsAppleGit: appleGit
@@ -3033,6 +3079,24 @@ final class ESEventHandler {
             event.actorInstance = actorInstance
             guard let self, let data = try? self.encoder.encode(event) else { return }
             self.xpcServer?.sendEventToApp(data)
+        }
+    }
+
+    // AUTH has already been answered. Never wait on the ES reader.
+    private func reportCredentialDenial(_ observedEvent: ESEvent, actorInstance: ProcessInstanceIdentity) {
+        dispatchPrecondition(condition: .onQueue(dispatchQueue))
+        var event = observedEvent
+        event.actorInstance = actorInstance
+        guard let data = try? encoder.encode(event), let server = xpcServer else { return }
+        guard let path = event.filePath else {
+            server.sendThreatToApp(data)
+            return
+        }
+        let key = CredentialDenialBatch.Key(actor: actorInstance, path: path)
+        if credentialDenials.receive(data, key: key, persist: server.sendCredentialDenialsToApp) {
+            dispatchQueue.asyncAfter(deadline: .now() + .milliseconds(10)) {
+                self.credentialDenials.endWindow(persist: server.sendCredentialDenialsToApp)
+            }
         }
     }
 

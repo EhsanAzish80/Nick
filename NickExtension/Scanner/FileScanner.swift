@@ -386,6 +386,10 @@ final class FileScanner {
 
     var allowsAnyBlocking: Bool { strictBlockingPolicy.allowsAnyBlocking }
 
+    func allowsKeychainCopyDenial(destination: String, trustedSigner: Bool) -> Bool {
+        strictBlockingPolicy.allowsKeychainCopyDenial(destination: destination, trustedSigner: trustedSigner)
+    }
+
     func allowsStrictRule(_ identifier: String) -> Bool {
         strictBlockingPolicy.allowsRule(identifier)
     }
