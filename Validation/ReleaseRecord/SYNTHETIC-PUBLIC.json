@@ -1,0 +1,23 @@
+{
+  "build": "9999",
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "complete": true,
+  "evidence_status": {
+    "ci": true,
+    "gatekeeper": true,
+    "notarization": true,
+    "performance": true,
+    "protection": true,
+    "stapling": true,
+    "symbols": true,
+    "xcode": true
+  },
+  "schema": 1,
+  "version": "9.9.9",
+  "xcode": {
+    "failed": 0,
+    "passed": 9,
+    "skipped": 1,
+    "total": 10
+  }
+}
