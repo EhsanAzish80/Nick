@@ -140,7 +140,9 @@ final class PrivilegedIncidentFileStore: @unchecked Sendable {
         try prepareDirectory()
         // Phase one: accept compressed records on read, but every save stays
         // plain for rollback/comparison compatibility with older extensions.
-        let encoded = try JSONEncoder().encode(record)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let encoded = try encoder.encode(record)
         try encoded.write(to: fileURL, options: [.atomic])
         // These bytes were written even if permission finalization fails below.
         // Attribution is not a success acknowledgement; keep propagating errors.
@@ -242,25 +244,33 @@ final class EndpointEventStore: @unchecked Sendable {
 
     func append(_ finding: PersistedExtensionFinding) {
         queue.async {
-            self.appendOnQueue(finding, synchronize: false)
+            self.appendOnQueue([finding], synchronize: false)
         }
     }
 
     func appendSynchronously(_ finding: PersistedExtensionFinding) {
-        queue.sync { appendOnQueue(finding, synchronize: true) }
+        queue.sync { appendOnQueue([finding], synchronize: true) }
     }
 
-    private func appendOnQueue(_ finding: PersistedExtensionFinding, synchronize: Bool) {
+    func appendCredentialDenialsSynchronously(_ findings: [PersistedExtensionFinding]) {
+        queue.sync { appendOnQueue(findings, synchronize: true) }
+    }
+
+    private func appendOnQueue(_ findings: [PersistedExtensionFinding], synchronize: Bool) {
         var events = eventsOnQueue()
-        guard !events.contains(where: { $0.id == finding.id }) else { return }
-        events.append(finding)
-        if events.count > maximumCount {
-            events.removeFirst(events.count - maximumCount)
-        }
         do {
+            var encoded = Data()
+            let encoder = JSONEncoder()
+            for finding in findings where !events.contains(where: { $0.id == finding.id }) {
+                encoded.append(try encoder.encode(finding))
+                encoded.append(0x0A)
+                events.append(finding)
+            }
+            guard !encoded.isEmpty else { return }
+            if events.count > maximumCount {
+                events.removeFirst(events.count - maximumCount)
+            }
             try prepareDirectory()
-            var encoded = try JSONEncoder().encode(finding)
-            encoded.append(0x0A)
             if !FileManager.default.fileExists(atPath: journalURL.path) {
                 FileManager.default.createFile(atPath: journalURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
             }
@@ -413,5 +423,61 @@ final class EndpointEventStore: @unchecked Sendable {
         try Data().write(to: journalURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: journalURL.path)
         writeObserver?("endpoint-event-compaction", encoded.count)
+    }
+}
+
+/// Confined to the event handler's serial reporting queue. Persist the
+/// leading denial immediately. Only followers share the next journal sync.
+struct CredentialDenialBatch {
+    struct Key: Equatable {
+        let actor: ProcessInstanceIdentity
+        let path: String
+    }
+    // A single FIFO preserves cross-path order. The bounded index only
+    // determines when to sync. It never replaces or drops an event.
+    private var actor: ProcessInstanceIdentity?
+    private var lastSeen: [Data: UInt64] = [:]
+    private var scheduled = false
+    private var pendingSince: UInt64?
+    private var pending: [Data] = []
+
+    /// Returns true only when the caller must schedule a new flush.
+    mutating func receive(_ payload: Data, key: Key,
+                          now: UInt64 = DispatchTime.now().uptimeNanoseconds,
+                          persist: ([Data]) -> Void) -> Bool {
+        let schedule = !scheduled
+        scheduled = true
+        if actor != key.actor {
+            lastSeen.removeAll(keepingCapacity: true)
+            actor = key.actor
+        }
+        // Exact filesystem spelling, including canonically distinct UTF-8.
+        let path = Data(key.path.utf8)
+        let recent = lastSeen[path].map { (now &- $0) < 100_000_000 } ?? false
+        if lastSeen.count >= 16 && lastSeen[path] == nil {
+            lastSeen.removeAll(keepingCapacity: true)
+        }
+        lastSeen[path] = now
+        if pending.isEmpty { pendingSince = now }
+        pending.append(payload)
+        // Every window starts with a synchronous write. If a new identity
+        // arrives, commit older followers in the same write before it.
+        let overdue = (now &- (pendingSince ?? now)) >= 10_000_000
+        if schedule || !recent || overdue || pending.count >= 16 {
+            flush(persist: persist)
+        }
+        return schedule
+    }
+
+    mutating func endWindow(persist: ([Data]) -> Void) {
+        scheduled = false
+        flush(persist: persist)
+    }
+
+    private mutating func flush(persist: ([Data]) -> Void) {
+        guard !pending.isEmpty else { return }
+        persist(pending)
+        pendingSince = nil
+        pending.removeAll(keepingCapacity: true)
     }
 }

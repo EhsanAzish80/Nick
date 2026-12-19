@@ -25,6 +25,9 @@ final class FullCallbackTimingDiagnosticsTests: XCTestCase {
         diagnostics.finish(entry: 5, end: 6)
         let snapshot = diagnostics.entryLagDistribution()
         XCTAssertEqual(snapshot["droppedEvents"] as? UInt64, 2)
+        XCTAssertEqual(snapshot["droppedByEventType"] as? [String: UInt64], ["1": 2])
+        XCTAssertEqual(snapshot["lastGapCallbackMachTime"] as? UInt64, 5)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(snapshot))
         XCTAssertEqual(snapshot["sequenceResets"] as? UInt64, 0)
         XCTAssertEqual(snapshot["sequenceUnavailable"] as? UInt64, 0)
     }
