@@ -1,6 +1,21 @@
 # Nick Roadmap
 
-Build 5132 updates YARA to 4.6.0 and 85 reviewed rules, corrects notification delivery/counts and moves additional processing off MainActor. Historical milestones below retain their original scope.
+## Version 5.2.0 — shipped December 19, 2026
+
+Build 5162 strengthens selected default-mode credential and ransomware protections,
+reduces repeated attribution, encoding and write costs, and recovers retained
+endpoint findings after transient ingestion failures. It includes Advanced File
+Integrity review and corrected XProtect freshness checks. See the
+[release record](Releases/5.2.0-CHECKLIST.md) for evidence and limits.
+
+Five PRs remain deferred, now targeting `main` — #229, #233, #234, #236 and #237.
+They cover download/execution evidence, cross-volume restore and verified copy,
+downloader follow-on, and Keychain staging. Independent review, broader corpus
+measurement and full backup-workload validation remain outstanding. No numeric
+protection rating is established by this release.
+
+The release integration branch was merged into `main` and removed. Historical
+milestones and planning targets below retain their original scope and dates.
 
 The roadmap favors verified protection, low false-positive rates, and modest
 resource use over adding more labels or background monitors.
@@ -175,7 +190,7 @@ Our internal maturity scale runs from **1 (best) to 10 (lowest)**. The current
 **3/10**, with **1/10** a longer-term goal. These are planning assessments,
 not measured malware-effectiveness ratings or independent certification.
 
-## Version 5.2: reliability, evaluation and local learning
+## Historical 5.2 planning targets — not a shipped feature list
 
 - Improve extension interruption diagnostics and collect bounded, explainable
   health evidence; verify response deadlines and event latency separately.

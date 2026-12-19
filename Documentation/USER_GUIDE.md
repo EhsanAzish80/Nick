@@ -45,18 +45,24 @@ pre-launch check. New YARA findings are normally reported after the launch or
 file operation has already been allowed, so a YARA alert is evidence to review,
 not a claim that execution was prevented.
 
-Nick 5.0 ships a 25-entry offline hash catalog dated October
-9, 2026: 24 macOS malware indicators curated from ESET's BSD-licensed research
-repository and one low-severity EICAR test entry. This small snapshot provides
-day-one exact matches but does not replace current platform protections or a
-maintained antivirus feed. Diagnostics shows the bundled entry count and date.
-Settings → Acknowledgements shows the bundled ESET BSD-2-Clause notice.
+Nick 5.2.0 ships forty sourced offline catalog indicators. This curated snapshot
+is not a comprehensive malware database. The independent held-out exact-hash
+comparison remains 0/40 and does not measure YARA or behavioral effectiveness.
+Diagnostics shows the bundled entry count and date. Settings → Acknowledgements
+shows bundled source notices.
 
-Real-time completed-write exact-hash checks are bounded to files of 100 MiB or
-less written into Downloads, Desktop, or Mail Downloads. Custom browser
-download folders are not covered by this 5.0 completed-write path. A future
-5.1 update may use a preserved `com.apple.quarantine` tag as a
-location-independent trigger; 5.0 does not claim that coverage.
+## Default-mode protection
+
+Strict Mode can remain off while Nick denies narrowly scoped browser credential,
+SSH private-key and eligible login Keychain reads by untrusted actors. Validated
+owner/helper and platform-reader allowances remain. The existing signed-policy
+ransomware rename burst block also applies in default mode. The emergency stop
+remains available. These controls do not block every credential access or rename.
+
+Real-time scanning uses bounded work and policy-specific triggers. A healthy
+extension does not mean every file was scanned, and a completed operation does
+not prove prevention. Use the finding and scan coverage details to assess the
+specific result.
 
 Expected behavior can be accepted for the specific app and behavior so repeated
 benign events do not create alerts. This is a local trust decision, not a global
@@ -138,6 +144,28 @@ Nick verifies the stored digest before restore. An incomplete recovery record
 or altered vault content remains held for review. A quarantine request across
 volumes is refused while preserving the original file. Interrupted index
 writes can be recovered from matching, verified vault metadata.
+
+## File Integrity (Advanced only)
+
+Open **File Integrity** in Advanced mode to review changes to monitored files,
+including startup items and shell profiles. A change is evidence of a difference
+from the recorded state, not proof of malware. Review the path, change type,
+occurrences and available current-state preview before accepting it.
+
+Select only changes you recognize, open **Review…**, inspect the current states,
+then choose **Acknowledge reviewed changes** and approve the request when prompted. Acknowledgment
+records your review and updates the reference for the selected changes. It
+preserves original evidence in review history. It does not delete the file,
+disable monitoring or accept unselected or future changes. Leave unfamiliar
+changes pending and investigate them. File Integrity review is separate from
+System Audit and is not shown in Simple mode.
+
+## XProtect update status
+
+System Audit compares the installed XProtect definition version with the version
+Apple offers when that check is available. An old installation date alone does
+not establish that an update is missing. If the offered version cannot be
+verified, review the reported uncertainty rather than assuming the Mac is current.
 
 ## Storage
 
