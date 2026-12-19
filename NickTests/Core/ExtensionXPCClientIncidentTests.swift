@@ -3,6 +3,77 @@ import XCTest
 
 final class ExtensionXPCClientIncidentTests: XCTestCase {
     @MainActor
+    func testJournalReconciliationRecoversFailedEICARPersistence() async throws {
+        let client = ExtensionXPCClient()
+        client.configurePersistedReplayForTesting(connected: true)
+        client.incidentStoreReadyProvider = { true }
+        let event = ESEvent(
+            eventType: .notifyWrite, processPath: "/bin/bash", pid: 23795, parentPid: 23686,
+            filePath: "/private/tmp/NickDefault-jjawv7uk/Downloads/NickScorecard/eicar.com",
+            decision: .notApplicable,
+            threat: .init(sha256: "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+                          threatName: "EICAR Anti-Malware Test File", threatFamily: "Test",
+                          teamID: "APPLE_PLATFORM", signingID: "com.apple.bash")
+        )
+        let envelope = PersistedExtensionFinding(kind: .threat, payload: try JSONEncoder().encode(event))
+        let journal = try JSONEncoder().encode([envelope])
+        client.findingHandler = { finding in
+            XCTAssertEqual(finding.signal.id, event.id)
+            XCTAssertEqual(finding.signal.fileInfo?.path, event.filePath)
+            return .persisted(1)
+        }
+        var writes = 0
+        client.incidentPersistenceOverride = { generation in
+            writes += 1
+            return (generation, writes > 1)
+        }
+        let initial = await client.receivePersisted(envelope)
+        XCTAssertNil(initial)
+        XCTAssertTrue(client.failedThreatEventIDs.contains(event.id))
+        client.persistedReplayRequestOverride = { reply in reply(journal) }
+        client.reconcilePersistedThreats()
+        for _ in 0..<100 {
+            if writes == 2 && !client.failedThreatEventIDs.contains(event.id) { break }
+            await Task.yield()
+        }
+        XCTAssertEqual(writes, 2)
+        XCTAssertFalse(client.failedThreatEventIDs.contains(event.id))
+        XCTAssertEqual(client.ackWithoutPersistenceCount, 0)
+    }
+
+    @MainActor
+    func testJournalReconciliationIsReadyConnectedRateLimitedAndSingleFlight() async {
+        let client = ExtensionXPCClient()
+        var ready = false
+        var replies: [@Sendable (Data) -> Void] = []
+        client.incidentStoreReadyProvider = { ready }
+        client.persistedReplayRequestOverride = { replies.append($0) }
+        let now = Date(timeIntervalSince1970: 100)
+        client.reconcilePersistedThreats(at: now)
+        XCTAssertTrue(replies.isEmpty)
+        ready = true
+        client.reconcilePersistedThreats(at: now)
+        XCTAssertTrue(replies.isEmpty)
+        client.configurePersistedReplayForTesting(connected: true)
+        client.reconcilePersistedThreats(at: now)
+        XCTAssertEqual(replies.count, 1)
+        client.reconcilePersistedThreats(at: now.addingTimeInterval(120))
+        XCTAssertEqual(replies.count, 1)
+        // Malformed/time-out replies release the request so later recovery is possible.
+        replies[0](Data())
+        for _ in 0..<20 { await Task.yield() }
+        client.reconcilePersistedThreats(at: now.addingTimeInterval(59))
+        XCTAssertEqual(replies.count, 1)
+        client.reconcilePersistedThreats(at: now.addingTimeInterval(60))
+        XCTAssertEqual(replies.count, 2)
+        replies[1](Data("[]".utf8))
+        for _ in 0..<20 { await Task.yield() }
+        client.configurePersistedReplayForTesting(connected: false)
+        client.reconcilePersistedThreats(at: now.addingTimeInterval(180))
+        XCTAssertEqual(replies.count, 2)
+    }
+
+    @MainActor
     func testNewFindingCommitsPendingObservationCountsInTheSameRootSnapshot() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
