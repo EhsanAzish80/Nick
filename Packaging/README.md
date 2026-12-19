@@ -35,6 +35,16 @@ The package has no `postinstall` scripts. It only places the two applications
 in `/Applications`; all privileged activation stays visible and user-driven in
 Nick.
 
+## Published release
+
+Nick 5.2.0 build 5162 uses the exact tested signed package for GitHub, website
+and Sparkle downloads. See the [release notes](Release/v5.2.0/RELEASE_NOTES.md),
+[checksums](Release/v5.2.0/SHA256SUMS.txt) and
+[verification record](../Documentation/Releases/5.2.0-CHECKLIST.md).
+Do not rebuild an accepted artifact for publication. The older 5085 commands
+below are historical examples, not the next build number. A new candidate must
+exceed every distributed public and private build.
+
 ## Complete release
 
 `release.sh` performs the complete production sequence: archive, timestamp-sign
@@ -82,8 +92,8 @@ image. It is independently Developer ID signed, notarized, stapled, and checked
 by Gatekeeper.
 
 The published checksums are recorded in
-`Packaging/Release/v5.1.0/SHA256SUMS.txt`. Recreate that file whenever either
-immutable release artifact changes.
+`Packaging/Release/v5.1.0/SHA256SUMS.txt`. Record hashes for each new artifact before publication. Never replace the bytes
+of an already published artifact under the same version and filename.
 
 ## Generated release evidence (PR 210)
 
