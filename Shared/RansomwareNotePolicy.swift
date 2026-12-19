@@ -308,6 +308,15 @@ enum AppleSyncRenamePolicy {
         let sameFolder = src.deletingLastPathComponent == parent
         let p = destination.split(separator: "/")
         switch signer {
+        case "com.apple.bird":
+            // Finalize only generated names in the same user's private import area.
+            // The caller requires a new regular destination; content evidence still wins.
+            guard let user = fileProviderStagingUser(source),
+                  parent == "/Users/\(user)/Library/Application Support/CloudDocs/session/i",
+                  name.hasSuffix(".stringsdata") else { return false }
+            let stem = name.dropLast(".stringsdata".count)
+            return (7...32).contains(stem.count)
+                && stem.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
         case "com.apple.installd":
             return p.count > 8 && p.prefix(3).elementsEqual(["Library","InstallerSandboxes",".PKInstallSandboxManager"])
                 && p[3].hasSuffix(".activeSandbox") && UUID(uuidString: String(p[3].dropLast(".activeSandbox".count))) != nil

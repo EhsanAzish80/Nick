@@ -1037,6 +1037,50 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         XCTAssertFalse(routine("/Users/test/Documents/file", destination))
     }
 
+    func testBirdStringsDataFinalizationRequiresExactIdentityAndPrivateStaging() {
+        let source = "/Users/ehsanazish/Library/Application Support/FileProvider/EC428E58-1A69-4DFA-A6EA-AF1072C33F5A/wharf/wharf/propagate/281568549"
+        let destination = "/Users/ehsanazish/Library/Application Support/CloudDocs/session/i/f5adc1c.stringsdata"
+        func matches(_ src: String, _ dst: String, platform: Bool = true, signer: String = "com.apple.bird") -> Bool {
+            AppleSyncRenamePolicy.isCacheFinalization(platform: platform, signer: signer, source: src, destination: dst)
+        }
+        XCTAssertTrue(matches(source, destination))
+        XCTAssertFalse(matches(source, destination, platform: false))
+        XCTAssertFalse(matches(source, destination, signer: "com.apple.cloudd"))
+        XCTAssertFalse(matches(source, destination, signer: "com.apple.fileproviderd"))
+        for target in [destination + ".locked", destination.replacingOccurrences(of: "f5adc1c", with: "report"),
+                       destination.replacingOccurrences(of: "f5adc1c", with: "abc123"),
+                       destination.replacingOccurrences(of: "/session/i/", with: "/session/d/"),
+                       destination.replacingOccurrences(of: "/session/i/", with: "/session/i/nested/"),
+                       destination.replacingOccurrences(of: "/Users/ehsanazish/", with: "/Users/other/"),
+                       "/Users/ehsanazish/Documents/f5adc1c.stringsdata",
+                       destination.replacingOccurrences(of: "/session/i/", with: "/session/x/../i/")] {
+            XCTAssertFalse(matches(source, target))
+        }
+        for src in [source.replacingOccurrences(of: "281568549", with: "arbitrary"),
+                    source.replacingOccurrences(of: "EC428E58", with: "INVALID!"),
+                    source.replacingOccurrences(of: "/propagate/", with: "/propagate/../propagate/"),
+                    "/Users/ehsanazish/Documents/file"] {
+            XCTAssertFalse(matches(src, destination))
+        }
+        let tracker = BehaviorTracker()
+        for index in 0..<8 {
+            let dst = destination.replacingOccurrences(of: "f5adc1c", with: "f5adc1\(index)")
+            let routine = matches(source, dst)
+            tracker.recordRename(pid: 10, processGroupID: 10, processPath: "/fixture",
+                                 source: source, destination: dst, routineFinalization: routine)
+            tracker.recordRename(pid: 11, processGroupID: 11, processPath: "/fixture",
+                                 source: source, destination: dst, routineFinalization: false)
+            tracker.recordRename(pid: 12, processGroupID: 12, processPath: "/fixture",
+                                 source: source, destination: dst,
+                                 replacementEvidence: .init(sourceIsHighEntropyWithoutKnownMagic: true, destinationExisted: true,
+                                                            destinationWasHighEntropyWithoutKnownMagic: false),
+                                 routineFinalization: routine)
+        }
+        XCTAssertNil(tracker.extensionChangeBurst(pid: 10))
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 11)?.newExtension, "stringsdata")
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 12)?.newExtension, "encrypted replacement")
+    }
+
     func testCloudDocsSessionDiaTransferRequiresBirdAndNumericProviderSlot() {
         let source = "/Users/test/Library/Application Support/FileProvider/EC428E58-1A69-4DFA-A6EA-AF1072C33F5A/wharf/wharf/propagate/253802939"
         let destination = "/Users/test/Library/Application Support/CloudDocs/session/i/f460d1b.dia"
