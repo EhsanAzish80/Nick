@@ -207,6 +207,13 @@ final class ESXPCServer: NSObject {
         }
     }
 
+    func sendCredentialDenialsToApp(_ payloads: [Data]) {
+        eventStore.appendCredentialDenialsSynchronously(payloads.map { .init(kind: .threat, payload: $0) })
+        for data in payloads {
+            withAppProxy { proxy in proxy.reportThreat(data) }
+        }
+    }
+
     /// Pushes a JSON-encoded threat payload to the container app (Phase 2+).
     func sendThreatToApp(_ threatData: Data) {
         // A confirmed threat must be durable before any automatic remediation

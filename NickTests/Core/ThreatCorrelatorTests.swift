@@ -163,6 +163,41 @@ final class ThreatCorrelatorTests: XCTestCase {
         XCTAssertEqual(alert.contributingSignals.map { $0.id }, [downloader.id])
     }
 
+    func test_correlate_appDownloaderLinksOnlyRecentDirectProtectedCredentialChild() async throws {
+        let downloader = makeSignal(
+            source: .process,
+            severity: .info,
+            metadata: [
+                "reason": "app_to_downloader",
+                "rule": "suspicious_parent_chain",
+            ],
+            processInfo: NickProcessInfo(
+                pid: 100,
+                path: "/usr/bin/curl",
+                name: "curl",
+                parentPID: 50,
+                parentName: "DeveloperTool",
+                signingStatus: .signed(teamID: "APPLE_PLATFORM", signingID: "com.apple.curl")
+            )
+        )
+        func reader(parent: Int32, delay: TimeInterval) -> ThreatSignal {
+            makeSignal(source: .endpointSecurity, severity: .high,
+                timestamp: downloader.timestamp.addingTimeInterval(delay),
+                metadata: ["reason": "credential_store_access", "ruleTier": "protected"],
+                processInfo: NickProcessInfo(pid: 201, path: "/tmp/reader", name: "reader",
+                    parentPID: parent, parentName: nil, signingStatus: .unsigned))
+        }
+        let child = reader(parent: 100, delay: 1)
+        let sibling = reader(parent: 50, delay: 1)
+        let earlier = reader(parent: 100, delay: -1)
+        let late = reader(parent: 100, delay: 31)
+        await correlator.ingest([downloader, child, sibling, earlier, late])
+        let alerts = await correlator.correlate()
+        let chain = try XCTUnwrap(alerts.first { $0.title == "Suspicious process chain detected" })
+        XCTAssertEqual(Set(chain.contributingSignals.map(\.id)), [downloader.id, child.id])
+        XCTAssertGreaterThanOrEqual(chain.severity, .medium)
+    }
+
     func test_correlate_appDownloaderEscalatesAfterSameLineagePersistenceWrite() async throws {
         let downloader = makeSignal(
             source: .process,

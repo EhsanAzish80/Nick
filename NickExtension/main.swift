@@ -606,9 +606,8 @@ _ = protectionContinuityLedger.recordHeartbeat(
     extensionBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
 )
 let healthTimer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-// Thirty seconds keeps the liveness proof comfortably inside the 75-second
-// stale window while cutting heartbeat writes by two thirds.
-healthTimer.schedule(deadline: .now() + 30, repeating: 30)
+// Keep a 30-second scheduling margin inside the 75-second stale window.
+healthTimer.schedule(deadline: .now() + 45, repeating: 45)
 healthTimer.setEventHandler(handler: writeExtensionHealth)
 healthTimer.resume()
 
