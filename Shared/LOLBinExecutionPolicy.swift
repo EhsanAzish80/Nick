@@ -2,6 +2,7 @@
 // Copyright © 2026 Ehsan Azish — github.com/EhsanAzish80
 // Licensed under AGPL-3.0. See LICENSE for details.
 
+import Security
 import Foundation
 import CryptoKit
 
@@ -43,6 +44,15 @@ enum LOLBinExecutionPolicy {
                     : "curl_pipe_shell",
                 severity: "critical",
                 matchedCommand: redact(matched)
+            )
+        }
+        if ["sh", "bash", "zsh", "ksh", "dash"].contains(name),
+           hasDownloadExecutionChain(arguments) {
+            return Finding(
+                title: "Command to download and run a file",
+                reason: "download_chmod_execute",
+                severity: "high",
+                matchedCommand: nil
             )
         }
         if name == "osascript", lowered.contains("shell script") {
@@ -327,6 +337,51 @@ enum LOLBinExecutionPolicy {
 
     /// Extracts the command supplied to a shell's command flag. A shell with no
     /// captured command is not evidence of download-to-shell execution.
+    // Only the single -c program is executable text. Later arguments are data.
+    // Match literal intent at exec time without a process poll or filesystem lookup.
+    private static func hasDownloadExecutionChain(_ arguments: [String]) -> Bool {
+        guard arguments.count >= 3, ["-c", "-lc", "-cl"].contains(arguments[1]) else { return false }
+        let program = arguments[2]
+        guard program.utf8.count <= 8192, program.contains("chmod"),
+              program.contains("curl") || program.contains("wget"),
+              !program.contains("|"), !program.replacingOccurrences(of: "&&", with: "").contains("&")
+        else { return false }
+        let commands = shellStatements(program)
+        guard commands.count == 3, commands[1].count == 3,
+              ["chmod", "/bin/chmod"].contains(commands[1][0]),
+              ["+x", "u+x", "a+x", "700", "755", "0700", "0755"].contains(commands[1][1]),
+              let output = explicitDownloadOutput(commands[0]),
+              output.range(of: #"^(?:/|\./)[a-zA-Z0-9._/-]+$"#, options: .regularExpression) != nil,
+              output == unquoteShellWord(commands[1][2])
+        else { return false }
+        let launch = commands[2].dropFirst(commands[2].first == "exec" ? 1 : 0)
+        return launch.first.map(unquoteShellWord) == output
+    }
+
+    private static func explicitDownloadOutput(_ words: [String]) -> String? {
+        guard let tool = words.first else { return nil }
+        let curl = ["curl", "/usr/bin/curl"].contains(tool)
+        guard curl || ["wget", "/usr/local/bin/wget", "/opt/homebrew/bin/wget"].contains(tool)
+        else { return nil }
+        var args = words.dropFirst()
+        var output: String?
+        var hasURL = false
+        while let arg = args.popFirst() {
+            let value = unquoteShellWord(arg)
+            if value.hasPrefix("https://") || value.hasPrefix("http://") {
+                guard !hasURL else { return nil }
+                hasURL = true
+            } else if arg == (curl ? "--output" : "--output-document")
+                        || arg.range(of: curl ? #"^-[fsSLk]*o$"# : #"^-[q]*O$"#, options: .regularExpression) != nil {
+                guard output == nil, let path = args.popFirst() else { return nil }
+                output = unquoteShellWord(path)
+            } else if arg.range(of: curl ? #"^-[fsSLk]+$"# : #"^-q$"#, options: .regularExpression) == nil {
+                return nil
+            }
+        }
+        return hasURL ? output : nil
+    }
+
     private static func shellCommand(in arguments: [String]) -> String? {
         guard let flagIndex = arguments.firstIndex(where: { argument in
             argument == "--command"
@@ -388,6 +443,19 @@ enum LOLBinExecutionPolicy {
 }
 
 // MARK: - Credential access
+
+// A failed trust query must never authorize access. Retry transient failures
+// sooner than definitive rejections, using a monotonic clock.
+struct DistributionVerdict {
+    let status: Int32
+    let checkedAt: TimeInterval
+    func cached(at now: TimeInterval) -> Bool? {
+        if status == 0 { return true }
+        let lifetime: TimeInterval = status == errSecCSReqFailed || status == errSecCSSignatureFailed
+            || status == errSecCertificateRevoked ? 60 : 5
+        return now >= checkedAt && now - checkedAt < lifetime ? false : nil
+    }
+}
 
 /// Pure metadata-only classifier for credential-store access. The Endpoint
 /// Security extension supplies identities that have already been validated by

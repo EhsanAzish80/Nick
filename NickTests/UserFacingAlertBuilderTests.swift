@@ -890,3 +890,27 @@ final class UserFacingAlertBuilderTests: XCTestCase {
         )
     }
 }
+
+extension UserFacingAlertBuilderTests {
+    func testDownloadCommandDoesNotOfferToQuarantineTheShell() {
+        let signal = ThreatSignal(
+            source: .endpointSecurity, severity: .high,
+            title: "Command to download and run a file", description: "Command evidence",
+            context: ThreatSignalContext(
+                fileInfo: FileInfo(path: "/bin/sh", sha256Hash: nil, entropy: nil, signingStatus: nil, sizeBytes: nil),
+                metadata: ["reason": "download_chmod_execute", "class": "behavior",
+                           "detectionKind": "lolbin-behavior", "ruleTier": "protected"]
+            )
+        )
+        let alert = ThreatAlert(
+            score: 0.85,
+            content: AlertContent(title: signal.title, description: "Command evidence",
+                                  severity: .high, recommendedAction: "Review"),
+            contributingSignals: [signal]
+        )
+        let result = UserFacingAlertBuilder.shared.build(from: alert)
+        XCTAssertNil(alert.remediableFilePath)
+        XCTAssertFalse(result.actions.contains(.quarantine))
+        XCTAssertTrue(result.explanation.contains("cannot confirm whether the file ran"))
+    }
+}
