@@ -29,7 +29,7 @@ final class QuarantineManagerFailureTests: XCTestCase {
         let manager = fixture.manager(throwing: POSIXError(.EXDEV))
         let failure = try XCTUnwrap(manager.quarantineFailure(for: fixture.file, hash: fixture.hash))
         XCTAssertEqual(failure.errorCode, Int(EXDEV))
-        XCTAssertTrue(failure.statusLine.contains("original volume"))
+        XCTAssertTrue(failure.statusLine.contains("original location"))
         XCTAssertEqual(try String(contentsOf: fixture.file, encoding: .utf8), "external note")
         XCTAssertTrue(manager.listQuarantined().isEmpty)
     }
@@ -339,5 +339,21 @@ private final class Fixture {
 
     func cleanup() {
         try? FileManager.default.removeItem(at: root)
+    }
+}
+
+extension QuarantineManagerFailureTests {
+    func testCrossVolumeRecoveryGuidanceIsDerivedFromRetainedErrorEvidence() throws {
+        let original = QuarantineFailure(reason: .other, errorDomain: NSPOSIXErrorDomain,
+            errorCode: Int(EXDEV), message: "Old stored retry advice")
+        let restored = try JSONDecoder().decode(
+            QuarantineFailure.self, from: JSONEncoder().encode(original)
+        )
+        XCTAssertEqual(restored, original)
+        XCTAssertTrue(restored.statusLine.contains("original location"))
+        XCTAssertTrue(restored.guidance.contains("Retrying cannot"))
+        XCTAssertTrue(restored.guidance.contains("eject"))
+        let unrelated = QuarantineFailure(reason: .other, errorDomain: "OtherDomain", errorCode: Int(EXDEV))
+        XCTAssertFalse(unrelated.guidance.contains("between volumes"))
     }
 }

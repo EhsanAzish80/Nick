@@ -112,8 +112,9 @@ final class BundledHashCatalogTests: XCTestCase {
 
         XCTAssertGreaterThan(catalog.version, 0)
         let entries = try catalog.validatedEntries()
-        XCTAssertEqual(entries.count, 25)
-        XCTAssertEqual(catalog.retrievedAt, "2026-10-09T00:00:00Z")
+        XCTAssertEqual(entries.count, 40)
+        XCTAssertEqual(catalog.version, 4)
+        XCTAssertEqual(entries.filter { $0.family == "AMOS" }.count, 5)
         XCTAssertTrue(entries.contains {
             $0.hash == "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
                 && $0.family == "Test"
@@ -124,6 +125,37 @@ final class BundledHashCatalogTests: XCTestCase {
         let match = try catalog.entry(matchingSHA256: knownHash)
         XCTAssertEqual(match?.family, "DazzleSpy")
         XCTAssertEqual(match?.severity, "high")
+    }
+
+    func testV3UpgradeImportsAllTenNewIndicatorsWithoutDroppingEarlierHashes() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let url = root.appendingPathComponent("NickExtension/known-threat-hashes.json")
+        let catalog = try JSONDecoder().decode(BundledHashCatalog.self, from: Data(contentsOf: url))
+        let oldFamilies: Set<String> = ["Test", "DazzleSpy", "GMERA", "Keydnap", "CloudMensis", "AMOS"]
+        let entries = try catalog.validatedEntries()
+        let previous = entries.filter { oldFamilies.contains($0.family) }
+        XCTAssertEqual(previous.count, 30)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("isolated.sqlite").path
+        let oldURL = directory.appendingPathComponent("previous.json")
+        let old = BundledHashCatalog(version: 3, retrievedAt: "2026-12-18T15:55:01Z", entries: previous)
+        try JSONEncoder().encode(old).write(to: oldURL)
+        let before = SignatureDatabase(path: path, bundledCatalogURL: oldURL)
+        for entry in entries where !oldFamilies.contains(entry.family) {
+            XCTAssertNil(before.lookup(hash: entry.hash))
+        }
+        let after = SignatureDatabase(path: path, bundledCatalogURL: url)
+        for entry in entries {
+            let hit = try XCTUnwrap(after.lookup(hash: entry.hash))
+            XCTAssertEqual(hit.family, entry.family)
+            if !oldFamilies.contains(entry.family) {
+                XCTAssertFalse(hit.isTestIndicator)
+                XCTAssertEqual(entry.severity, "high")
+            }
+        }
+        XCTAssertNil(after.lookup(hash: String(repeating: "0", count: 64)))
     }
 
     func test_provenanceManifestMatchesCatalogAndDocumentsCap() throws {
@@ -145,6 +177,29 @@ final class BundledHashCatalogTests: XCTestCase {
         XCTAssertEqual(manifest["maximumEntries"] as? Int, BundledHashCatalog.maximumEntryCount)
 
         let sources = try XCTUnwrap(manifest["sources"] as? [[String: Any]])
+        let pinned = [
+            "GoSearch22": ["b94e5666d0afc1fa49923c7a7faaa664f51f0581ec0192a08218d68fb079f3cf"],
+            "BeaverTail": ["0f5f0a3ac843df675168f82021c24180ea22f764f87f82f9f77fe8f0ba0b7132",
+                           "d801ad1beeab3500c65434da51326d7648a3c54923d794b2411b7b6a2960f31e"]
+        ]
+        let published = sources.compactMap { $0["sha256"] as? [String] }.flatMap { $0 }
+        let campaign = try XCTUnwrap(sources.first { $0["name"] as? String == "Google Threat Intelligence Group UNC1069" })
+        let hashes = try XCTUnwrap(campaign["sha256"] as? [String])
+        XCTAssertEqual(Set(hashes).count, 7)
+        for hash in hashes {
+            XCTAssertEqual(published.filter { $0 == hash }.count, 1)
+            let hit = try XCTUnwrap(catalog.entry(matchingSHA256: hash))
+            XCTAssertTrue(["DEEPBREATH", "SUGARLOADER", "WAVESHAPER", "HYPERCALL", "CHROMEPUSH", "SILENCELIFT"].contains(hit.family))
+        }
+        for (family, hashes) in pinned {
+            for hash in hashes {
+                XCTAssertEqual(published.filter { $0 == hash }.count, 1)
+                let match = try XCTUnwrap(catalog.entry(matchingSHA256: hash))
+                XCTAssertEqual(match.family, family)
+                XCTAssertEqual(match.severity, "high")
+            }
+        }
+        XCTAssertNil(try catalog.entry(matchingSHA256: String(repeating: "0", count: 64)))
         let eset = try XCTUnwrap(sources.first { $0["name"] as? String == "ESET malware-ioc" })
         XCTAssertEqual(eset["licence"] as? String, "BSD-2-Clause")
         XCTAssertEqual(

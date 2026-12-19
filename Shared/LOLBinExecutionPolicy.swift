@@ -2,6 +2,7 @@
 // Copyright © 2026 Ehsan Azish — github.com/EhsanAzish80
 // Licensed under AGPL-3.0. See LICENSE for details.
 
+import Security
 import Foundation
 import CryptoKit
 
@@ -388,6 +389,19 @@ enum LOLBinExecutionPolicy {
 }
 
 // MARK: - Credential access
+
+// A failed trust query must never authorize access. Retry transient failures
+// sooner than definitive rejections, using a monotonic clock.
+struct DistributionVerdict {
+    let status: Int32
+    let checkedAt: TimeInterval
+    func cached(at now: TimeInterval) -> Bool? {
+        if status == 0 { return true }
+        let lifetime: TimeInterval = status == errSecCSReqFailed || status == errSecCSSignatureFailed
+            || status == errSecCertificateRevoked ? 60 : 5
+        return now >= checkedAt && now - checkedAt < lifetime ? false : nil
+    }
+}
 
 /// Pure metadata-only classifier for credential-store access. The Endpoint
 /// Security extension supplies identities that have already been validated by
@@ -788,6 +802,21 @@ enum CredentialAccessPolicy {
             tier: "protected",
             severity: "critical"
         )
+    }
+
+    /// A user-space copy can start as a regular read with no copy authorization.
+    /// Restrict this early decision to the login database, never the whole directory.
+    /// The caller supplies a kernel-resolved regular-file read and a signed enforcement gate.
+    static func denyLoginKeychainRead(
+        path: String, actorUID: uid_t, ownerUID: uid_t, writeCapable: Bool,
+        trustedReader: Bool, explicitlyAllowed: Bool, ruleEnabled: @autoclosure () -> Bool
+    ) -> Bool {
+        guard actorUID != 0, actorUID == ownerUID, !writeCapable,
+              !trustedReader, !explicitlyAllowed else { return false }
+        let lower = path.lowercased()
+        guard lower.hasSuffix("/library/keychains/login.keychain-db")
+           || lower.hasSuffix("/library/keychains/login.keychain") else { return false }
+        return ruleEnabled()
     }
 
     static func shouldReportKeychainTransfer(

@@ -105,6 +105,127 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         }
     }
 
+    func testCompilerTransactionReferenceSeparatesIdentityCreationAndReplacementEvidence() throws {
+        let now = Date()
+        let source = cmakeTarget + "unit.cpp.o-42e27dd3.d.tmp"
+        let destination = cmakeTarget + "unit.cpp.o.d"
+        // Each value is an input fact; this does not run Security framework validation.
+        let cases: [(id: String, platform: Bool, signing: String?, team: String?, path: String,
+                     creator: Int32?, version: Int32, age: TimeInterval, regular: Bool,
+                     encrypted: Bool, expected: String?)] = [
+            ("verified-team", true, "com.apple.clang", "59GAB85EFG", clangPath, 42, 11, 1, true, false, nil),
+            ("kernel-team-absent", true, "com.apple.clang", nil, clangPath, 42, 11, 1, true, false, nil),
+            ("not-platform", false, "com.apple.clang", nil, clangPath, 42, 11, 1, true, false, "d"),
+            ("missing-signer", true, nil, nil, clangPath, 42, 11, 1, true, false, "d"),
+            ("wrong-signer", true, "com.apple.ditto", nil, clangPath, 42, 11, 1, true, false, "d"),
+            ("wrong-team", true, "com.apple.clang", "OTHERTEAM", clangPath, 42, 11, 1, true, false, "d"),
+            ("empty-team", true, "com.apple.clang", "", clangPath, 42, 11, 1, true, false, "d"),
+            ("other-compiler-path", true, "com.apple.clang", nil, "/usr/bin/clang", 42, 11, 1, true, false, "d"),
+            ("no-create", true, "com.apple.clang", nil, clangPath, nil, 11, 1, true, false, "d"),
+            ("other-creator", true, "com.apple.clang", nil, clangPath, 43, 11, 1, true, false, "d"),
+            ("reused-pid", true, "com.apple.clang", nil, clangPath, 42, 12, 1, true, false, "d"),
+            ("exact-create-expiry", true, "com.apple.clang", nil, clangPath, 42, 11, 10, true, false, nil),
+            ("expired-create", true, "com.apple.clang", nil, clangPath, 42, 11, 10.001, true, false, "d"),
+            ("future-create", true, "com.apple.clang", nil, clangPath, 42, 11, -1, true, false, "d"),
+            ("not-regular", true, "com.apple.clang", nil, clangPath, 42, 11, 1, false, false, "d"),
+            ("encrypted-overwrite", true, "com.apple.clang", nil, clangPath, 42, 11, 1, true, true, "encrypted replacement")
+        ]
+        var rows: [[String: Any]] = []
+        for row in cases {
+            let tracker = BehaviorTracker()
+            if let creator = row.creator {
+                tracker.recordCreate(pid: creator, processGroupID: 50, processPath: row.path,
+                    path: source, at: now.addingTimeInterval(-row.age), pidVersion: row.version)
+            }
+            let shape = matchesClangDependency(source, destination, validPlatform: row.platform,
+                signingID: row.signing, teamID: row.team, processPath: row.path)
+            let created = tracker.hasRecentCreationByProcessInstance(path: source, pid: 42, pidVersion: 11, at: now)
+            let proof = row.regular && shape && created
+            tracker.recordRename(pid: 42, processGroupID: 50, processPath: row.path,
+                source: source, destination: destination, at: now,
+                replacementEvidence: .init(sourceIsHighEntropyWithoutKnownMagic: row.encrypted,
+                    destinationExisted: true, destinationWasHighEntropyWithoutKnownMagic: false),
+                hasClangDependencyCreationEvidence: proof)
+            let actual = tracker.extensionChangeBurst(pid: 42)?.newExtension
+            XCTAssertEqual(actual, row.expected, row.id)
+            rows.append(["id": row.id, "identityAndShape": shape, "exactCreate": created,
+                         "regular": row.regular, "transactionEvidence": proof,
+                         "encryptedReplacement": row.encrypted,
+                         "classification": actual ?? "routine",
+                         "nativeIdentityValidation": false, "installedPrevention": false])
+        }
+        XCTAssertEqual(Set(rows.compactMap { $0["id"] as? String }).count, 16)
+        let attachment = XCTAttachment(data: try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys]),
+                                       uniformTypeIdentifier: "public.json")
+        attachment.name = "CompilerTransactionReference"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testRoutineCompilerStreamDoesNotDiluteSubsequentUnmatchedRenameBurst() {
+        let tracker = BehaviorTracker()
+        let detector = RansomwareDetector(behaviorTracker: tracker)
+        let now = Date()
+        let scope = BehaviorTracker.RenameBurstScope(lineage: "compiler-fixture",
+            destinationDirectory: String(cmakeTarget.dropLast()))
+        for index in 0..<40 {
+            let source = cmakeTarget + "routine\(index).cpp.o-42e27dd3.d.tmp"
+            let destination = cmakeTarget + "routine\(index).cpp.o.d"
+            tracker.recordCreate(pid: 42, processGroupID: 50, processPath: clangPath,
+                path: source, at: now, pidVersion: 11)
+            let proof = matchesClangDependency(source, destination, teamID: nil)
+                && tracker.hasRecentCreationByProcessInstance(path: source, pid: 42, pidVersion: 11, at: now)
+            XCTAssertTrue(proof)
+            tracker.recordRename(pid: 42, processGroupID: 50, processPath: clangPath,
+                source: source, destination: destination, burstScope: scope, at: now,
+                hasClangDependencyCreationEvidence: proof)
+        }
+        XCTAssertNil(tracker.extensionChangeBurst(pid: 42, burstScope: scope))
+        for index in 0..<RansomwareDetector.extensionBurstThreshold {
+            let source = cmakeTarget + "unmatched\(index).cpp.o-42e27dd3.d.tmp"
+            let destination = cmakeTarget + "unmatched\(index).cpp.o.d"
+            // No matching CREATE: a familiar compiler-shaped name is insufficient.
+            XCTAssertFalse(tracker.hasRecentCreationByProcessInstance(path: source, pid: 42, pidVersion: 11, at: now))
+            tracker.recordRename(pid: 42, processGroupID: 50, processPath: clangPath,
+                source: source, destination: destination, burstScope: scope, at: now,
+                hasClangDependencyCreationEvidence: false)
+        }
+        let burst = tracker.extensionChangeBurst(pid: 42, burstScope: scope)
+        XCTAssertEqual(burst?.fileCount, RansomwareDetector.extensionBurstThreshold)
+        XCTAssertEqual(burst?.newExtension, "d")
+        XCTAssertNotNil(detector.evaluateRename(pid: 42, processPath: clangPath,
+            source: cmakeTarget + "unmatched.cpp.o-42e27dd3.d.tmp", destination: cmakeTarget + "unmatched.cpp.o.d",
+            burstScope: scope, actorIsPlatformBinary: true, actorHasTrustedSigner: true))
+    }
+
+    func testCompilerShapedEncryptedReplacementBurstStillProducesRansomwareEvidence() {
+        let tracker = BehaviorTracker()
+        let detector = RansomwareDetector(behaviorTracker: tracker)
+        let now = Date()
+        let scope = BehaviorTracker.RenameBurstScope(lineage: "encrypted-compiler-fixture",
+            destinationDirectory: String(cmakeTarget.dropLast()))
+        for index in 0..<RansomwareDetector.extensionBurstThreshold {
+            let source = cmakeTarget + "encrypted\(index).cpp.o-42e27dd3.d.tmp"
+            let destination = cmakeTarget + "encrypted\(index).cpp.o.d"
+            tracker.recordCreate(pid: 42, processGroupID: 50, processPath: clangPath,
+                path: source, at: now, pidVersion: 11)
+            let proof = matchesClangDependency(source, destination, teamID: nil)
+                && tracker.hasRecentCreationByProcessInstance(path: source, pid: 42, pidVersion: 11, at: now)
+            XCTAssertTrue(proof)
+            tracker.recordRename(pid: 42, processGroupID: 50, processPath: clangPath,
+                source: source, destination: destination, burstScope: scope, at: now,
+                replacementEvidence: .init(sourceIsHighEntropyWithoutKnownMagic: true,
+                    destinationExisted: true, destinationWasHighEntropyWithoutKnownMagic: false),
+                hasClangDependencyCreationEvidence: proof)
+        }
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 42, burstScope: scope)?.newExtension, "encrypted replacement")
+        let alert = detector.evaluateRename(pid: 42, processPath: clangPath,
+            source: cmakeTarget + "encrypted.cpp.o-42e27dd3.d.tmp", destination: cmakeTarget + "encrypted.cpp.o.d",
+            burstScope: scope, actorIsPlatformBinary: true, actorHasTrustedSigner: true)
+        XCTAssertTrue(alert?.indicators.contains(where: { $0.contains("Encrypted replacement burst") }) == true)
+        XCTAssertEqual(alert?.automaticBlockAllowed, false, "Existing trusted-actor response policy is unchanged")
+    }
+
     func testGradleClassRollbackDoesNotIntroduceAClassExtension() {
         let build = "/Users/test/project/android/app/build/"
         let cases = [
@@ -324,6 +445,48 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         )
     }
 
+    func test_systemInstallerSDKStubRequiresValidatedNewFileInSameSandbox() {
+        let dir = "/Library/Apple/System/Library/InstallerSandboxes/.PKInstallSandboxManager-SystemSoftware/E86AD992-AE76-4FE2-82BF-7564FF3AA672.activeSandbox/Root/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk/usr/lib/"
+        func matches(_ root: String, src: String? = nil, name: String = "libaprutil-1.0.tbd",
+                     signer: String = "com.apple.system_installd", platform: Bool = true,
+                     creation: Bool = true, regular: Bool = true) -> Bool {
+            AppleSyncRenamePolicy.isSDKStubFinalization(
+                platform: platform, signer: signer, creation: creation, regular: regular,
+                source: src ?? root + ".BC.T_fna91Z", destination: root + name)
+        }
+        let tracker = BehaviorTracker()
+        for index in 0..<8 {
+            let source = dir + ".BC.T_fna91\(index)"
+            let name = "libsample-\(index).0.tbd"
+            let routine = matches(dir, src: source, name: name)
+            XCTAssertTrue(routine)
+            tracker.recordRename(pid: 10, processGroupID: 10, processPath: "/fixture", source: source,
+                                 destination: dir + name, routineFinalization: routine)
+            tracker.recordRename(pid: 11, processGroupID: 11, processPath: "/fixture", source: source,
+                                 destination: dir + name, routineFinalization: matches(dir, src: source, name: name, platform: false))
+            tracker.recordRename(pid: 12, processGroupID: 12, processPath: "/fixture", source: source,
+                                 destination: dir + name,
+                                 replacementEvidence: .init(sourceIsHighEntropyWithoutKnownMagic: true, destinationExisted: true,
+                                                            destinationWasHighEntropyWithoutKnownMagic: false),
+                                 routineFinalization: routine)
+        }
+        XCTAssertNil(tracker.extensionChangeBurst(pid: 10))
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 11)?.newExtension, "tbd")
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 12)?.newExtension, "encrypted replacement")
+        XCTAssertTrue(matches(dir))
+        XCTAssertFalse(matches(dir, platform: false))
+        XCTAssertFalse(matches(dir, signer: "com.apple.installd"))
+        XCTAssertFalse(matches(dir, creation: false))
+        XCTAssertFalse(matches(dir, regular: false))
+        XCTAssertFalse(matches(dir, src: dir + "document.txt"))
+        XCTAssertFalse(matches(dir, src: "/tmp/.BC.T_fna91Z"))
+        XCTAssertFalse(matches(dir, name: "libfoo.tbd.locked"))
+        XCTAssertFalse(matches("/Users/test/Documents/"))
+        XCTAssertFalse(matches(dir + "../lib/"))
+        XCTAssertFalse(matches(dir.replacingOccurrences(of: "E86AD992", with: "INVALID!")))
+        XCTAssertFalse(matches(dir, src: dir.replacingOccurrences(of: "E86AD992", with: "A86AD992") + ".BC.T_fna91Z"))
+    }
+
     func test_appleMaintenanceRenamesRequirePlatformIdentityAndBothPathsInScope() {
         for (identity, root, suffix) in [
             ("com.apple.logd", "/var/db/diagnostics/Persist/", "tracev3"),
@@ -433,6 +596,80 @@ final class RansomwareAtomicRenameTests: XCTestCase {
                 XCTAssertFalse(routine(source, destination.replacingOccurrences(of: "/Users/test/", with: "/Users/other/")), signer)
             }
         }
+    }
+
+    func testRecordedMaintenanceShapesKeepExactActorAndDirectoryBoundaries() {
+        let sim = "/Users/test/Library/Developer/CoreSimulator/Devices/11111111-1111-1111-1111-111111111111/data/private/var/MobileAsset/AssetsV2/"
+        let digest = String(repeating: "a", count: 40)
+        let asset = "com_apple_MobileAsset_ActivityChallengeAssets"
+        let src = sim + "staging/" + asset + "." + digest
+        let dst = sim + asset + "/" + digest + ".asset"
+        XCTAssertTrue(AppleSyncRenamePolicy.isRoutineMaintenanceRename(isPlatformBinary: true,
+            signingID: "com.apple.mobileassetd", source: src, destination: dst))
+        XCTAssertFalse(AppleSyncRenamePolicy.isRoutineMaintenanceRename(isPlatformBinary: true,
+            signingID: "com.apple.mobileassetd", source: src + "x", destination: dst))
+        let gallery = "/Users/test/Library/Developer/CoreSimulator/Devices/11111111-1111-1111-1111-111111111111/data/Library/Caches/NanoTimeKit/GallerySnapshots/"
+        let module = "/Volumes/Test/project/node_modules/zod/"
+        let install = "/Library/InstallerSandboxes/.PKInstallSandboxManager/11111111-1111-1111-1111-111111111111.activeSandbox/Root/Applications/Xcode.app/Contents/lib.dylib"
+        for (signer, source, destination) in [
+            ("com.apple.fileproviderd", "/Users/test/Library/Application Support/FileProvider/11111111-1111-1111-1111-111111111111/wharf/wharf/propagate/123",
+             "/Users/test/Library/Mobile Documents/57T9237FN3~net~whatsapp~WhatsApp/Accounts/123/backup/UserDefaults.plist.enc"),
+            ("com.apple.nanotimekitd", gallery + ".face.cpbitmap.mz5e5L", gallery + "face.cpbitmap"),
+            ("com.apple.rsync", module + ".parse.d.cts.NJI7WQVin9", module + "parse.d.cts"),
+            ("com.apple.installd", install, install + ".patch"),
+            ("com.apple.cloudphotod", "/Users/test/Library/Caches/CloudKit/com.apple.cloudphotod/" + digest + "/Assets/object",
+             "/Users/test/Pictures/Photos Library.photoslibrary/resources/cpl/cloudsync.noindex/storage/tmp/MediaMetaData_test.cplunknown")
+        ] {
+            XCTAssertTrue(AppleSyncRenamePolicy.isCacheFinalization(platform: true, signer: signer, source: source, destination: destination))
+            XCTAssertFalse(AppleSyncRenamePolicy.isCacheFinalization(platform: false, signer: signer, source: source, destination: destination))
+            XCTAssertFalse(AppleSyncRenamePolicy.isCacheFinalization(platform: true, signer: signer, source: source, destination: destination + ".locked"))
+        }
+    }
+
+    func testTemporaryOutputBoundaries() {
+        let pyc = "/build/pycache/decimal.cpython-39.pyc"
+        XCTAssertTrue(ScopedUpdaterRenamePolicy.pythonBytecode(source: pyc + ".123456789", destination: pyc))
+        XCTAssertFalse(ScopedUpdaterRenamePolicy.pythonBytecode(source: pyc + ".txt", destination: pyc))
+        let folder = "/Volumes/Test/codex/sessions/2026/12/08/"
+        let src = folder + "rollout-compress-locked-abc123.tmp"
+        let dst = folder + "rollout-2026-12-08T14-57-49-01a25584-6552-7721-a64d-5689683b876e.jsonl.zst"
+        func matches(_ path: String, _ validated: Bool) -> Bool {
+            ScopedUpdaterRenamePolicy.matchesCodexSessionCompression(developerIDValidated: validated,
+                teamID: "2DC432GLL2", signingID: "codex", source: src, destination: path)
+        }
+        XCTAssertTrue(matches(dst, true))
+        XCTAssertFalse(matches(dst, false))
+        XCTAssertFalse(matches(folder + "rollout-file.jsonl.zst", true))
+    }
+
+    func testNestedUpdaterNeedsSignedWhatsAppAndExactPath() {
+        let path = "/Applications/WhatsApp.app/Contents/Frameworks/WAAppKitBridge.framework/Versions/A/PlugIns/MacPlugin.bundle/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
+        XCTAssertTrue(ScopedUpdaterRenamePolicy.isStagedUpdaterParent(path: path, team: "57T9237FN3", validated: true))
+        XCTAssertFalse(ScopedUpdaterRenamePolicy.isStagedUpdaterParent(path: path, team: "OTHER", validated: true))
+        XCTAssertFalse(ScopedUpdaterRenamePolicy.isStagedUpdaterParent(path: path, team: "57T9237FN3", validated: false))
+        XCTAssertFalse(ScopedUpdaterRenamePolicy.isStagedUpdaterParent(path: path + ".copy", team: "57T9237FN3", validated: true))
+    }
+
+    func testCacheFinalizationDoesNotHideEncryptedReplacement() {
+        let tracker = BehaviorTracker()
+        let root = "/Users/test/Library/Developer/CoreSimulator/Devices/11111111-1111-1111-1111-111111111111/data/"
+        for i in 0..<8 {
+            let src = root + "tmp/face\(i).cpbitmap.ab1234"
+            let dst = root + "Library/Caches/MappedImageCache/com.apple.ClockKitUI.configurableHands/face\(i).cpbitmap"
+            func match(_ platform: Bool, _ target: String) -> Bool {
+                AppleSyncRenamePolicy.isCacheFinalization(platform: platform, signer: "com.apple.clockface", source: src, destination: target)
+            }
+            XCTAssertTrue(match(true, dst))
+            XCTAssertFalse(match(false, dst))
+            XCTAssertFalse(match(true, dst + ".locked"))
+            tracker.recordRename(pid: 10, processGroupID: 10, processPath: "/fixture", source: src,
+                destination: dst, routineFinalization: true)
+            tracker.recordRename(pid: 11, processGroupID: 11, processPath: "/fixture", source: src, destination: dst,
+                replacementEvidence: .init(sourceIsHighEntropyWithoutKnownMagic: true, destinationExisted: true,
+                    destinationWasHighEntropyWithoutKnownMagic: false), routineFinalization: true)
+        }
+        XCTAssertNil(tracker.extensionChangeBurst(pid: 10))
+        XCTAssertNotNil(tracker.extensionChangeBurst(pid: 11))
     }
 
     func testWhatsAppStagedResourceRequiresValidatedBundleAndDitto() {
@@ -798,6 +1035,50 @@ final class RansomwareAtomicRenameTests: XCTestCase {
         XCTAssertFalse(routine(root + "staging/nested/" + type + "." + hash, destination))
         XCTAssertFalse(routine(source.replacingOccurrences(of: hash, with: "not-a-hash"), destination.replacingOccurrences(of: hash, with: "not-a-hash")))
         XCTAssertFalse(routine("/Users/test/Documents/file", destination))
+    }
+
+    func testBirdStringsDataFinalizationRequiresExactIdentityAndPrivateStaging() {
+        let source = "/Users/ehsanazish/Library/Application Support/FileProvider/EC428E58-1A69-4DFA-A6EA-AF1072C33F5A/wharf/wharf/propagate/281568549"
+        let destination = "/Users/ehsanazish/Library/Application Support/CloudDocs/session/i/f5adc1c.stringsdata"
+        func matches(_ src: String, _ dst: String, platform: Bool = true, signer: String = "com.apple.bird") -> Bool {
+            AppleSyncRenamePolicy.isCacheFinalization(platform: platform, signer: signer, source: src, destination: dst)
+        }
+        XCTAssertTrue(matches(source, destination))
+        XCTAssertFalse(matches(source, destination, platform: false))
+        XCTAssertFalse(matches(source, destination, signer: "com.apple.cloudd"))
+        XCTAssertFalse(matches(source, destination, signer: "com.apple.fileproviderd"))
+        for target in [destination + ".locked", destination.replacingOccurrences(of: "f5adc1c", with: "report"),
+                       destination.replacingOccurrences(of: "f5adc1c", with: "abc123"),
+                       destination.replacingOccurrences(of: "/session/i/", with: "/session/d/"),
+                       destination.replacingOccurrences(of: "/session/i/", with: "/session/i/nested/"),
+                       destination.replacingOccurrences(of: "/Users/ehsanazish/", with: "/Users/other/"),
+                       "/Users/ehsanazish/Documents/f5adc1c.stringsdata",
+                       destination.replacingOccurrences(of: "/session/i/", with: "/session/x/../i/")] {
+            XCTAssertFalse(matches(source, target))
+        }
+        for src in [source.replacingOccurrences(of: "281568549", with: "arbitrary"),
+                    source.replacingOccurrences(of: "EC428E58", with: "INVALID!"),
+                    source.replacingOccurrences(of: "/propagate/", with: "/propagate/../propagate/"),
+                    "/Users/ehsanazish/Documents/file"] {
+            XCTAssertFalse(matches(src, destination))
+        }
+        let tracker = BehaviorTracker()
+        for index in 0..<8 {
+            let dst = destination.replacingOccurrences(of: "f5adc1c", with: "f5adc1\(index)")
+            let routine = matches(source, dst)
+            tracker.recordRename(pid: 10, processGroupID: 10, processPath: "/fixture",
+                                 source: source, destination: dst, routineFinalization: routine)
+            tracker.recordRename(pid: 11, processGroupID: 11, processPath: "/fixture",
+                                 source: source, destination: dst, routineFinalization: false)
+            tracker.recordRename(pid: 12, processGroupID: 12, processPath: "/fixture",
+                                 source: source, destination: dst,
+                                 replacementEvidence: .init(sourceIsHighEntropyWithoutKnownMagic: true, destinationExisted: true,
+                                                            destinationWasHighEntropyWithoutKnownMagic: false),
+                                 routineFinalization: routine)
+        }
+        XCTAssertNil(tracker.extensionChangeBurst(pid: 10))
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 11)?.newExtension, "stringsdata")
+        XCTAssertEqual(tracker.extensionChangeBurst(pid: 12)?.newExtension, "encrypted replacement")
     }
 
     func testCloudDocsSessionDiaTransferRequiresBirdAndNumericProviderSlot() {

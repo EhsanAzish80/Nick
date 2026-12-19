@@ -2,6 +2,7 @@
 // Copyright © 2026 Ehsan Azish — github.com/EhsanAzish80
 // Licensed under AGPL-3.0. See LICENSE for details.
 
+import CryptoKit
 import Foundation
 #if NICK_UNIT_TESTS
 @testable import Nick
@@ -148,6 +149,42 @@ final class SecCodeResponsibleProcessIdentityResolver: ResponsibleProcessIdentit
     private let imageLock = NSLock()
     private var images: [Int32: KernelImage] = [:]
     private var imageOrder: [Int32] = []
+    private var sshCommands: [Int32: (audit: Data, hash: Data, args: [String])] = [:]
+
+    func capturedImage(pid: Int32, audit: Data) -> KernelImage? {
+        imageLock.withLock {
+            guard let image = images[pid], image.audit == audit else { return nil }
+            return image
+        }
+    }
+
+    // Snapshot only bounded SSH argv until exit. A deferred OPEN may be
+    // classified after the general process tree has discarded its arguments.
+    func rememberSSH(pid: Int32, audit: Data, hash: Data, arguments: [String]) {
+        guard arguments.count <= 8, arguments.allSatisfy({ $0.utf8.count <= 1024 }) else { return }
+        imageLock.withLock {
+            guard let image = images[pid], image.audit == audit, image.hash == hash,
+                  image.platform, ["com.apple.ssh-add", "com.apple.ssh-keygen"].contains(image.signingID ?? ""),
+                  sshCommands.count < 128 else { return }
+            sshCommands[pid] = (audit, hash, arguments)
+        }
+    }
+
+    func sshArguments(pid: Int32, audit: Data, hash: Data) -> [String]? {
+        imageLock.withLock {
+            guard let command = sshCommands[pid], command.audit == audit, command.hash == hash else { return nil }
+            return command.args
+        }
+    }
+
+    func forgetSSH(pid: Int32, audit: Data) {
+        imageLock.withLock {
+            if sshCommands[pid]?.audit == audit { sshCommands.removeValue(forKey: pid) }
+        }
+    }
+    // Only the anchor answer is shared across instances of the exact same
+    // signed image. Dynamic validity and the kernel image match still run.
+    private let appleAnchorCache = BoundedAttributionCache<Data, Bool>()
     private let identityCache = BoundedAttributionCache<CacheKey, ResponsibleAppIdentity>()
     private let identityLatencies = AuthLatencyWindow(capacity: 256)
 
@@ -156,7 +193,11 @@ final class SecCodeResponsibleProcessIdentityResolver: ResponsibleProcessIdentit
     func remember(_ image: KernelImage) {
         imageLock.withLock {
             if images[image.process.pid] == nil {
-                if images.count >= 4096 { images.removeValue(forKey: imageOrder.removeFirst()) }
+                if images.count >= 4096 {
+                    let oldest = imageOrder.removeFirst()
+                    images.removeValue(forKey: oldest)
+                    sshCommands.removeValue(forKey: oldest)
+                }
                 imageOrder.append(image.process.pid)
             }
             images[image.process.pid] = image
@@ -197,7 +238,7 @@ final class SecCodeResponsibleProcessIdentityResolver: ResponsibleProcessIdentit
     }
     func diagnosticSnapshot() -> [String: Any] {
         let timing = identityLatencies.snapshot()
-        return ["cache": identityCache.snapshot(), "observedKernelImages": imageLock.withLock { images.count },
+        return ["cache": identityCache.snapshot(), "appleAnchorCache": appleAnchorCache.snapshot(), "observedKernelImages": imageLock.withLock { images.count },
                 "identityP99Milliseconds": timing.p99Milliseconds ?? 0,
                 "identityMaximumMilliseconds": timing.maximumObservedMilliseconds ?? 0,
                 "cacheScope": "validated attribution only; ES identity, process start, file mtime/ctime and bounded TTL"]
@@ -254,10 +295,9 @@ final class SecCodeResponsibleProcessIdentityResolver: ResponsibleProcessIdentit
         let flags = (info[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value ?? 0
         let platformFlag = UInt32(0x0400_0000) // CS_PLATFORM_BINARY
         let signing: ResponsibleAppIdentity.Signing
-        let appleSigned = valid && Self.satisfiesAppleAnchor(code)
         if valid, flags & platformFlag != 0 {
             signing = .applePlatform
-        } else if appleSigned {
+        } else if valid && appleAnchor(code, image: expectedImage, cms: info[kSecCodeInfoCMS as String] as? Data) {
             signing = .appleSigned
         } else if valid, identifier != nil {
             signing = .signed
@@ -272,6 +312,21 @@ final class SecCodeResponsibleProcessIdentityResolver: ResponsibleProcessIdentit
             path: appURL?.path ?? path,
             executableSigningID: identifier
         )
+    }
+
+    private func appleAnchor(_ code: SecCode, image: KernelImage?, cms: Data?) -> Bool {
+        guard let image, let cms, !cms.isEmpty, cms.count <= 65536, image.hash.count == 20, image.hash.contains(where: { $0 != 0 }),
+              image.flags & ExecutionTrustPolicy.csValid != 0,
+              image.flags & ExecutionTrustPolicy.csAdhoc == 0 else { return Self.satisfiesAppleAnchor(code) }
+        let key = image.hash + Data(SHA256.hash(data: cms))
+        switch appleAnchorCache.lookupOrReserve(key, now: CredentialObservationGate.now) {
+        case .hit(let answer): return answer == true
+        case .busy: return Self.satisfiesAppleAnchor(code)
+        case .load:
+            let answer = Self.satisfiesAppleAnchor(code)
+            appleAnchorCache.complete(key, value: answer, cache: answer, now: CredentialObservationGate.now)
+            return answer
+        }
     }
 
     private static func satisfiesAppleAnchor(_ code: SecCode) -> Bool {
@@ -352,6 +407,7 @@ final class ProcessTree: @unchecked Sendable {
         var isThreat: Bool
         var codeIdentity: ProcessCodeIdentity? = nil
         var codeHash: Data? = nil
+        var pidVersion: Int32? = nil
 
         struct FileAccess: Codable, Sendable {
             let path: String
@@ -397,14 +453,14 @@ final class ProcessTree: @unchecked Sendable {
 
     /// Records an `exec` event. Called from `ES_EVENT_TYPE_NOTIFY_EXEC`.
     func recordExec(pid: Int32, ppid: Int32, path: String, args: [String],
-                    identity: ProcessCodeIdentity? = nil, codeHash: Data? = nil) {
+                    identity: ProcessCodeIdentity? = nil, codeHash: Data? = nil, pidVersion: Int32? = nil) {
         lock.withLock {
             evictOldestBenignNodeIfNeeded()
             let node = ProcessNode(
                 pid: pid, ppid: ppid, path: path, args: Self.boundedArguments(args),
                 startTime: Date(), exitTime: nil, exitCode: nil,
                 childPids: [], filesAccessed: [], networkConnections: [],
-                isThreat: false, codeIdentity: identity, codeHash: codeHash
+                isThreat: false, codeIdentity: identity, codeHash: codeHash, pidVersion: pidVersion
             )
             nodes[pid] = node
             nodes[ppid]?.childPids.append(pid)
@@ -497,7 +553,11 @@ final class ProcessTree: @unchecked Sendable {
         }
 
         let selected = responsibleApp ?? chain.lazy.compactMap { node -> ResponsibleAppIdentity? in
-            guard let identity = resolver.identity(pid: node.pid, pathHint: node.path),
+            // An absolute path without an app component cannot match the
+            // main bundle executable below. Keep it in the displayed chain.
+            // The ES-nominated responsible PID above always gets resolved.
+            guard !node.path.hasPrefix("/") || node.path.contains(".app/") || node.path.hasSuffix(".app"),
+                  let identity = resolver.identity(pid: node.pid, pathHint: node.path),
                   Self.isMainBundleExecutable(node.path, app: identity) else { return nil }
             return identity
         }.first

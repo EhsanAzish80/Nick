@@ -6,6 +6,15 @@ import Foundation
 enum ESCallbackPath {
     static func normalize(_ path: String) -> String {
         guard path.hasPrefix("/") else { return path }
+        // Kernel paths normally have no dot segments or repeated separators.
+        // Avoid component allocations unless the slow lexical pass is needed.
+        var afterSlash = false
+        var needsRewrite = false
+        for byte in path.utf8 {
+            if afterSlash && (byte == 47 || byte == 46) { needsRewrite = true; break }
+            afterSlash = byte == 47
+        }
+        if !needsRewrite && !afterSlash { return path }
         var parts: [Substring] = []
         for part in path.split(separator: "/") {
             if part == "." { continue }
@@ -188,6 +197,15 @@ enum ScopedUpdaterRenamePolicy {
             && !p[8].isEmpty && p[9...10].elementsEqual(["WhatsApp.app", "Contents"])
             && p.contains("Resources") && p.contains(where: { $0.hasSuffix(".momd") })
     }
+    // Sparkle may still be assembling the bundle. In that case require
+    // the exact signed parent image captured at exec, never just its name.
+    static func isStagedUpdaterParent(path: String, team: String?, validated: Bool) -> Bool {
+        let root = "/Applications/WhatsApp.app/Contents/Frameworks/"
+        let plugin = "WAAppKitBridge.framework/Versions/A/PlugIns/MacPlugin.bundle/Contents/Frameworks/"
+        let helper = "Sparkle.framework/Versions/B/Autoupdate"
+        return validated && team == "57T9237FN3" && (path == root + helper || path == root + plugin + helper)
+    }
+
     static func matchesWhatsAppResourceRename(
         actorIsAppleDitto: Bool, updaterValidated: Bool, updaterPath: String,
         updaterTeamID: String?, source: String, destination: String
@@ -202,6 +220,14 @@ enum ScopedUpdaterRenamePolicy {
         }
     }
 
+    static func pythonBytecode(source: String, destination: String) -> Bool {
+        guard destination.hasSuffix(".pyc"), destination.contains(".cpython-"),
+              destination.contains("/__pycache__/") || destination.contains("/pycache/"),
+              source.hasPrefix(destination + ".") else { return false }
+        let nonce = source.dropFirst(destination.count + 1)
+        return (1...20).contains(nonce.count) && nonce.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
     static func matchesCodexSessionCompression(
         developerIDValidated: Bool, teamID: String?, signingID: String?,
         source: String, destination: String
@@ -212,7 +238,11 @@ enum ScopedUpdaterRenamePolicy {
         let parent = src.deletingLastPathComponent()
         let parts = parent.pathComponents
         guard parent == dst.deletingLastPathComponent(), parts.count == 8,
-              parts[1] == "Users", parts[3] == ".codex", parts[4] == "sessions",
+              parts[4] == "sessions",
+              (parts[1] == "Users" && parts[3] == ".codex") ||
+                (parts[1] == "Volumes" && parts[3] == "codex" &&
+                 src.lastPathComponent.hasPrefix("rollout-compress-locked-") &&
+                 UUID(uuidString: String(dst.lastPathComponent.dropLast(10).suffix(36))) != nil),
               parts[5].count == 4, parts[6].count == 2, parts[7].count == 2,
               parts[5...7].allSatisfy({ $0.allSatisfy(\.isNumber) }),
               src.lastPathComponent.hasPrefix("rollout-compress-"), src.pathExtension == "tmp",
@@ -268,6 +298,87 @@ final class UpdaterRenameDiagnostics: @unchecked Sendable {
 }
 
 enum AppleSyncRenamePolicy {
+    static func isCacheFinalization(platform: Bool, signer: String?, source: String, destination: String) -> Bool {
+        guard platform, let signer, ![source, destination].contains(where: {
+            $0.contains("/../") || $0.contains("/./") || $0.contains("//")
+        }) else { return false }
+        let src = source as NSString, dst = destination as NSString
+        let name = dst.lastPathComponent
+        let parent = dst.deletingLastPathComponent
+        let sameFolder = src.deletingLastPathComponent == parent
+        let p = destination.split(separator: "/")
+        switch signer {
+        case "com.apple.bird":
+            // Finalize only generated names in the same user's private import area.
+            // The caller requires a new regular destination; content evidence still wins.
+            guard let user = fileProviderStagingUser(source),
+                  parent == "/Users/\(user)/Library/Application Support/CloudDocs/session/i",
+                  name.hasSuffix(".stringsdata") else { return false }
+            let stem = name.dropLast(".stringsdata".count)
+            return (7...32).contains(stem.count)
+                && stem.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        case "com.apple.installd":
+            return p.count > 8 && p.prefix(3).elementsEqual(["Library","InstallerSandboxes",".PKInstallSandboxManager"])
+                && p[3].hasSuffix(".activeSandbox") && UUID(uuidString: String(p[3].dropLast(".activeSandbox".count))) != nil
+                && p[4...7].elementsEqual(["Root","Applications","Xcode.app","Contents"])
+                && source.hasSuffix(".dylib") && destination == source + ".patch"
+        case "com.apple.fileproviderd":
+            guard let user = fileProviderStagingUser(source), p.count == 9,
+                  p.prefix(6).elementsEqual(["Users", Substring(user), "Library", "Mobile Documents",
+                    "57T9237FN3~net~whatsapp~WhatsApp", "Accounts"]) else { return false }
+            return p[6].allSatisfy(\.isNumber) && p[7] == "backup" && p[8] == "UserDefaults.plist.enc"
+        case "com.apple.rsync":
+            let suffix = src.lastPathComponent.dropFirst(name.count + 2)
+            return sameFolder && p.contains("node_modules") && name.hasSuffix(".d.cts")
+                && src.lastPathComponent.hasPrefix("." + name + ".")
+                && suffix.count == 10 && suffix.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        case "com.apple.cloudphotod":
+            let a = source.split(separator: "/")
+            return a.count == 9 && a[0] == "Users" && a[2...5].elementsEqual(["Library","Caches","CloudKit","com.apple.cloudphotod"])
+                && a[6].count == 40 && a[6].allSatisfy(\.isHexDigit) && a[7] == "Assets"
+                && parent == "/Users/\(a[1])/Pictures/Photos Library.photoslibrary/resources/cpl/cloudsync.noindex/storage/tmp"
+                && name.hasPrefix("MediaMetaData_") && name.hasSuffix(".cplunknown")
+        case "com.apple.nanotimekitd", "com.apple.NTKFaceSnapshotService", "com.apple.clockface",
+             "com.apple.ClockFacePosters.SimpleClockPosterExtension":
+            guard p.count > 9, p[0] == "Users", p[2...5].elementsEqual(["Library","Developer","CoreSimulator","Devices"]),
+                  UUID(uuidString: String(p[6])) != nil, p[7] == "data", name.hasSuffix(".cpbitmap"),
+                  src.lastPathComponent.suffix(6).allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return false }
+            let prefix = signer == "com.apple.nanotimekitd" ? "." + name : name
+            guard src.lastPathComponent.hasPrefix(prefix + "."), src.lastPathComponent.count == prefix.count + 7 else { return false }
+            let root = "/" + p.prefix(8).joined(separator: "/")
+            if signer == "com.apple.nanotimekitd" {
+                return sameFolder && parent == root + "/Library/Caches/NanoTimeKit/GallerySnapshots"
+            }
+            guard parent == root + "/Library/Caches/MappedImageCache/com.apple.ClockKitUI.configurableHands" else { return false }
+            if src.deletingLastPathComponent == root + "/tmp" { return true }
+            let app = src.deletingLastPathComponent as NSString
+            return app.lastPathComponent == "tmp" && UUID(uuidString: (app.deletingLastPathComponent as NSString).lastPathComponent) != nil
+                && (app.deletingLastPathComponent as NSString).deletingLastPathComponent == root + "/Containers/Data/Application"
+        default: return false
+        }
+    }
+
+    // Match raw ES paths. Never normalize traversal or accept another sandbox.
+    static func isSDKStubFinalization(
+        platform: Bool, signer: String?, creation: Bool, regular: Bool, source: String, destination: String
+    ) -> Bool {
+        guard platform, signer == "com.apple.system_installd", creation, regular,
+              destination.hasSuffix(".tbd"),
+              let slash = destination.lastIndex(of: "/") else { return false }
+        let directory = destination[...slash]
+        guard source.hasPrefix(directory),
+              source.dropFirst(directory.count).wholeMatch(of: #/\.BC\.T_[A-Za-z0-9]{6}/#) != nil,
+              destination[destination.index(after: slash)...].wholeMatch(of: #/lib[A-Za-z0-9_+.-]+\.tbd/#) != nil
+        else { return false }
+        let root = "/Library/Apple/System/Library/InstallerSandboxes/.PKInstallSandboxManager-SystemSoftware/"
+        guard directory.hasPrefix(root) else { return false }
+        let relative = directory.dropFirst(root.count)
+        guard UUID(uuidString: String(relative.prefix(36))) != nil else { return false }
+        return relative.dropFirst(36).wholeMatch(
+            of: #/\.activeSandbox/Root/Library/Developer/CommandLineTools/SDKs/MacOSX[0-9]{1,2}\.[0-9]{1,2}\.sdk/usr/lib//#
+        ) != nil
+    }
+
     static func isRoutineMaintenanceRename(
         isPlatformBinary: Bool, signingID: String?, source: String, destination: String
     ) -> Bool {
@@ -408,6 +519,12 @@ enum AppleSyncRenamePolicy {
         guard source.hasPrefix(assets + "staging/"), destination.hasPrefix(assets),
               (source as NSString).deletingLastPathComponent == assets + "staging" else { return false }
         let relative = String(destination.dropFirst(assets.count)).split(separator: "/").map(String.init)
+        if relative.count == 2, relative[0] == "com_apple_MobileAsset_ActivityChallengeAssets",
+           relative[1].hasSuffix(".asset") {
+            let digest = relative[1].dropLast(6)
+            return digest.count == 40 && digest.allSatisfy(\.isHexDigit)
+                && source == assets + "staging/" + relative[0] + "." + digest
+        }
         guard relative.count == 3, relative[0].hasPrefix("com_apple_MobileAsset_"),
               relative[1] == "purpose_auto", relative[2].hasSuffix(".asset") else { return false }
         let hash = String(relative[2].dropLast(".asset".count))

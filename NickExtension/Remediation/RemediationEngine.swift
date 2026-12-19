@@ -16,8 +16,40 @@ final class DeveloperIDTrustValidator: @unchecked Sendable {
     private let lock = NSLock()
     private var cache: [Data: Bool] = [:]
     private var appleImageCache: [Data: Bool] = [:]
-    private var distributionCache: [Data: Bool] = [:]
+    private struct DistributionEntry {
+        let verdict: DistributionVerdict
+        let identifier: String?
+        let team: String?
+        func information(hash: Data) -> [String: Any] {
+            var info: [String: Any] = [kSecCodeInfoUnique as String: hash]
+            info[kSecCodeInfoIdentifier as String] = identifier
+            info[kSecCodeInfoTeamIdentifier as String] = team
+            return info
+        }
+    }
+    private var distributionCache: [Data: DistributionEntry] = [:]
+    private var refreshing = Set<Data>()
     private var preparedOwningApps = Set<Data>()
+
+    // An expired rejection remains untrusted while a single background
+    // recheck runs. Never route a previously denied image to a fail-open timer.
+    func refreshRejectedImage(hash: Data, path: String, team: String?, queue: DispatchQueue) -> Bool {
+        let reservation = lock.withLock { () -> (rejected: Bool, start: Bool) in
+            guard let entry = distributionCache[hash], entry.verdict.status != 0 else { return (false, false) }
+            guard entry.verdict.cached(at: ProcessInfo.processInfo.systemUptime) == nil,
+                  refreshing.count < 16, refreshing.insert(hash).inserted else { return (true, false) }
+            return (true, true)
+        }
+        if reservation.start {
+            queue.async { [self] in
+                defer { lock.withLock { _ = refreshing.remove(hash) } }
+                guard let info = distributionSigningInformation(path: path),
+                      info[kSecCodeInfoUnique as String] as? Data == hash else { return }
+                prepareOwningApp(path: path, actorHash: hash, actorTeam: team)
+            }
+        }
+        return reservation.rejected
+    }
     private var owningApps: [Data: CredentialAccessPolicy.ValidatedIdentity] = [:]
 
     func needsOwningAppPreparation(cdhash: Data) -> Bool {
@@ -33,17 +65,13 @@ final class DeveloperIDTrustValidator: @unchecked Sendable {
     func prepareOwningApp(path: String, actorHash: Data, actorTeam: String?) {
         let diagnosticStarted = CredentialAuthDiagnostics.shared.begin(.owningApp)
         defer { CredentialAuthDiagnostics.shared.end(.owningApp, since: diagnosticStarted) }
-        lock.withLock { _ = preparedOwningApps.insert(actorHash) }
+        lock.withLock {
+            if distributionCache[actorHash] != nil { preparedOwningApps.insert(actorHash) }
+        }
         guard let actorTeam, !actorTeam.isEmpty, cachedValidation(cdhash: actorHash) == true,
               let range = path.range(of: ".app/") else { return }
         let appPath = String(path[..<range.lowerBound]) + ".app"
-        guard isValidatedDistribution(path: appPath) else { return }
-        var code: SecStaticCode?
-        var information: CFDictionary?
-        guard diagnosticCreateCode(path: appPath, code: &code) == errSecSuccess,
-              let code,
-              diagnosticSigningInformation(code, information: &information) == errSecSuccess,
-              let info = information as? [String: Any],
+        guard let info = distributionSigningInformation(path: appPath),
               info[kSecCodeInfoTeamIdentifier as String] as? String == actorTeam,
               let identifier = info[kSecCodeInfoIdentifier as String] as? String else { return }
         let identity = CredentialAccessPolicy.ValidatedIdentity(bundleID: identifier, teamID: actorTeam,
@@ -52,7 +80,11 @@ final class DeveloperIDTrustValidator: @unchecked Sendable {
     }
 
     func cachedValidation(cdhash: Data) -> Bool? {
-        lock.withLock { distributionCache[cdhash] }
+        lock.withLock { distributionCache[cdhash]?.verdict.cached(at: ProcessInfo.processInfo.systemUptime) }
+    }
+
+    func distributionStatus(cdhash: Data) -> Int32? {
+        lock.withLock { distributionCache[cdhash]?.verdict.status }
     }
 
     func validatedDistributionTeam(path: String) -> String? {
@@ -70,13 +102,7 @@ final class DeveloperIDTrustValidator: @unchecked Sendable {
     private func validatedDistributionInformation(path: String) -> [String: Any]? {
         let diagnosticStarted = CredentialAuthDiagnostics.shared.begin(.distributionTeam)
         defer { CredentialAuthDiagnostics.shared.end(.distributionTeam, since: diagnosticStarted) }
-        guard isValidatedDistribution(path: path) else { return nil }
-        var code: SecStaticCode?
-        var information: CFDictionary?
-        guard diagnosticCreateCode(path: path, code: &code) == errSecSuccess,
-              let code,
-              diagnosticSigningInformation(code, information: &information) == errSecSuccess else { return nil }
-        return information as? [String: Any]
+        return distributionSigningInformation(path: path)
     }
 
     /// Own-store authorization also accepts Apple's Mac App Store distribution
@@ -92,26 +118,48 @@ final class DeveloperIDTrustValidator: @unchecked Sendable {
         var information: CFDictionary?
         guard diagnosticCreateCode(path: path, code: &code) == errSecSuccess,
               let code,
-              diagnosticSigningInformation(code, information: &information) == errSecSuccess,
-              let info = information as? [String: Any],
-              let hash = info[kSecCodeInfoUnique as String] as? Data else { return nil }
-        if let cached = cachedValidation(cdhash: hash) {
+              SecCodeCopySigningInformation(code, [], &information) == errSecSuccess,
+              let hash = (information as? [String: Any])?[kSecCodeInfoUnique as String] as? Data,
+              !hash.isEmpty else { return nil }
+        // Generic information contains the cdhash without the certificate chain.
+        if let entry = lock.withLock({ distributionCache[hash] }),
+           let cached = entry.verdict.cached(at: ProcessInfo.processInfo.systemUptime) {
             CredentialAuthDiagnostics.shared.count(.distributionCacheHit)
-            return cached ? info : nil
+            return cached ? entry.information(hash: hash) : nil
         }
         CredentialAuthDiagnostics.shared.count(.distributionCacheMiss)
+        guard diagnosticSigningInformation(code, information: &information) == errSecSuccess,
+              let info = information as? [String: Any],
+              info[kSecCodeInfoUnique as String] as? Data == hash else { return nil }
         var requirement: SecRequirement?
         let text = "anchor apple generic and (certificate leaf[field.1.2.840.113635.100.6.1.13] exists or certificate leaf[field.1.2.840.113635.100.6.1.9] exists)"
         guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess,
               let requirement else { return nil }
         let flags = UInt32(kSecCSDoNotValidateResources) | (UInt32(1) << 30) | (UInt32(1) << 31)
-        let valid = diagnosticCheckValidity(code, flags: SecCSFlags(rawValue: flags), requirement: requirement) == errSecSuccess
-        lock.withLock { distributionCache[hash] = valid }
-        return valid ? info : nil
+        let status = diagnosticCheckValidity(code, flags: SecCSFlags(rawValue: flags), requirement: requirement)
+        lock.withLock {
+            if status != errSecSuccess { owningApps.removeValue(forKey: hash) }
+            if distributionCache.count >= 4096, distributionCache[hash] == nil, let key = distributionCache.keys.first {
+                distributionCache.removeValue(forKey: key)
+                preparedOwningApps.remove(key)
+                owningApps.removeValue(forKey: key)
+            }
+            distributionCache[hash] = DistributionEntry(
+                verdict: DistributionVerdict(status: status, checkedAt: ProcessInfo.processInfo.systemUptime),
+                identifier: info[kSecCodeInfoIdentifier as String] as? String,
+                team: info[kSecCodeInfoTeamIdentifier as String] as? String)
+        }
+        return status == errSecSuccess ? info : nil
     }
 
     /// Verify an exited parent's exact captured image, without querying a PID
     /// that may have exited or been reused by the time queued work runs.
+    func validatesUpdater(path: String, hash: Data, team: String) -> Bool {
+        guard let info = distributionSigningInformation(path: path) else { return false }
+        return info[kSecCodeInfoUnique as String] as? Data == hash
+            && info[kSecCodeInfoTeamIdentifier as String] as? String == team
+    }
+
     func isAppleImage(path: String, expectedHash: Data) -> Bool {
         let diagnosticStarted = CredentialAuthDiagnostics.shared.begin(.appleImage)
         defer { CredentialAuthDiagnostics.shared.end(.appleImage, since: diagnosticStarted) }

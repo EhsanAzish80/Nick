@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "retrievedAt": "2026-10-09T00:00:00Z",
+  "version": 4,
+  "retrievedAt": "2026-12-18T17:02:47Z",
   "entries": [
     { "hash": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f", "name": "EICAR Anti-Malware Test File", "family": "Test", "severity": "low" },
     { "hash": "bbbfe62cf15006014e356885fbc7447e3fd37c3743e0522b1f8320ad5c3791c9", "name": "DazzleSpy sample", "family": "DazzleSpy", "severity": "high" },
@@ -26,6 +26,21 @@
     { "hash": "296e962560f69f12f93e457549a8612ab66b9df1d93c27b074bb8609764db480", "name": "Keydnap sample", "family": "Keydnap", "severity": "high" },
     { "hash": "b8a61adccefb13b7058e47edcd10a127c483403cf38f7ece126954e95e86f2bd", "name": "CloudMensis sample", "family": "CloudMensis", "severity": "high" },
     { "hash": "273633eee4776aef40904124ed1722a0793e6567f3009cdb037ed0a9d79c1b0b", "name": "CloudMensis sample", "family": "CloudMensis", "severity": "high" },
-    { "hash": "317ce26cae14dc9a5e4d4667f00fee771b4543e91c944580bbb136e7fe339427", "name": "CloudMensis sample", "family": "CloudMensis", "severity": "high" }
+    { "hash": "317ce26cae14dc9a5e4d4667f00fee771b4543e91c944580bbb136e7fe339427", "name": "CloudMensis sample", "family": "CloudMensis", "severity": "high" },
+    {"hash": "71781ad8adefb499aee9bcbe1a166e69ccc37a47066682f617d65c76d8cde88c", "name": "AMOS initial script", "family": "AMOS", "severity": "high"},
+    {"hash": "7ea6ff8b12c59aaae1ab6f4f5a57045dad5a8127954f3ffd3d1c154d40d7ca3a", "name": "AMOS payload script", "family": "AMOS", "severity": "high"},
+    {"hash": "a598fcdcd49247312861ff90c16cb4a5d49fede6072e30e7416dd276668fa2a9", "name": "AMOS installer", "family": "AMOS", "severity": "high"},
+    {"hash": "6bfcdb4920383375b7e519918df7eb4db751b974b5571a15ce66b82478012620", "name": "AMOS persistent binary A", "family": "AMOS", "severity": "high"},
+    {"hash": "4504006d1911057be42435d4625f03d83c4d0b7b6898d14beb9cdeba6cf667b9", "name": "AMOS persistent binary B", "family": "AMOS", "severity": "high"},
+    {"hash": "b94e5666d0afc1fa49923c7a7faaa664f51f0581ec0192a08218d68fb079f3cf", "name": "GoSearch22 macOS executable", "family": "GoSearch22", "severity": "high"},
+    {"hash": "0f5f0a3ac843df675168f82021c24180ea22f764f87f82f9f77fe8f0ba0b7132", "name": "BeaverTail macOS executable", "family": "BeaverTail", "severity": "high"},
+    {"hash": "d801ad1beeab3500c65434da51326d7648a3c54923d794b2411b7b6a2960f31e", "name": "BeaverTail macOS executable", "family": "BeaverTail", "severity": "high"},
+    {"hash": "b452c2da7c012eda25a1403b3313444b5eb7c2c3e25eee489f1bd256f8434735", "name": "DEEPBREATH", "family": "DEEPBREATH", "severity": "high"},
+    {"hash": "1a30d6cdb0b98feed62563be8050db55ae0156ed437701d36a7b46aabf086ede", "name": "SUGARLOADER", "family": "SUGARLOADER", "severity": "high"},
+    {"hash": "b525837273dde06b86b5f93f9aec2c29665324105b0b66f6df81884754f8080d", "name": "WAVESHAPER", "family": "WAVESHAPER", "severity": "high"},
+    {"hash": "c8f7608d4e19f6cb03680941bbd09fe969668bcb09c7ca985048a22e014dffcd", "name": "HYPERCALL", "family": "HYPERCALL", "severity": "high"},
+    {"hash": "603848f37ab932dccef98ee27e3c5af9221d3b6ccfe457ccf93cb572495ac325", "name": "CHROMEPUSH", "family": "CHROMEPUSH", "severity": "high"},
+    {"hash": "c3e5d878a30a6c46e22d1dd2089b32086c91f13f8b9c413aa84e1dbaa03b9375", "name": "SILENCELIFT", "family": "SILENCELIFT", "severity": "high"},
+    {"hash": "03f00a143b8929585c122d490b6a3895d639c17d92c2223917e3a9ca1b8d30f9", "name": "HYPERCALL configuration", "family": "HYPERCALL", "severity": "high"}
   ]
 }

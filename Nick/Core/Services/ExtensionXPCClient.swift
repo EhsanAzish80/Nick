@@ -251,6 +251,9 @@ public final class ExtensionXPCClient: NSObject {
     private var incidentWriteResults: [UInt64: Bool] = [:]
     private var incidentWriteWaiters: [(UInt64, CheckedContinuation<Bool, Never>)] = []
     private var deferredThreatEvents: [UUID: ESEvent] = [:]
+    private var persistedReplayInFlight = false
+    private var nextPersistedReplay = Date.distantPast
+    var persistedReplayRequestOverride: (((@escaping @Sendable (Data) -> Void)) -> Void)?
     private var threatEventIDsInFlight: Set<UUID> = []
     private var durablyHandledThreatEventIDs: Set<UUID> = []
     private var durablyHandledThreatEventOrder: [UUID] = []
@@ -538,6 +541,7 @@ public final class ExtensionXPCClient: NSObject {
         healthRefreshTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshExtensionHealth()
+                self?.reconcilePersistedThreats()
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -1337,14 +1341,25 @@ public final class ExtensionXPCClient: NSObject {
         activeProtectionAuthorizations.removeAll()
     }
 
+    /// Recover journaled evidence after a missed live callback or transient ingest failure.
+    /// Reuse the normal ingest and durability checks. Never acknowledge a failed write.
+    func reconcilePersistedThreats(at timestamp: Date = Date()) {
+        guard isConnected, incidentStoreReadyProvider?() == true,
+              !persistedReplayInFlight, timestamp >= nextPersistedReplay else { return }
+        nextPersistedReplay = timestamp.addingTimeInterval(60)
+        loadPersistedEvents()
+    }
+
     private func loadPersistedEvents() {
-        guard let proxy = extensionProxy() else { return }
+        guard !persistedReplayInFlight else { return }
+        let proxy = extensionProxy()
+        guard proxy != nil || persistedReplayRequestOverride != nil else { return }
+        persistedReplayInFlight = true
         let completion = OneShotDataReply { [weak self] data in
-            guard let replay = try? JSONDecoder().decode([PersistedExtensionFinding].self, from: data) else {
-                return
-            }
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                defer { self.persistedReplayInFlight = false }
+                guard let replay = try? JSONDecoder().decode([PersistedExtensionFinding].self, from: data) else { return }
                 var acknowledgedThreatIDs: [String] = []
                 for finding in replay.sorted(by: { $0.timestamp < $1.timestamp }) {
                     if let eventID = await self.receivePersisted(finding) {
@@ -1357,7 +1372,11 @@ public final class ExtensionXPCClient: NSObject {
             }
         }
         let reply: @Sendable (Data) -> Void = { completion.resolve($0) }
-        proxy.getPersistedEvents(reply: reply)
+        if let persistedReplayRequestOverride {
+            persistedReplayRequestOverride(reply)
+        } else {
+            proxy?.getPersistedEvents(reply: reply)
+        }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
             completion.resolve(Data())
         }
@@ -1817,6 +1836,10 @@ public final class ExtensionXPCClient: NSObject {
     }
 
 #if DEBUG
+    func configurePersistedReplayForTesting(connected: Bool) {
+        isConnected = connected
+    }
+
     /// Wire lifecycle callbacks without resuming the test connection or sending XPC.
     func bindTransportForTesting(_ transport: NSXPCConnection, polling: Bool = false) -> @MainActor (Bool) -> Void {
         let status = bindConnection(transport)
@@ -2055,6 +2078,13 @@ struct ExtensionFinding: Sendable {
         }
         if event.decision == .deny {
             metadata["endpointDecision"] = "deny"
+            // Behavior findings omit fileInfo so the victim is never a remediation target.
+            // AUTH_RENAME records its denied destination in the event's filePath.
+            if isRansomwareBehavior, event.eventType == .authRename,
+               metadata["rule"] == "mass_file_rename", let destination = event.filePath,
+               destination.hasPrefix("/") {
+                metadata["renameDestination"] = destination
+            }
         }
         signal = ThreatSignal(
             id: event.id,
