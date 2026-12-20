@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/EhsanAzish80/Nick/actions/workflows/ci.yml"><img src="https://github.com/EhsanAzish80/Nick/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
-  <a href="https://github.com/EhsanAzish80/Nick/releases/tag/v5.1.7-build5147"><img src="https://img.shields.io/badge/release-v5.1.7%20%285147%29-blue" alt="Latest release: 5.1.7 build 5147"></a>
+  <a href="https://github.com/EhsanAzish80/Nick/releases/tag/v5.2.0"><img src="https://img.shields.io/badge/release-v5.2.0%20%285162%29-blue" alt="Latest release: 5.2.0 build 5162"></a>
   <a href="https://codecov.io/gh/EhsanAzish80/Nick"><img src="https://codecov.io/gh/EhsanAzish80/Nick/branch/main/graph/badge.svg" alt="Code coverage"></a>
   <a href="https://sonarcloud.io/summary/new_code?id=EhsanAzish80_Nick"><img src="https://sonarcloud.io/api/project_badges/measure?project=EhsanAzish80_Nick&metric=alert_status" alt="SonarCloud quality gate"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue" alt="AGPL-3.0-only license"></a>
@@ -32,7 +32,7 @@
 
 ## Latest update
 
-[Nick 5.1.7 build 5147](Packaging/Release/v5.1.7-build5147/RELEASE_NOTES.md) improves mount handling, validated app-owned cookies, compiler output classification and window responsiveness. The release notes disclose incomplete backup/mount validation, event-loss observations and remaining write costs.
+[Nick 5.2.0 build 5162](Packaging/Release/v5.2.0/RELEASE_NOTES.md) strengthens selected default-mode credential and ransomware protections, reduces repeated processing and writes, and recovers retained endpoint findings after transient ingestion failures. See the [release record](Documentation/Releases/5.2.0-CHECKLIST.md) for installed results, reused evidence and remaining limits.
 
 ## About Nick
 
@@ -114,7 +114,7 @@ Nick opens in **Simple mode**. It focuses on five destinations:
   JunkYard.
 
 **Advanced mode** keeps the full process, network, persistence, rule, Runtime
-Compare, Storage, and diagnostic views. Switch at any time from the toolbar
+Compare, File Integrity, Storage, and diagnostic views. Switch at any time from the toolbar
 or with `Shift-Command-A`.
 
 Nick is not a promise that every threat can be detected. Its goal is to combine
@@ -131,7 +131,8 @@ turning every unusual developer or system action into a malware claim.
 | Scam Guardian | Observes connection destinations and reports matching evidence through Network Activity and the incident pipeline. |
 | Email Guard | Screens supported local mail attachment formats and reports matching mail heuristics for review. |
 | Ransomware Shield | Watches sentinel files and suspicious high-volume file changes. |
-| System Audit | Checks SIP, FileVault, Gatekeeper, firewall, updates, XProtect, and persistence. |
+| System Audit | Checks SIP, FileVault, Gatekeeper, firewall, updates and XProtect. |
+| File Integrity (Advanced) | Reviews monitored file changes and preserves evidence when selected changes are acknowledged. |
 | Threat Timeline | Keeps a bounded, searchable record of relevant security activity. |
 | Quarantine | Re-verifies and isolates actionable files while preserving recovery information. |
 | Storage | Explains disk usage and offers reviewed, opt-in cleanup actions. |
@@ -146,14 +147,21 @@ a bounded pre-launch budget and denied before execution. A novel YARA finding
 is normally produced after the authorization response and is presented for
 review rather than silently blocked.
 
+Selected browser credential, SSH private-key and eligible login Keychain reads
+by untrusted actors can be denied in default mode, with validated owner/helper
+and platform-reader allowances. The existing signed-policy ransomware rename
+burst block also applies in default mode. Strict Mode remains optional, and
+the emergency stop remains available. These are scoped protections, not a
+blanket block on credential access or file renames.
+
 ### Malware scanning and quarantine
 
 - Vendored libyara 4.6.0 with Nick's macOS behaviour heuristics and family
   signatures from vetted, redistributable sources (`Rules/families`).
-- Nick 5.0 includes a deliberately small offline exact-hash
-  catalog: 25 entries retrieved on October 9, 2026 (24 macOS malware IOCs from
-  ESET's BSD-licensed research repository plus the low-severity EICAR test
-  hash). It is a curated snapshot, not a comprehensive malware database.
+- Nick 5.2.0 includes forty sourced offline catalog indicators. It is a curated
+  snapshot, not a comprehensive malware database. The independent held-out
+  exact-hash comparison remains 0/40 and does not measure YARA or behavioral
+  effectiveness.
 - On-demand, real-time, email attachment, and external-volume scanning.
 - Confidence-aware results: heuristic matches are shown for review; only
   actionable matches can be blocked or quarantined.
@@ -287,40 +295,26 @@ For implementation details and trust boundaries, see
 - Apple-approved Endpoint Security and Network Extension entitlements for
   signed system-extension builds.
 
-## What changed in 5.1.7
+## What changed in 5.2.0
 
-Build **5132** adds notification threshold/count corrections, background processing improvements, YARA 4.6.0 and 85 reviewed bundled rules, plus a focused ESET rule-source self-match correction. Existing enforcement and incident evidence remain intact. See the [5132 release notes](Packaging/Release/v5.1.7-build5147/RELEASE_NOTES.md) for validation and remaining limitations.
+- Strengthen selected default-mode credential and ransomware protections.
+- Reduce attribution work, incident snapshot encoding CPU and credential-event writes.
+- Recover retained endpoint threats after transient ingestion failures while preserving reviewed verdicts.
+- Recognize validated Apple installer SDK finalization and narrowly scoped iCloud staging.
+- Include the Advanced-only File Integrity review tab and corrected XProtect update checks from 5152.
+- Expand the offline catalog and clarify cross-volume quarantine failures.
 
-Build **5126**, released December 2, corrects the misleading Remote Login
-Unknown description and repeated fix prompts. Unverified settings remain
-visible with clear wording. The correction was confirmed after private
-installation and all 1,241 local Xcode tests passed. See the
-[build 5126 release notes](Packaging/Release/v5.1.7-build5126/RELEASE_NOTES.md).
-
-Nick 5.1.7 (build 5125) was released on December 1, 2026.
-
-- Improve menu-bar opening and Activity responsiveness.
-- Recognize verified simulator, cloud, updater and Gradle rename workflows, and match deployed canaries by their original path.
-- Add exact, seven-day notification preferences for eligible protected observations.
-- Restore Email Guard attachment review and verify its five bundled mail rules before showing active coverage.
-- Recover quarantine records after interrupted writes and verify reviewed content before quarantine or restore.
-- Apply signed hash generations atomically, reject obsolete cached decisions and recheck current policy before automatic action.
-- Preserve positive scan findings when another detector fails. Report incomplete coverage, unavailable integrity and persistence data, and actual cleanup outcomes.
-
-The original build 5125 candidate passed 1,237 Xcode tests and 50 scorecard-reader tests. Its
-installer and disk image passed signing, Apple notarization and Gatekeeper
-checks. The public downloads and signed appcast were verified. Final-package
-live-mail testing and the historical Backblaze/Time Machine and intermittent
-stall investigations remain open.
-
-See the [release notes](Packaging/Release/v5.1.7/RELEASE_NOTES.md) and
-[verification record](Documentation/Releases/5.1.7-CHECKLIST.md).
+The [release notes](Packaging/Release/v5.2.0/RELEASE_NOTES.md) and
+[verification record](Documentation/Releases/5.2.0-CHECKLIST.md) distinguish
+installed checks, reused results and deferred work. No new full-day resource,
+full Backblaze workload or numeric protection-rating claim is made.
+Historical changes remain in the [changelog](CHANGELOG.md).
 
 ## Installation
 
 ### Published release
 
-The current stable release is **Nick 5.1.7 (build 5147)** for macOS 26 and later.
+The current stable release is **Nick 5.2.0 (build 5162)** for macOS 26 and later.
 
 1. Download the notarized Nick installer package from
    [the latest GitHub release](https://github.com/EhsanAzish80/Nick/releases/latest).
@@ -384,8 +378,9 @@ The production release pipeline is documented in
 - The appcast enclosure must reference the exact, unmodified signed package.
 - Manual website and GitHub downloads may use the disk image.
 
-Current build 5147 release notes are in
-[Packaging/Release/v5.1.7-build5147/RELEASE_NOTES.md](Packaging/Release/v5.1.7-build5147/RELEASE_NOTES.md).
+Current build 5162 release notes are in
+[Packaging/Release/v5.2.0/RELEASE_NOTES.md](Packaging/Release/v5.2.0/RELEASE_NOTES.md).
+The published 5.2.0 downloads use the signed installer package directly.
 
 ## Quality gates
 
@@ -434,11 +429,11 @@ state and does not mean the extension remains installed.
 
 ## Project status
 
-Nick 5.1.7 (build 5147) is the current production release. Its
-[verification record](Documentation/Releases/5.1.7-build5132-CHECKLIST.md) lists completed
-checks and remaining installed validation. Future work includes the historical
-intermittent UI and kernel-termination investigations and full backup-workload
-confirmation.
+Nick 5.2.0 (build 5162) is the current production release. Its
+[verification record](Documentation/Releases/5.2.0-CHECKLIST.md) lists the accepted
+artifact, completed checks and remaining limits. Five protection/remediation PRs
+remain deferred. Independent assurance, broader malware measurements and full
+backup-workload confirmation remain future work.
 
 ## License
 

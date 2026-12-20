@@ -8,6 +8,29 @@ monotonically increasing macOS bundle build number.
 
 ## [Unreleased]
 
+## [5.2.0] - 2026-12-19
+
+Build 5162.
+
+### Changed
+
+- Apply scoped browser credential, SSH private-key and eligible login Keychain protection in default mode, preserving validated owner/helper and platform-reader allowances and the emergency stop.
+- Enable the existing signed-policy ransomware rename burst block in default mode.
+- Reduce repeated attribution work, incident snapshot encoding CPU and credential-event write amplification while preserving durable evidence.
+- Expand the offline catalog to forty sourced indicators and clarify cross-volume quarantine-failure guidance.
+
+### Fixed
+
+- Reconcile retained endpoint threats after transient app-ingestion failures. Reviewed repeats retain their verdict and can reach the incident snapshot through the existing 15-minute batch.
+- Recognize validated Apple installer SDK finalization and narrowly scoped iCloud bird stringsdata staging while retaining detection for untrusted lookalikes and encrypted replacements.
+
+### Validation limits
+
+- The fresh installed EICAR event was confirmed in the journal and incident snapshot after the documented batch. Eight other focused protection/control results are reused from 5160.
+- No new full-day resource result, full Backblaze workload claim or numeric protection rating. Independent held-out exact-hash coverage remains 0/40, which does not measure YARA or behavioral effectiveness.
+- Cross-volume quarantine/restore transactions, downloader follow-on correlation, the new download/chmod/launch detector and AUTH_COPYFILE-specific protection remain deferred.
+- [Release notes](Packaging/Release/v5.2.0/RELEASE_NOTES.md) and [verification record](Documentation/Releases/5.2.0-CHECKLIST.md).
+
 ## [5.1.7 build 5152] - 2026-12-15
 
 ### Fixed
@@ -622,7 +645,8 @@ See the [Nick 1.1 release](https://github.com/EhsanAzish80/Nick/releases/tag/v1.
 
 - Initial public release.
 
-[Unreleased]: https://github.com/EhsanAzish80/Nick/compare/v5.1.1...HEAD
+[Unreleased]: https://github.com/EhsanAzish80/Nick/compare/v5.2.0...HEAD
+[5.2.0]: https://github.com/EhsanAzish80/Nick/releases/tag/v5.2.0
 [5.1.1]: https://github.com/EhsanAzish80/Nick/compare/v5.1.0...v5.1.1
 [5.1.0]: https://github.com/EhsanAzish80/Nick/compare/v5.0.0...v5.1.0
 [5.0.0]: https://github.com/EhsanAzish80/Nick/compare/v4.6.3...v5.0.0
