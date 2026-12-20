@@ -1,12 +1,13 @@
 import XCTest
 @testable import Nick
 
+// IP fixtures use RFC 5737 documentation ranges; no live endpoints are contacted.
 final class SimpleNetworkObservationCopyTests: XCTestCase {
     private func socket(_ name: String, ip: String, severity: SignalSeverity = .low) -> ThreatSignal {
         ThreatSignal(source: .network, severity: severity, title: "Outbound connection to raw IP",
             description: "Original socket evidence",
             context: .init(networkInfo: NetworkConnectionInfo(id: UUID(), pid: 13930,
-                processName: name, transportProtocol: .tcp, localAddress: "192.168.50.90",
+                processName: name, transportProtocol: .tcp, localAddress: "192.0.2.90",
                 localPort: 64276, remoteAddress: ip, remotePort: 443, state: .established),
                 metadata: ["reason": "raw_ip_outbound"]))
     }
@@ -18,8 +19,8 @@ final class SimpleNetworkObservationCopyTests: XCTestCase {
     }
 
     func testLegacySocketRecordsNameAppAndDestinationWithoutChangingEvidence() throws {
-        for (name, ip) in [("Slack Helper", "3.160.57.97"), ("Slack Helper", "65.9.9.26"),
-                           ("Slack Helper", "65.9.9.15"), ("amsengagementd", "146.75.119.6")] {
+        for (name, ip) in [("Slack Helper", "198.51.100.97"), ("Slack Helper", "203.0.113.26"),
+                           ("Slack Helper", "203.0.113.15"), ("amsengagementd", "198.51.100.6")] {
             let original = alert([socket(name, ip: ip)])
             let stored = try JSONDecoder().decode(ThreatAlert.self, from: JSONEncoder().encode(original))
             let result = UserFacingAlertBuilder.shared.build(from: stored)

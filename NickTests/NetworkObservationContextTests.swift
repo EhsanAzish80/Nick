@@ -1,10 +1,11 @@
 import XCTest
 @testable import Nick
 
+// IP fixtures use RFC 5737 documentation ranges; no live endpoints are contacted.
 final class NetworkObservationContextTests: XCTestCase {
     private func connection(_ name: String, address: String, port: Int = 443) -> NetworkConnectionInfo {
         NetworkConnectionInfo(id: UUID(), pid: 13930, processName: name,
-            transportProtocol: .tcp, localAddress: "192.168.50.90", localPort: 64276,
+            transportProtocol: .tcp, localAddress: "192.0.2.90", localPort: 64276,
             remoteAddress: address, remotePort: port, state: .established)
     }
 
@@ -16,8 +17,8 @@ final class NetworkObservationContextTests: XCTestCase {
     }
 
     func testReportedEndpointsRemainNamedInformationalEvidence() throws {
-        for (name, ip) in [("Slack Helper", "3.160.57.97"), ("Slack Helper", "65.9.9.26"),
-                           ("Slack Helper", "65.9.9.15"), ("amsengagementd", "146.75.119.6")] {
+        for (name, ip) in [("Slack Helper", "198.51.100.97"), ("Slack Helper", "203.0.113.26"),
+                           ("Slack Helper", "203.0.113.15"), ("amsengagementd", "198.51.100.6")] {
             let signals = ConnectionScanner().signals(from: [connection(name, address: ip)])
             let signal = try XCTUnwrap(signals.first)
             XCTAssertEqual(signal.severity, .info)
@@ -35,7 +36,7 @@ final class NetworkObservationContextTests: XCTestCase {
 
     func testLegacyNetworkOnlySignalsAndUncommonPortFeaturesDoNotClaimDNSBypass() throws {
         let rule = try XCTUnwrap(CorrelationRule.standard.first { $0.name == "raw_ip_outbound" })
-        let alert = try XCTUnwrap(rule.evaluate([observation("Slack Helper", address: "65.9.9.15")]))
+        let alert = try XCTUnwrap(rule.evaluate([observation("Slack Helper", address: "203.0.113.15")]))
         let explanation = ExplanationPromptBuilder().buildTemplatedExplanation(for: alert,
             topFeatures: [("net_remote_is_raw_ip", 0.8), ("net_uses_uncommon_port", 0.8)])
         XCTAssertTrue(explanation.contains("Slack Helper"))
@@ -77,7 +78,7 @@ final class NetworkObservationContextTests: XCTestCase {
         let suspicious = ReverseShellDetector.signals(from: [proc], connections: [conn])
         XCTAssertTrue(suspicious.contains { $0.metadata["reason"] == "reverse_shell" && $0.severity == .high })
         let correlator = ThreatCorrelator()
-        await correlator.ingest(suspicious + [observation("Slack Helper", address: "65.9.9.15")])
+        await correlator.ingest(suspicious + [observation("Slack Helper", address: "203.0.113.15")])
         let alerts = await correlator.correlate()
         XCTAssertTrue(alerts.contains { $0.title == "Potential reverse shell detected" && $0.severity == .critical })
         XCTAssertTrue(alerts.contains { $0.title == "Outbound connection observed" && $0.severity == .info })
