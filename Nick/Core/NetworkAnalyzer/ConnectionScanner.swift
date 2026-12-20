@@ -84,49 +84,6 @@ struct ConnectionScanner {
 
     // MARK: - Signal Generation
 
-    /// Process names that may legitimately connect to raw IPs (CDN, Apple infrastructure, etc.).
-    /// A name match alone is insufficient — the running binary must also carry a valid
-    /// Developer ID signature before trust is granted (see `isTrustedNetworkProcess`).
-    private static let trustedNetworkProcessNames: Set<String> = [
-        "Spotify", "Spotify Helper",
-        "Xcode", "xcodebuild", "com.apple.dt.GitHubHostBuiltInExtension",
-        "Claude Helper", "Code Helper", "Code Helper (Plugin)",
-        "ChatGPT", "ChatGPTHelper",
-        "rapportd", "identityservicesd", "nsurlsessiond",
-        "HueSync", "Mail", "Safari", "WeatherWidget",
-        "mDNSResponder", "trustd", "cloudd"
-    ]
-
-    /// Returns `true` only if `name` is in the pre-screened list **and** the running process
-    /// at `pid` carries a valid Developer ID signature.
-    ///
-    /// Name-only checks are insufficient because an attacker can name their binary
-    /// "Spotify Helper" and gain trusted status without this verification.
-    private static func isTrustedNetworkProcess(name: String, pid: Int32) -> Bool {
-        guard trustedNetworkProcessNames.contains(name) else { return false }
-        // Resolve the on-disk path of the running process via proc_pidpath.
-        let maxSize = 4096
-        var buffer = [CChar](repeating: 0, count: maxSize)
-        let ret = proc_pidpath(pid, &buffer, UInt32(maxSize))
-        guard ret > 0 else {
-            // Never grant trust from a process name alone. The process may have
-            // exited, access may be restricted, or an attacker may be impersonating
-            // a trusted name. Unverifiable identity remains untrusted.
-            return false
-        }
-        let processPath = buffer.withUnsafeBufferPointer { bp in
-            String(decoding: UnsafeRawBufferPointer(bp).prefix(while: { $0 != 0 }), as: UTF8.self)
-        }
-        guard !processPath.isEmpty else { return false }
-        let status = SignatureValidator.shared.evaluate(binaryPath: processPath)
-        if case .signed = status { return true }
-        // Name matches but process is unsigned — potential impersonation attack.
-        logger.warning(
-            "Trusted-name network process '\(name, privacy: .public)' (PID \(pid)) failed signature check — not trusted"
-        )
-        return false
-    }
-
     /// Placeholder addresses produced when `ProcNetHelper` fails to resolve a
     /// peer address — these are not real connections and must never raise alerts.
     private static let bogusRemoteAddresses: Set<String> = [
@@ -139,7 +96,7 @@ struct ConnectionScanner {
     /// - Shell process with outbound `ESTABLISHED` connection → `.medium` observation
     ///   (the context-aware `ReverseShellDetector` decides whether it is a threat)
     /// - Unexpected listener on well-known ports → `.info`
-    /// - Raw IP (no hostname) outbound connection from unknown process → `.low`
+    /// - Numeric outbound endpoint → `.info` observation; DNS use is unknown
     ///
     /// - Parameter connections: Output of `scan()`.
     /// - Returns: Zero or more signals.
@@ -167,7 +124,8 @@ struct ConnectionScanner {
                 continue
             }
 
-            // Raw IP (no hostname resolution) outbound connection — not shell, lower severity
+            // Socket endpoints are numeric even after DNS lookup. Preserve visibility
+            // without inferring DNS bypass or granting trust from an app name.
             if conn.isOutbound,
                conn.state == .established,
                let remote = conn.remoteAddress,
@@ -176,16 +134,19 @@ struct ConnectionScanner {
                !remote.hasPrefix("fd"),                                    // skip ULA IPv6 (fd00::/8)
                !remote.hasPrefix("fc"),                                    // skip ULA IPv6 (fc00::/8)
                !remote.hasPrefix("::1"),                                   // skip IPv6 loopback
-               !Self.isTrustedNetworkProcess(name: conn.processName, pid: conn.pid),  // verify name + signature
                isRawIP(remote),
                !isLoopback(remote),
                !isPrivateAddress(remote) {                                 // skip LAN / RFC-1918 traffic
                 signals.append(ThreatSignal(
                     source: .network,
-                    severity: .low,
-                    title: "Outbound connection to raw IP",
+                    severity: .info,
+                    title: "Outbound connection observed",
                     description: "'\(conn.processName)' (PID \(conn.pid)) is connected to \(remote):\(conn.remotePort.map(String.init) ?? "?").",
-                    context: ThreatSignalContext(networkInfo: conn, metadata: ["reason": "raw_ip_outbound"])
+                    context: ThreatSignalContext(networkInfo: conn, metadata: [
+                        "reason": "raw_ip_outbound", // Stable identifier for retained evidence.
+                        "dnsResolution": "unknown",
+                        "process": conn.processName
+                    ])
                 ))
             }
         }

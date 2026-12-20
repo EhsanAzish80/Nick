@@ -61,7 +61,7 @@ final class NetworkAnalyzerTests: XCTestCase {
 
     // MARK: - Raw IP Detection
 
-    func test_signals_unknownProcessToRawIPv4_returnsLowSignal() {
+    func test_signals_unknownProcessToRawIPv4_returnsInformationalObservation() {
         let conn = makeConnection(
             processName: "someapp",
             remoteAddress: "203.0.113.1",
@@ -70,7 +70,7 @@ final class NetworkAnalyzerTests: XCTestCase {
         )
         let signals = scanner.signals(from: [conn])
         XCTAssertEqual(signals.count, 1)
-        XCTAssertEqual(signals[0].severity, .low)
+        XCTAssertEqual(signals[0].severity, .info)
         XCTAssertEqual(signals[0].metadata["reason"], "raw_ip_outbound")
     }
 
@@ -110,11 +110,10 @@ final class NetworkAnalyzerTests: XCTestCase {
         XCTAssertTrue(signals.isEmpty)
     }
 
-    func test_signals_unresolvedTrustedName_failsClosed() {
+    func test_signals_trustedLookingNameDoesNotHideSocketEvidence() {
         for process in ["Spotify", "Xcode", "Claude Helper", "rapportd", "identityservicesd", "Safari"] {
-            // A trusted-looking name is not proof of identity. If proc_pidpath cannot
-            // resolve the executable, Nick must keep the observation instead of
-            // silently trusting a potentially impersonated process.
+            // Names never grant an exception. Keep informational endpoint evidence
+            // even when a trusted-looking process cannot be resolved.
             let conn = makeConnection(
                 pid: Int32.max,
                 processName: process,
@@ -123,7 +122,8 @@ final class NetworkAnalyzerTests: XCTestCase {
                 state: .established
             )
             let signals = scanner.signals(from: [conn]).filter { $0.metadata["reason"] == "raw_ip_outbound" }
-            XCTAssertEqual(signals.count, 1, "Expected unresolved trusted-looking process to fail closed: \(process)")
+            XCTAssertEqual(signals.count, 1, "Expected socket evidence for \(process)")
+            XCTAssertEqual(signals.first?.severity, .info)
         }
     }
 
@@ -150,7 +150,7 @@ final class NetworkAnalyzerTests: XCTestCase {
         let signals = await Task.detached(priority: .utility) {
             ConnectionScanner().signals(from: [reverseShell, normal, rawIP])
         }.value
-        // Safari is a trusted process, so only reverseShell + rawIP (myapp) fire → 2 signals
+        // The malformed Safari address is not an endpoint; shell and numeric observations remain.
         XCTAssertEqual(signals.count, 2)
     }
 

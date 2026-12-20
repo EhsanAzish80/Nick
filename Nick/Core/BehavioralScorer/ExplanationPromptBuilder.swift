@@ -46,6 +46,7 @@ final class ExplanationPromptBuilder {
         TRUSTED DETECTION SUMMARY:
         - Threat score: \(score) out of 1.0
         - Severity: \(severity)
+        - A numeric socket endpoint does not establish whether an app used DNS. Do not infer DNS bypass from an IP address alone.
 
         <UNTRUSTED_DETECTION_DATA_JSON>
         \(untrustedData)
@@ -67,9 +68,18 @@ final class ExplanationPromptBuilder {
     func buildTemplatedExplanation(for alert: ThreatAlert, topFeatures: [(name: String, contribution: Double)]) -> String {
         let topNames = Set(topFeatures.map { $0.name })
         let processPath = alert.contributingSignals.compactMap { $0.processInfo?.path }.first
+            ?? alert.contributingSignals.compactMap { $0.networkInfo?.processName }.first
             ?? alert.contributingSignals.compactMap { $0.metadata["appIdentifier"] }.first
             ?? "an unidentified process"
         let remoteIP    = alert.contributingSignals.compactMap { $0.networkInfo?.remoteAddress }.first ?? "a remote address"
+
+        // Do not turn a socket-visibility observation into a DNS-bypass claim,
+        // even when optional scoring features include numeric IP/uncommon port.
+        if alert.contributingSignals.allSatisfy({
+            $0.source == .network && $0.metadata["reason"] == "raw_ip_outbound"
+        }), !alert.contributingSignals.isEmpty {
+            return "\(processPath) connected to \(remoteIP). Nick observed a numeric socket address; whether the app used DNS is unknown. " + alert.recommendedAction
+        }
 
         // Reverse shell pattern
         if topNames.contains("process_is_shell") && topNames.contains("net_has_outbound_connection") {
@@ -87,8 +97,8 @@ final class ExplanationPromptBuilder {
 
         // C2 callback pattern
         if topNames.contains("net_remote_is_raw_ip") && topNames.contains("net_uses_uncommon_port") {
-            return "Nick detected a process connecting to a raw IP address on an unusual port at \(remoteIP). " +
-                   "Malware often communicates with command-and-control servers using IP addresses (not domain names) to avoid DNS-based blocking. " +
+            return "Nick detected a process connecting to a network endpoint on an unusual port at \(remoteIP). " +
+                   "An unusual port can warrant review in context, but the numeric endpoint does not establish whether the app used DNS. " +
                    "Investigate whether this connection is expected for \(processPath)."
         }
 
@@ -162,6 +172,8 @@ final class ExplanationPromptBuilder {
 
         if let proc = alert.contributingSignals.compactMap({ $0.processInfo }).first {
             parts.append("Process: \(bounded(proc.name, limit: 256)) (PID \(proc.pid)) at \(bounded(proc.path, limit: 2_048))")
+        } else if let net = alert.contributingSignals.compactMap({ $0.networkInfo }).first {
+            parts.append("Process: \(bounded(net.processName, limit: 256)) (PID \(net.pid)); executable identity unavailable")
         }
 
         if let net = alert.contributingSignals.compactMap({ $0.networkInfo }).first,
@@ -196,7 +208,7 @@ final class ExplanationPromptBuilder {
         "process_age_seconds":                    "Process recently started",
         "process_is_lolbin":                      "Living-off-the-land binary",
         "net_has_outbound_connection":            "Active outbound TCP connection",
-        "net_remote_is_raw_ip":                   "Connected to raw IP address",
+        "net_remote_is_raw_ip":                   "Numeric socket endpoint; DNS use unknown",
         "net_remote_port":                        "Specific remote port",
         "net_remote_port_is_common":              "Using common service port",
         "net_is_listening":                       "Process is listening on a socket",
