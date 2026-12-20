@@ -230,7 +230,17 @@ fi
 
 print
 print "Sparkle enclosure attributes:"
-"${SPARKLE_BIN}/sign_update" --account "${SPARKLE_ACCOUNT}" "${OUTPUT_PATH}"
+# Access the established key through securityd, then feed Sparkle over stdin.
+# Direct sign_update Keychain lookup can open login.keychain-db and is correctly
+# denied by default credential protection. Never retry that path or create a key.
+mkdir -p "${BUILD_DIR}/SwiftModuleCache"
+# Use the same Xcode Swift interpreter as the established signing procedure;
+# an ad-hoc standalone helper may not see this existing Keychain item.
+xcrun swift -module-cache-path "${BUILD_DIR}/SwiftModuleCache" \
+  "${SCRIPT_DIR}/sign-sparkle-update.swift" \
+  --package "${OUTPUT_PATH}" --app "${NICK_APP}" \
+  --sign-update "${SPARKLE_BIN}/sign_update" --account "${SPARKLE_ACCOUNT}" \
+  --output "${RELEASE_EVIDENCE}/sparkle-signature.json"
 print
 FINAL_PACKAGE_SHA=$(shasum -a 256 "${OUTPUT_PATH}" | awk '{print $1}')
 FINAL_PACKAGE_LENGTH=$(stat -f '%z' "${OUTPUT_PATH}")
