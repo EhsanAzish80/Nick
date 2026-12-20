@@ -62,6 +62,17 @@ Nick's historical Sparkle key is stored in the login Keychain under the
 `nick-legacy` account. Keep that key available so existing installations can
 authenticate future updates. Never commit or upload an exported private key.
 
+The packaging workflow runs `sign-sparkle-update.swift` with Xcode's Swift
+interpreter and keeps its module cache in the task's build directory. It requests the existing item through Security.framework and
+feeds it to Sparkle's `sign_update --ed-key-file -` through stdin. It never asks
+`sign_update` to open the login Keychain directly, exports a private-key file,
+or falls back to generating a key. Credential protection remains unchanged.
+Missing-key or signing failures stop the workflow. The helper verifies the
+signature against the staged app's `SUPublicEDKey`, checks that the package did
+not change, and saves only the public signature, length and hash in
+`ReleaseEvidence/sparkle-signature.json`. Existing receipt files are never overwritten.
+
+
 For v5.1.0, publish the immutable build 5085 package as
 `Nick-5.1.0-build-5085.pkg` at:
 
