@@ -10,8 +10,8 @@ import Foundation
 /// `UserFacingAlert` values with plain-language headlines and explanations.
 ///
 /// Uses a pattern-matching lookup table for common threat types, then falls
-/// back to a generic template. Never exposes PIDs, file paths, hashes, or
-/// IP addresses in the headline or explanation — those stay in `technicalDetail`.
+/// back to a generic template. Network summaries name the observed destination.
+/// PIDs, file paths and hashes stay in `technicalDetail`.
 ///
 /// Thread-safe and stateless — safe to call from any queue.
 final class UserFacingAlertBuilder: Sendable {
@@ -661,11 +661,33 @@ final class UserFacingAlertBuilder: Sendable {
             }
             let networkSignal = signals.first(where: { signal in
                 signal.metadata["reason"]?.hasPrefix("network_extension_") == true
-            })
-            let app = NetworkEventContext.displayName(
-                for: networkSignal?.metadata["appIdentifier"]
-            )
-            let destination = networkSignal?.metadata["destination"] ?? "an unknown destination"
+            }) ?? signals.first(where: { $0.source == .network })
+            let recordedName = networkSignal?.processInfo?.name
+                ?? networkSignal?.networkInfo?.processName
+                ?? networkSignal?.metadata["process"]
+            let app = userReadableProcessName(recordedName)
+                ?? NetworkEventContext.displayName(for: networkSignal?.metadata["appIdentifier"])
+            let destination = networkSignal?.metadata["destination"]
+                ?? networkSignal?.networkInfo?.remoteAddress ?? "a remote endpoint"
+
+            // Render legacy socket-only records accurately without changing their
+            // evidence or review state. Independent findings keep their own policy.
+            if (alert.severity == .info || alert.severity == .low),
+               !signals.isEmpty && signals.allSatisfy({
+                   $0.source == .network && $0.metadata["reason"] == "raw_ip_outbound"
+                       && ($0.severity == .info || $0.severity == .low)
+               }) {
+                return AlertPattern(
+                    headline: "\(app) connected to \(destination)",
+                    explanation: "Nick observed a network connection from \(app) to \(destination). "
+                        + "The numeric socket address does not show whether the app used DNS. "
+                        + "This connection alone is not evidence of a threat.",
+                    assessment: "Network activity observed",
+                    recommendedAction: "No action is needed for this observation alone. Review any separate warning about the process or destination.",
+                    severity: .safe,
+                    actions: [.showDetails, .dismiss]
+                )
+            }
             return AlertPattern(
                 headline: "\(app) made an unusual connection to \(destination)",
                 explanation: "\(app) tried to connect to \(destination), which Nick flagged as potentially unusual. "
