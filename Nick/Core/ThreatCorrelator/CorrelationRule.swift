@@ -539,28 +539,31 @@ struct CorrelationRule: Sendable {
         return riskyReason || madeExecutable || persistencePath
     }
 
-    /// Outbound connection to a raw IP address without DNS resolution.
-    /// Emitted by `ConnectionScanner` with `reason == "raw_ip_outbound"`.
-    /// Malware and C2 beacons frequently use raw IPs to bypass DNS-based blocking.
+    /// Socket enumeration exposes an IP endpoint, not the application's DNS history.
+    /// Keep the legacy rule key for evidence compatibility, with informational delivery.
     private static let rawIpOutboundRule = CorrelationRule(
         name: "raw_ip_outbound",
-        score: 0.35,
-        severity: .low
+        score: 0.10,
+        severity: .info
     ) { signals in
         let matches = signals.filter {
             $0.source == .network &&
             $0.metadata["reason"] == "raw_ip_outbound"
         }
         guard !matches.isEmpty else { return nil }
-        let processNames = matches.compactMap { $0.processInfo?.name }.joined(separator: ", ")
-        let ips = matches.compactMap { $0.networkInfo?.remoteAddress }.joined(separator: ", ")
+        let processNames = Array(Set(matches.compactMap { signal -> String? in
+            let name = signal.processInfo?.name ?? signal.networkInfo?.processName
+                ?? signal.metadata["process"]
+            return name?.isEmpty == false ? name : nil
+        })).sorted().joined(separator: ", ")
+        let ips = Array(Set(matches.compactMap { $0.networkInfo?.remoteAddress })).sorted().joined(separator: ", ")
         return ThreatAlert(
-            score: 0.35,
+            score: 0.10,
             content: AlertContent(
-                title: "Outbound connection to raw IP address",
-                description: "Process(es) '\(processNames)' connected to IP address(es) without DNS resolution\(ips.isEmpty ? "" : ": \(ips)"). This is common for local network services, VPNs, and peer-to-peer connections. It may also indicate a process bypassing DNS-based security controls.",
-                severity: .low,
-                recommendedAction: "If you recognise these connections (local network devices, VPN, development servers), this alert is safe to dismiss. Investigate only if you see unfamiliar IP addresses on unusual ports."
+                title: "Outbound connection observed",
+                description: "\(processNames.isEmpty ? "A process" : processNames) connected to \(ips.isEmpty ? "a remote endpoint" : ips). Nick observed the numeric socket address; whether the app used DNS is unknown. This connection alone is not evidence of a threat.",
+                severity: .info,
+                recommendedAction: "No action is needed for this observation alone. Review any separate warning about the process or destination."
             ),
             contributingSignals: matches
         )
