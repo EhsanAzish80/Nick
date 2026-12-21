@@ -1,5 +1,18 @@
 # Nick Roadmap
 
+## Version 5.2.1 — shipped December 20, 2026
+
+Build 5164 corrects network attribution and Simple-mode wording. Numeric socket
+addresses alone are informational; independent suspicious-network findings stay
+actionable. Original incident evidence and review decisions are preserved. The
+exact tested package shipped unchanged after focused local tests, a short
+installed health assessment and user visual confirmation. See the
+[release record](Releases/5.2.1-CHECKLIST.md).
+
+The five deferred PRs (#229, #233, #234, #236 and #237) remain open and excluded.
+No new soak, malware-effectiveness rating or full backup validation is claimed.
+Later dependency and packaging changes on `main` are not part of this binary.
+
 ## Version 5.2.0 — shipped December 19, 2026
 
 Build 5162 strengthens selected default-mode credential and ransomware protections,

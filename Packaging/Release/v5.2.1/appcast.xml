@@ -1,0 +1,244 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <item>
+      <title>Nick 5.2.1 (build 5164)</title>
+      <pubDate>Sun, 20 Dec 2026 14:29:07 +0000</pubDate>
+      <sparkle:version>5164</sparkle:version>
+      <sparkle:shortVersionString>5.2.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>Clearer network observations with recorded app names and destinations. Numeric socket addresses alone no longer imply DNS bypass. Independent suspicious-network detection and existing incident evidence are preserved.</description>
+      <sparkle:releaseNotesLink>https://github.com/EhsanAzish80/Nick/releases/tag/v5.2.1</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.2.1/Nick-5.2.1-build-5164.pkg" length="19781003" type="application/octet-stream" sparkle:edSignature="vQWWUgU/2EysZ/MNWkqeDIy/HHltnYomGpkiHPsrq7T8ooM0PhaFeX8/kEiBNSEtBYe+L3dUSSgMHNYyFBSWAA==" />
+    </item>
+    <item>
+      <title>Nick 5.2.0 (build 5162)</title>
+      <pubDate>Sat, 19 Dec 2026 07:47:48 +0000</pubDate>
+      <sparkle:version>5162</sparkle:version>
+      <sparkle:shortVersionString>5.2.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>Selected default credential and ransomware protection, evidence persistence, and scoped Apple installer/iCloud staging fixes. See release notes for validation and limits.</description>
+      <sparkle:releaseNotesLink>https://github.com/EhsanAzish80/Nick/releases/tag/v5.2.0</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.2.0/Nick-5.2.0-build-5162.pkg" length="19779353" type="application/octet-stream" sparkle:edSignature="8ijsOOh7ccG9QZb4CggfWJ/GFppPGBHChFvwosJBbny/C8pq2/aabYam75BnaLYclzKylTTfpyQdsxaj8FaxCg==" />
+    </item>
+    <title>Nick Updates</title>
+    <link>https://3nsofts.com/nick/appcast.xml</link>
+    <description>Nick macOS security app updates</description>
+    <language>en</language>
+    <item>
+      <title>Nick 5.1.7 (build 5152)</title>
+      <pubDate>Tue, 15 Dec 2026 13:16:31 GMT</pubDate>
+      <sparkle:version>5152</sparkle:version>
+      <sparkle:shortVersionString>5.1.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>&lt;h2&gt;Clearer audits and File Integrity review&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Check XProtect against the version Apple offers&lt;/li&gt;&lt;li&gt;Review selected File Integrity changes in Advanced mode while retaining evidence&lt;/li&gt;&lt;li&gt;Correct bounded reviewed rule-source matches and preserve remediation identity&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Backup, resource and cross-volume quarantine limitations remain documented in the release notes.&lt;/p&gt;</description>
+      <sparkle:releaseNotesLink>https://github.com/EhsanAzish80/Nick/releases/tag/v5.1.7-build5152</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.7-build5152/Nick-5.1.7-build-5152.pkg" type="application/octet-stream" sparkle:edSignature="MCOwJnMtyJZpTd2q5a7Z8fCIgE4x9aEFViigwS8miKPPup4D8sKcUG7+NI1cnEjw1pguyHqAq5nPxkNx/+ZODg==" length="19681340" />
+    </item>
+    <item>
+      <title>Nick 5.1.7 (build 5147)</title>
+      <pubDate>Mon, 14 Dec 2026 16:00:00 GMT</pubDate>
+      <sparkle:version>5147</sparkle:version>
+      <sparkle:shortVersionString>5.1.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Reliability, ownership and window-opening corrections&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Move mount classification off the Endpoint Security reader and bound remount work&lt;/li&gt;
+          &lt;li&gt;Correct validated helper cookie ownership and clang dependency finalization&lt;/li&gt;
+          &lt;li&gt;Improve menu-bar, Dock, notification and Diagnostics responsiveness&lt;/li&gt;
+          &lt;li&gt;Clarify observation-pressure and quarantine guidance; retain plain incident writes&lt;/li&gt;
+        &lt;/ul&gt;
+        &lt;p&gt;Full backup workload confirmation and the daily write target remain open. Validation limits and the accepted incomplete soak are recorded in the release notes.&lt;/p&gt;
+      </description>
+      <sparkle:releaseNotesLink>https://github.com/EhsanAzish80/Nick/releases/tag/v5.1.7-build5147</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.7-build5147/Nick-5.1.7-build-5147.pkg" type="application/octet-stream" sparkle:edSignature="jAH6FiJ/HkgkvhnWngekaMBrk4AwlW/jiRiWt53Q0/AoRnsZci9Ed0bQZrSmCCX2sRyglllxATDmOR4cMGHjCA==" length="19527990" />
+    </item>
+    <item>
+      <title>Nick 5.1.7 (build 5132)</title>
+      <pubDate>Mon, 07 Dec 2026 14:12:00 GMT</pubDate>
+      <sparkle:version>5132</sparkle:version>
+      <sparkle:shortVersionString>5.1.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Quieter notifications and refreshed detection resources&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Respect notification thresholds and refresh counts without duplicate alerts&lt;/li&gt;
+          &lt;li&gt;Move network and process-signal work off the main thread&lt;/li&gt;
+          &lt;li&gt;Update YARA to 4.6.0 with 85 reviewed bundled rules&lt;/li&gt;
+          &lt;li&gt;Correct exact ESET rule-source self-matches while retaining mixed and packed-payload detection&lt;/li&gt;
+        &lt;/ul&gt;
+        &lt;p&gt;Cross-volume quarantine and historical backup termination causality remain separate limitations.&lt;/p&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.7-build5132/Nick-5.1.7-build-5132.pkg" type="application/octet-stream" sparkle:edSignature="BcU1WKmL9g/YWHeSmyOo6ImXGjbkAL1UXVX/RAZg9v6ErBA/y0YBwx6MAUiXGT4UKAQeyceQjFvPRGXSK+cVDg==" length="19421072" />
+    </item>
+    <item>
+      <title>Nick 5.1.7 (build 5126)</title>
+      <pubDate>Wed, 02 Dec 2026 06:29:41 GMT</pubDate>
+      <sparkle:version>5126</sparkle:version>
+      <sparkle:shortVersionString>5.1.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Remote Login status correction&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Explains Unknown as an unverified setting when macOS restricts the query&lt;/li&gt;
+          &lt;li&gt;Excludes unverified settings from fix counts and failure segments&lt;/li&gt;
+          &lt;li&gt;Preserves correct actions for confirmed enabled and disabled settings&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.7-build5126/Nick-5.1.7-build-5126.pkg" type="application/octet-stream" sparkle:edSignature="I6pP1m/WrGhA++5pnQRkVZRWDLPDeRxx0rklO5mQXPjnDRPBHN5FFSz1o+HK1U/iQ+vJqJOTpbEhipTUzN/KCQ==" length="19368042" />
+    </item>
+    <item>
+      <title>Nick 5.1.7</title>
+      <pubDate>Tue, 01 Dec 2026 17:28:05 GMT</pubDate>
+      <sparkle:version>5125</sparkle:version>
+      <sparkle:shortVersionString>5.1.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Nick 5.1.7 — clearer alerts and safer file handling&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Improves menu-bar opening, Activity responsiveness and scoped maintenance alerts&lt;/li&gt;
+          &lt;li&gt;Restores Email Guard attachment review and reports supported scanning coverage&lt;/li&gt;
+          &lt;li&gt;Verifies reviewed content before quarantine and restore, with recovery after interrupted writes&lt;/li&gt;
+          &lt;li&gt;Applies threat updates atomically and rechecks current enforcement policy&lt;/li&gt;
+          &lt;li&gt;Preserves scan findings and reports incomplete checks and actual cleanup outcomes&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.7/Nick-5.1.7-build-5125.pkg" type="application/octet-stream" sparkle:edSignature="285Etl4XkvCjvRxGPJb6hXoZnIE0w6/p4jPMJVEkgAQm8qCEOpxWozoHrSKc88gGuCRtS2adGwc/87gjnWyfBA==" length="19367380" />
+    </item>
+    <item>
+      <title>Nick 5.1.6</title>
+      <pubDate>Sun, 22 Nov 2026 19:09:12 GMT</pubDate>
+      <sparkle:version>5119</sparkle:version>
+      <sparkle:shortVersionString>5.1.6</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Nick 5.1.6 — backup scan memory and AUTH reliability&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Bounds streaming-hash allocations and creation-history maintenance&lt;/li&gt;
+          &lt;li&gt;Coalesces repeated credential attribution and separates watchdog scheduling from worker work&lt;/li&gt;
+          &lt;li&gt;Preserves protection decisions; historical termination causality remains under investigation&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.6/Nick-5.1.6-build-5119.pkg" type="application/octet-stream" sparkle:edSignature="Dw3EcxrTvT40bgupnNfRY3eb89R9YYHkHxyB5TvpNU9JtASXg9dQyjeRebE2MGfZk3B7Rc6qknQQJ1bjhyTjCA==" length="19035016" />
+    </item>
+    <item>
+      <title>Nick 5.1.5</title>
+      <pubDate>Wed, 18 Nov 2026 14:31:31 GMT</pubDate>
+      <sparkle:version>5107</sparkle:version>
+      <sparkle:shortVersionString>5.1.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Nick 5.1.5 — bounded persistence and write-churn fixes&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Replaces per-acknowledgement endpoint snapshots with durable journal records&lt;/li&gt;
+          &lt;li&gt;Bounds journal growth and network telemetry; batches unchanged network incidents&lt;/li&gt;
+          &lt;li&gt;Preserves recovery and urgent enforcement; Backblaze workload confirmation remains pending&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.5/Nick-5.1.5-build-5107.pkg" length="18782781" type="application/octet-stream" sparkle:edSignature="a/np7Sia7cn7Se/aXu15gMb26o6kfZrNoOTjRhy07+XQ8e83JfOtaLIUCB/9CKCMvnc0JuHAKcf9dQEqRW0mCg==" />
+    </item>
+    <item>
+      <title>Nick 5.1.4</title>
+      <pubDate>Tue, 17 Nov 2026 10:24:21 GMT</pubDate>
+      <sparkle:version>5106</sparkle:version>
+      <sparkle:shortVersionString>5.1.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Nick 5.1.4 — reader-path and persistence reliability update&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Removes remaining shell-profile filesystem resolution from the ES reader&lt;/li&gt;
+          &lt;li&gt;Rejects special-file header reads and corrects repeated-observation snapshot batching&lt;/li&gt;
+          &lt;li&gt;Separates local response errors, late attempts and unknown kernel termination counts&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.4/Nick-5.1.4-build-5106.pkg" length="18738572" type="application/octet-stream" sparkle:edSignature="U65oyl5ZJpbvTMHnLzSGhUrhU6QzLhmhIDAqEb49ooaVOygFiyY5cRPyrJVg6nlfq5h/aeYN97Kn/Br0qFEmDw==" />
+    </item>
+    <item>
+      <title>Nick 5.1.3</title>
+      <pubDate>Mon, 16 Nov 2026 07:01:09 GMT</pubDate>
+      <sparkle:version>5105</sparkle:version>
+      <sparkle:shortVersionString>5.1.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Nick 5.1.3 — emergency extension reliability fix&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Caches rename classification and removes filesystem-aware path construction from frequent authorization checks&lt;/li&gt;
+          &lt;li&gt;Drains callback temporary objects and batches routine incident recurrences&lt;/li&gt;
+          &lt;li&gt;Keeps new actionable and protected evidence urgent without backup-app exclusions&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.3/Nick-5.1.3-build-5105.pkg" length="18715355" type="application/octet-stream" sparkle:edSignature="BlT71ywXFhLr7fnpvOBoZRUf0go2CyJMPuH9YxS8otu8cSWCMiVaM9qOCvElVyImXMSjQmjeWXy7HLEjAQSZBQ==" />
+    </item>
+    <item>
+      <title>Nick 5.1.2</title>
+      <pubDate>Fri, 13 Nov 2026 14:03:03 GMT</pubDate>
+      <sparkle:version>5103</sparkle:version>
+      <sparkle:shortVersionString>5.1.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Nick 5.1.2 — quieter maintenance alerts and clearer recovery&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Fixes validated Chrome profile ownership and GoogleUpdater maintenance alerts&lt;/li&gt;
+          &lt;li&gt;Scopes cloud, installer, simulator and app-update rename activity&lt;/li&gt;
+          &lt;li&gt;Clarifies restart recovery and preserves runtime interruption evidence&lt;/li&gt;
+          &lt;li&gt;Improves Loom provenance, Git signing context and permission attribution&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.2/Nick-5.1.2-build-5103.pkg" length="18712932" type="application/octet-stream" sparkle:edSignature="IoErBDIR4/sPnP8y1EEVNduoU5yYaEeygW8deeABW7xo2+omxVm4yzS4fj7cx1XFP+vOygCtOgqbtwY5u6TlBQ==" />
+    </item>
+    <item>
+      <title>Nick 5.1.1</title>
+      <pubDate>Sat, 07 Nov 2026 13:30:00 +0000</pubDate>
+      <sparkle:version>5101</sparkle:version>
+      <sparkle:shortVersionString>5.1.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Nick 5.1.1 — clearer alerts and more reliable reporting&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Reduces scoped maintenance and updater false positives&lt;/li&gt;
+          &lt;li&gt;Fixes scanner self-blocking and preserves Git signing context&lt;/li&gt;
+          &lt;li&gt;Hardens extension reporting against special-file reads&lt;/li&gt;
+          &lt;li&gt;Improves menu-bar activation and alert review controls&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.1/Nick-5.1.1-build-5101.pkg" length="18694164" type="application/octet-stream" sparkle:edSignature="YgNA3wPvhBKQAjHQdsDuo2ARs1k6i6o0/1MGXGU1UgWqU8Jwkx7Xr81IXyAS83yciC8lER/NqLvFO/sMCv4sCw==" />
+    </item>
+    <item>
+      <title>Nick 5.1</title>
+      <pubDate>Mon, 02 Nov 2026 11:24:00 +0000</pubDate>
+      <sparkle:version>5085</sparkle:version>
+      <sparkle:shortVersionString>5.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Nick 5.1 — Broader evidence, quieter operation&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Adds signed protection-intelligence updates with rollback and expiry safeguards&lt;/li&gt;
+          &lt;li&gt;Broadens credential, shell-pipeline, persistence, ransomware and file-change evidence&lt;/li&gt;
+          &lt;li&gt;Redesigns Settings while preserving existing approvals and controls&lt;/li&gt;
+          &lt;li&gt;Improves Endpoint Security delivery, continuity reporting and disk-write efficiency&lt;/li&gt;
+          &lt;li&gt;Adds harmless canaries and installed replay tools for transparent local validation&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.1.0/Nick-5.1.0-build-5085.pkg" length="18585710" type="application/octet-stream" sparkle:edSignature="ThPwehOG0ndIkyVN0bvo9F26Wl9JgumgJ05Yv6U+6yVJo7FSLTev8IiWW90YcdPVmE70fZzxFRL+fHabNK6iCg==" />
+    </item>
+    <item>
+      <title>Nick 5.0</title>
+      <pubDate>Fri, 16 Oct 2026 10:49:29 +0000</pubDate>
+      <sparkle:version>5052</sparkle:version>
+      <sparkle:shortVersionString>5.0.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description>
+        &lt;h2&gt;Nick 5.0 — Clearer protection, stronger context&lt;/h2&gt;
+        &lt;ul&gt;
+          &lt;li&gt;Adds Simple mode alongside the complete Advanced interface&lt;/li&gt;
+          &lt;li&gt;Uses one consistent protection status across every major view&lt;/li&gt;
+          &lt;li&gt;Explains responsible apps and command chains for behavior detections&lt;/li&gt;
+          &lt;li&gt;Improves download-to-shell and ransomware detection precision&lt;/li&gt;
+          &lt;li&gt;Makes remediation safer and failed actions clearer&lt;/li&gt;
+        &lt;/ul&gt;
+      </description>
+      <enclosure url="https://github.com/EhsanAzish80/Nick/releases/download/v5.0.0/Nick-5.0.0-build-5052.pkg" length="17846209" type="application/octet-stream" sparkle:edSignature="knS+BNHCm3bWUoHE7bckKfFN5W/r5GUyLH7NBMg1V4eoiVxtqwL46aWfTWMC17nXFjp0sH+KHaXpuyT5WVqRDw==" />
+    </item>
+  </channel>
+</rss>

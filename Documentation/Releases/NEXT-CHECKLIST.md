@@ -1,8 +1,8 @@
 # Historical 5127 integration checklist
 
 This checklist is retained as historical evidence. It is not the current release
-gate or issue disposition. Nick 5.2.0 build 5162 is published, and `release/next`
-was merged into `main` and removed. See the [5.2.0 release record](5.2.0-CHECKLIST.md)
+gate or issue disposition. Nick 5.2.1 build 5164 is published, and `release/next`
+was merged into `main` and removed. See the [5.2.1 release record](5.2.1-CHECKLIST.md)
 and [current roadmap](../ROADMAP.md) for accepted scope and deferred work.
 
 ## Original planning context

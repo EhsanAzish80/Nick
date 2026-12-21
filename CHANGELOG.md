@@ -8,6 +8,29 @@ monotonically increasing macOS bundle build number.
 
 ## [Unreleased]
 
+### Release engineering and dependencies
+
+- Make the existing-key Security.framework/stdin Sparkle signing method the default for future packaging (#248), without credential-protection exceptions.
+- Use reserved documentation addresses in network regression fixtures (#249), with unchanged scenarios and no broad scanning suppression.
+- Update Sparkle to 2.11.0 (#251) and the SonarQube scan action to 9.0.0 (#250) on `main`. These later updates are not included in the existing 5164 package.
+
+## [5.2.1] - 2026-12-20
+
+Build 5164, published from the exact tested package without rebuilding it.
+
+### Fixed
+
+- Name recorded apps and destinations in network explanations and Simple mode, including retained socket observations.
+- Treat a numeric socket endpoint alone as informational, with DNS use unknown. Preserve independent known-dangerous destination, phishing, reverse-shell and elevated findings.
+- Keep original technical evidence, timestamps and review decisions unchanged when rendering clearer network text.
+
+### Validation limits
+
+- The Simple-mode correction passed 93 focused local tests. Installed 5164 health passed against the shipped freshness policy, and the user confirmed the names, destinations and wording.
+- Preserve the original collector report. Its initial 30-second Endpoint Security limit was incorrect; saved samples were assessed against the shipped 75-second window without rerunning the check.
+- This short installed snapshot is not a soak, effectiveness benchmark or full Backblaze validation. The five deferred PRs remain excluded.
+- [Release notes](Packaging/Release/v5.2.1/RELEASE_NOTES.md) and [verification record](Documentation/Releases/5.2.1-CHECKLIST.md).
+
 ## [5.2.0] - 2026-12-19
 
 Build 5162.
@@ -645,7 +668,8 @@ See the [Nick 1.1 release](https://github.com/EhsanAzish80/Nick/releases/tag/v1.
 
 - Initial public release.
 
-[Unreleased]: https://github.com/EhsanAzish80/Nick/compare/v5.2.0...HEAD
+[Unreleased]: https://github.com/EhsanAzish80/Nick/compare/v5.2.1...HEAD
+[5.2.1]: https://github.com/EhsanAzish80/Nick/releases/tag/v5.2.1
 [5.2.0]: https://github.com/EhsanAzish80/Nick/releases/tag/v5.2.0
 [5.1.1]: https://github.com/EhsanAzish80/Nick/compare/v5.1.0...v5.1.1
 [5.1.0]: https://github.com/EhsanAzish80/Nick/compare/v5.0.0...v5.1.0

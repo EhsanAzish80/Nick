@@ -10,13 +10,13 @@ material, or malware sample.
 | Version | Security updates |
 |---|---|
 | 5.2.x latest published release | Supported |
-| 5.1.x | Superseded by 5.2.0; update to the current release |
+| 5.1.x | Superseded by 5.2.1; update to the current release |
 | 5.0.x latest published release | Critical security fixes only, until 2026-12-02 |
 | 4.6.3 | Critical security fixes only, until 2026-11-16; unsupported after that |
 | Earlier releases and modified builds | Not supported |
 
-The current supported release is Nick 5.2.0 (build 5162). Users on earlier
-versions should review the [5.2.0 release notes](Packaging/Release/v5.2.0/RELEASE_NOTES.md)
+The current supported release is Nick 5.2.1 (build 5164). Users on earlier
+versions should review the [5.2.1 release notes](Packaging/Release/v5.2.1/RELEASE_NOTES.md)
 and update through the official release or update feed.
 
 Only artifacts published through the
