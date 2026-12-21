@@ -37,10 +37,10 @@ Nick.
 
 ## Published release
 
-Nick 5.2.0 build 5162 uses the exact tested signed package for GitHub, website
-and Sparkle downloads. See the [release notes](Release/v5.2.0/RELEASE_NOTES.md),
-[checksums](Release/v5.2.0/SHA256SUMS.txt) and
-[verification record](../Documentation/Releases/5.2.0-CHECKLIST.md).
+Nick 5.2.1 build 5164 uses the exact tested signed package for GitHub, website
+and Sparkle downloads. See the [release notes](Release/v5.2.1/RELEASE_NOTES.md),
+[checksums](Release/v5.2.1/SHA256SUMS.txt) and
+[verification record](../Documentation/Releases/5.2.1-CHECKLIST.md).
 Do not rebuild an accepted artifact for publication. The older 5085 commands
 below are historical examples, not the next build number. A new candidate must
 exceed every distributed public and private build.

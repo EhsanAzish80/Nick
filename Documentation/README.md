@@ -3,13 +3,14 @@
 This directory contains maintained product, engineering, security, and release
 documentation.
 
-Current public release **Nick 5.2.0 (5162)**, released December 19, 2026.
-See the [release notes](../Packaging/Release/v5.2.0/RELEASE_NOTES.md) and
-[verification record](Releases/5.2.0-CHECKLIST.md).
+Current public release **Nick 5.2.1 (5164)**, released December 20, 2026.
+See the [release notes](../Packaging/Release/v5.2.1/RELEASE_NOTES.md) and
+[verification record](Releases/5.2.1-CHECKLIST.md).
 
 ## Users and operators
 
 - [User Guide](USER_GUIDE.md)
+- [5.2.1 Release Record](Releases/5.2.1-CHECKLIST.md)
 - [5.2.0 Release Record](Releases/5.2.0-CHECKLIST.md)
 - [Nick 4.1 Release Readiness](archive/NICK_4_1_RELEASE_READINESS.md)
 - [Release Checklist](RELEASE_CHECKLIST.md)

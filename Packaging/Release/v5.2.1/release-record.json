@@ -1,0 +1,48 @@
+{
+  "version": "5.2.1",
+  "build": "5164",
+  "sourceCommit": "d1705aa0febeaf12ab5ab9516067e199ad64c5c1",
+  "package": "Nick-5.2.1-build-5164.pkg",
+  "packageSHA256": "f155f423bb9d01fbe1e8546957ffe287a48019162fd82579a0dfe76a398e7c0f",
+  "packageBytes": 19781003,
+  "minimumMacOS": "26.0",
+  "architectures": [
+    "arm64",
+    "x86_64"
+  ],
+  "signing": "Developer ID signed, Apple-notarized and stapled",
+  "notarizationID": "eb4f9aa7-4451-48fe-acaf-854707d9ee2f",
+  "notarizationStatus": "Accepted",
+  "sparkleSignature": "vQWWUgU/2EysZ/MNWkqeDIy/HHltnYomGpkiHPsrq7T8ooM0PhaFeX8/kEiBNSEtBYe+L3dUSSgMHNYyFBSWAA==",
+  "sparkleSignatureVerified": true,
+  "sourceCI": {
+    "run": 50606823152,
+    "conclusion": "success"
+  },
+  "integrationCI": {
+    "run": 50614689878,
+    "conclusion": "success"
+  },
+  "validation": {
+    "status": "PASS_FOCUSED_SCOPE",
+    "simpleModeLocalTests": 93,
+    "laterFixtureOnlyLocalTests": 214,
+    "installedHealth": "Both 5164 extensions active, short-window PID stable, zero reported AUTH/deadline errors and scoped termination reports",
+    "visualWording": "User confirmed named apps, destinations and neutral Simple-mode wording",
+    "collectorCorrection": "Endpoint heartbeat limit corrected from 30 to the shipped 75 seconds using the original saved report. Original result retained; no rerun.",
+    "limits": [
+      "Short health snapshot is not a full-day soak",
+      "No new malware-effectiveness, performance or full Backblaze workload claim",
+      "Prior release validation limits remain"
+    ]
+  },
+  "deferredPRs": [
+    229,
+    233,
+    234,
+    236,
+    237
+  ],
+  "installerRebuiltForRelease": false,
+  "historyMigration": false
+}

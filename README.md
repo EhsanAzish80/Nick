@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/EhsanAzish80/Nick/actions/workflows/ci.yml"><img src="https://github.com/EhsanAzish80/Nick/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
-  <a href="https://github.com/EhsanAzish80/Nick/releases/tag/v5.2.0"><img src="https://img.shields.io/badge/release-v5.2.0%20%285162%29-blue" alt="Latest release: 5.2.0 build 5162"></a>
+  <a href="https://github.com/EhsanAzish80/Nick/releases/tag/v5.2.1"><img src="https://img.shields.io/badge/release-v5.2.1%20%285164%29-blue" alt="Latest release: 5.2.1 build 5164"></a>
   <a href="https://codecov.io/gh/EhsanAzish80/Nick"><img src="https://codecov.io/gh/EhsanAzish80/Nick/branch/main/graph/badge.svg" alt="Code coverage"></a>
   <a href="https://sonarcloud.io/summary/new_code?id=EhsanAzish80_Nick"><img src="https://sonarcloud.io/api/project_badges/measure?project=EhsanAzish80_Nick&metric=alert_status" alt="SonarCloud quality gate"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue" alt="AGPL-3.0-only license"></a>
@@ -32,7 +32,7 @@
 
 ## Latest update
 
-[Nick 5.2.0 build 5162](Packaging/Release/v5.2.0/RELEASE_NOTES.md) strengthens selected default-mode credential and ransomware protections, reduces repeated processing and writes, and recovers retained endpoint findings after transient ingestion failures. See the [release record](Documentation/Releases/5.2.0-CHECKLIST.md) for installed results, reused evidence and remaining limits.
+[Nick 5.2.1 build 5164](Packaging/Release/v5.2.1/RELEASE_NOTES.md) names recorded apps and destinations in network observations, including Simple mode. A numeric socket address alone no longer implies DNS bypass. Independent suspicious-network findings and original incident evidence remain intact. See the [release record](Documentation/Releases/5.2.1-CHECKLIST.md) for the exact published package, installed confirmation and validation limits.
 
 ## About Nick
 
@@ -158,7 +158,7 @@ blanket block on credential access or file renames.
 
 - Vendored libyara 4.6.0 with Nick's macOS behaviour heuristics and family
   signatures from vetted, redistributable sources (`Rules/families`).
-- Nick 5.2.0 includes forty sourced offline catalog indicators. It is a curated
+- Nick includes forty sourced offline catalog indicators. It is a curated
   snapshot, not a comprehensive malware database. The independent held-out
   exact-hash comparison remains 0/40 and does not measure YARA or behavioral
   effectiveness.
@@ -295,26 +295,24 @@ For implementation details and trust boundaries, see
 - Apple-approved Endpoint Security and Network Extension entitlements for
   signed system-extension builds.
 
-## What changed in 5.2.0
+## What changed in 5.2.1
 
-- Strengthen selected default-mode credential and ransomware protections.
-- Reduce attribution work, incident snapshot encoding CPU and credential-event writes.
-- Recover retained endpoint threats after transient ingestion failures while preserving reviewed verdicts.
-- Recognize validated Apple installer SDK finalization and narrowly scoped iCloud staging.
-- Include the Advanced-only File Integrity review tab and corrected XProtect update checks from 5152.
-- Expand the offline catalog and clarify cross-volume quarantine failures.
+- Show the recorded app name and destination in network explanations and Simple mode, including older retained observations.
+- Present a numeric socket endpoint alone as informational activity, with DNS use explicitly unknown.
+- Preserve independent known-dangerous destination, phishing, reverse-shell and elevated findings, along with original evidence, timestamps and review decisions.
 
-The [release notes](Packaging/Release/v5.2.0/RELEASE_NOTES.md) and
-[verification record](Documentation/Releases/5.2.0-CHECKLIST.md) distinguish
-installed checks, reused results and deferred work. No new full-day resource,
-full Backblaze workload or numeric protection-rating claim is made.
+The [release notes](Packaging/Release/v5.2.1/RELEASE_NOTES.md) and
+[verification record](Documentation/Releases/5.2.1-CHECKLIST.md) describe the
+focused local tests, installed health snapshot and user-confirmed wording.
+The exact tested package was published without a rebuild. No new full-day
+resource, full Backblaze workload or numeric protection-rating claim is made.
 Historical changes remain in the [changelog](CHANGELOG.md).
 
 ## Installation
 
 ### Published release
 
-The current stable release is **Nick 5.2.0 (build 5162)** for macOS 26 and later.
+The current stable release is **Nick 5.2.1 (build 5164)** for macOS 26 and later.
 
 1. Download the notarized Nick installer package from
    [the latest GitHub release](https://github.com/EhsanAzish80/Nick/releases/latest).
@@ -378,9 +376,9 @@ The production release pipeline is documented in
 - The appcast enclosure must reference the exact, unmodified signed package.
 - Manual website and GitHub downloads may use the disk image.
 
-Current build 5162 release notes are in
-[Packaging/Release/v5.2.0/RELEASE_NOTES.md](Packaging/Release/v5.2.0/RELEASE_NOTES.md).
-The published 5.2.0 downloads use the signed installer package directly.
+Current build 5164 release notes are in
+[Packaging/Release/v5.2.1/RELEASE_NOTES.md](Packaging/Release/v5.2.1/RELEASE_NOTES.md).
+The published 5.2.1 downloads use the signed installer package directly.
 
 ## Quality gates
 
@@ -429,8 +427,8 @@ state and does not mean the extension remains installed.
 
 ## Project status
 
-Nick 5.2.0 (build 5162) is the current production release. Its
-[verification record](Documentation/Releases/5.2.0-CHECKLIST.md) lists the accepted
+Nick 5.2.1 (build 5164) is the current production release. Its
+[verification record](Documentation/Releases/5.2.1-CHECKLIST.md) lists the accepted
 artifact, completed checks and remaining limits. Five protection/remediation PRs
 remain deferred. Independent assurance, broader malware measurements and full
 backup-workload confirmation remain future work.

@@ -26,14 +26,14 @@ Expected results:
 - `codesign` exits successfully and reports that the application satisfies its
   designated requirement.
 
-The current Nick 5.2.0 update ships as build 5162. A later installable build must exceed every
+The current Nick 5.2.1 update ships as build 5164. A later installable build must exceed every
 previously distributed build, including private candidates. The
-[5.2.0 release record](Releases/5.2.0-CHECKLIST.md) contains the published
+[5.2.1 release record](Releases/5.2.1-CHECKLIST.md) contains the published
 artifact checksums and validation scope. After uploading the package and
 appcast, run:
 
 ```sh
-Packaging/validate-live-appcast.sh https://3nsofts.com/nick/appcast.xml 5162
+Packaging/validate-live-appcast.sh https://3nsofts.com/nick/appcast.xml 5164
 ```
 
 Expected output reports the live build, its lower predecessor, and the exact
