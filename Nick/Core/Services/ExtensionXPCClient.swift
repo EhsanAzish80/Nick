@@ -2224,6 +2224,8 @@ struct ExtensionFinding: Sendable {
         }
         if isLOLBinBehavior {
             switch event.metadata?["reason"] {
+            case "download_chmod_execute":
+                return "Nick saw a shell command to download a file, make it executable and run it. Execution success is unknown."
             case "curl_pipe_shell", "wget_pipe_shell", "download_pipe_interpreter":
                 return "Nick saw a shell run a script supplied by a download command."
             case "decoded_payload_interpreter":

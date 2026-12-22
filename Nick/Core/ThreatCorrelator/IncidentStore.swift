@@ -1577,6 +1577,7 @@ final class IncidentStore {
 
     static func isNeverDowngrade(_ alert: ThreatAlert) -> Bool {
         let protectedReasons: Set<String> = [
+            "download_chmod_execute",
             "curl_pipe_shell", "wget_pipe_shell", "download_pipe_interpreter",
             "hidden_password_prompt",
             "credential_store_access", "keychain_store_transfer",
